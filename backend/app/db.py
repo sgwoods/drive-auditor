@@ -1,0 +1,193 @@
+"""SQLite setup, migrations and connections. One database per Google account."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+from . import config
+
+# Kept in step with docs/DESIGN.md section 4. Two columns are additions, explained in
+# docs/OPEN-CHANGES.md: files.permissions_known and sync_state.needs_full_sync.
+SCHEMA_V1 = """
+CREATE TABLE sync_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    account_email TEXT NOT NULL,
+    root_folder_id TEXT,
+    start_page_token TEXT,
+    last_full_sync_at TEXT,
+    last_incremental_sync_at TEXT,
+    total_files INTEGER DEFAULT 0,
+    needs_full_sync INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE files (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    is_folder INTEGER NOT NULL DEFAULT 0,
+    drive_id TEXT,
+    owned_by_me INTEGER NOT NULL DEFAULT 0,
+    owner_email TEXT,
+    owner_display_name TEXT,
+    shared INTEGER NOT NULL DEFAULT 0,
+    trashed INTEGER NOT NULL DEFAULT 0,
+    can_share INTEGER NOT NULL DEFAULT 0,
+    copy_requires_writer_permission INTEGER NOT NULL DEFAULT 0,
+    size_bytes INTEGER,
+    created_time TEXT,
+    modified_time TEXT,
+    web_view_link TEXT,
+    full_path TEXT,
+    depth INTEGER DEFAULT 0,
+    risk_score INTEGER DEFAULT 0,
+    risk_reasons TEXT,
+    synced_at TEXT NOT NULL,
+    permissions_known INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE file_parents (
+    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    parent_id TEXT NOT NULL,
+    PRIMARY KEY (file_id, parent_id)
+);
+CREATE TABLE permissions (
+    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    permission_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    role TEXT NOT NULL,
+    email_address TEXT,
+    domain TEXT,
+    display_name TEXT,
+    allow_file_discovery INTEGER DEFAULT 0,
+    deleted INTEGER DEFAULT 0,
+    expiration_time TEXT,
+    inherited INTEGER DEFAULT 0,
+    inherited_from TEXT,
+    PRIMARY KEY (file_id, permission_id)
+);
+CREATE TABLE trusted_identities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_type TEXT NOT NULL CHECK (match_type IN ('email', 'domain')),
+    value TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    notes TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE jobs (
+    id TEXT PRIMARY KEY,
+    job_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    parameters_json TEXT NOT NULL,
+    total_items INTEGER DEFAULT 0,
+    actionable_items INTEGER DEFAULT 0,
+    skipped_items INTEGER DEFAULT 0,
+    succeeded_items INTEGER DEFAULT 0,
+    failed_items INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT
+);
+CREATE TABLE job_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    file_path TEXT,
+    depth INTEGER DEFAULT 0,
+    permission_id TEXT,
+    target_type TEXT,
+    target_email TEXT,
+    old_role TEXT,
+    new_role TEXT,
+    action TEXT NOT NULL,
+    skip_reason TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    error_message TEXT,
+    executed_at TEXT
+);
+CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT,
+    timestamp TEXT NOT NULL,
+    action TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    file_name TEXT,
+    file_path TEXT,
+    permission_id TEXT,
+    target_type TEXT,
+    target_email TEXT,
+    old_role TEXT,
+    new_role TEXT,
+    status TEXT NOT NULL,
+    error_message TEXT
+);
+CREATE INDEX idx_files_owned ON files(owned_by_me, trashed);
+CREATE INDEX idx_files_risk ON files(risk_score DESC);
+CREATE INDEX idx_files_path ON files(full_path);
+CREATE INDEX idx_file_parents_parent ON file_parents(parent_id);
+CREATE INDEX idx_perms_type_role ON permissions(type, role);
+CREATE INDEX idx_perms_email ON permissions(email_address);
+CREATE INDEX idx_perms_domain ON permissions(domain);
+CREATE INDEX idx_job_items_job_status ON job_items(job_id, status, depth);
+"""
+
+MIGRATIONS = [SCHEMA_V1]
+
+
+class DatabaseError(Exception):
+    """The database is missing, too new, or belongs to another account."""
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """Open a database for writing, creating or upgrading it when needed."""
+    config.ensure_dir(path.parent)
+    # SQLite gives its -wal and -shm files the same mode as the database file.
+    os.close(os.open(path, os.O_RDWR | os.O_CREAT, config.FILE_MODE))
+    path.chmod(config.FILE_MODE)
+    conn = sqlite3.connect(path, timeout=5, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+        _migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def connect_readonly(path: Path) -> sqlite3.Connection:
+    if not path.exists():
+        raise DatabaseError("This profile has no database yet. Run a full sync first.")
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            raise DatabaseError("This database was made by a newer version of Drive Auditor.")
+        for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
+            for statement in script.split(";"):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {number}")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def bind_account(conn: sqlite3.Connection, email: str, now: str) -> None:
+    """Tie the database to one account, and refuse any other from then on."""
+    email = email.lower()
+    row = conn.execute("SELECT account_email FROM sync_state WHERE id = 1").fetchone()
+    if row and row["account_email"] != email:
+        raise DatabaseError("This database belongs to a different Google account. Use another profile.")
+    conn.execute("INSERT OR IGNORE INTO sync_state (id, account_email) VALUES (1, ?)", (email,))
+    conn.execute(
+        "INSERT OR IGNORE INTO trusted_identities (match_type, value, label, created_at)"
+        " VALUES ('email', ?, 'self', ?)", (email, now))

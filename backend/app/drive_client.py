@@ -1,0 +1,145 @@
+"""Thin, read-only wrapper over the Drive v3 API. Tests replace this class.
+
+It has no method that downloads file contents or changes anything in Drive.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import httplib2
+from google.auth.exceptions import RefreshError, TransportError
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_random_exponential
+
+PERMISSION_FIELDS = (
+    "id,type,role,emailAddress,domain,displayName,allowFileDiscovery,"
+    "deleted,expirationTime,permissionDetails"
+)
+FILE_FIELDS = (
+    "id,name,mimeType,driveId,parents,ownedByMe,owners(emailAddress,displayName),shared,trashed,"
+    "capabilities(canShare),copyRequiresWriterPermission,size,createdTime,modifiedTime,webViewLink,"
+    f"permissions({PERMISSION_FIELDS})"
+)
+RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+
+
+class DriveError(Exception):
+    """Drive refused or failed a request."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+class ReauthRequired(Exception):
+    """The saved sign-in has expired or was revoked."""
+
+
+def error_reasons(error: HttpError) -> set[str]:
+    try:
+        details = json.loads(error.content)["error"]
+        return {item.get("reason", "") for item in details.get("errors", [])}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
+def is_transient(error: BaseException) -> bool:
+    if isinstance(error, HttpError):
+        status = int(error.resp.status)
+        if status == 403:
+            return bool(error_reasons(error) & RATE_LIMIT_REASONS)
+        return status == 429 or status >= 500
+    return isinstance(error, (TransportError, httplib2.HttpLib2Error, OSError))
+
+
+class DriveClient:
+    def __init__(self, credentials: Any, requests_per_second: float = 10.0, service: Any = None):
+        self._service = service or build("drive", "v3", credentials=credentials, cache_discovery=False)
+        self._interval = 1.0 / requests_per_second
+        self._next_at = 0.0
+
+    def _pace(self) -> None:
+        now = time.monotonic()
+        if now < self._next_at:
+            time.sleep(self._next_at - now)
+        self._next_at = max(now, self._next_at) + self._interval
+
+    def _execute(self, request: Any) -> dict[str, Any]:
+        def call() -> dict[str, Any]:
+            self._pace()
+            return request.execute()
+
+        retrying = Retrying(
+            retry=retry_if_exception(is_transient),
+            wait=wait_random_exponential(multiplier=1, max=60),
+            stop=stop_after_attempt(8),
+            reraise=True,
+        )
+        try:
+            return retrying(call)
+        except RefreshError as exc:
+            raise ReauthRequired("The Google sign-in has expired.") from exc
+        except HttpError as exc:
+            reasons = ", ".join(sorted(error_reasons(exc))) or "no reason given"
+            status = int(exc.resp.status)
+            raise DriveError(f"Drive returned HTTP {status} ({reasons}).", status) from exc
+        except (TransportError, httplib2.HttpLib2Error, OSError) as exc:
+            raise DriveError(f"Drive could not be reached ({type(exc).__name__}).") from exc
+
+    def account_email(self) -> str:
+        about = self._execute(self._service.about().get(fields="user(emailAddress)"))
+        return about["user"]["emailAddress"].lower()
+
+    def root_folder_id(self) -> str:
+        return self._execute(self._service.files().get(fileId="root", fields="id"))["id"]
+
+    def start_page_token(self) -> str:
+        request = self._service.changes().getStartPageToken(supportsAllDrives=True)
+        return self._execute(request)["startPageToken"]
+
+    def iter_files(self) -> Iterator[dict[str, Any]]:
+        token = None
+        while True:
+            page = self._execute(self._service.files().list(
+                pageSize=1000, q="trashed = false", supportsAllDrives=True,
+                includeItemsFromAllDrives=True, pageToken=token,
+                fields=f"nextPageToken,incompleteSearch,files({FILE_FIELDS})"))
+            if page.get("incompleteSearch"):
+                raise DriveError("Drive returned an incomplete file list.")
+            yield from page.get("files", [])
+            token = page.get("nextPageToken")
+            if not token:
+                return
+
+    def list_permissions(self, file_id: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        token = None
+        while True:
+            page = self._execute(self._service.permissions().list(
+                fileId=file_id, pageSize=100, supportsAllDrives=True, pageToken=token,
+                fields=f"nextPageToken,permissions({PERMISSION_FIELDS})"))
+            found.extend(page.get("permissions", []))
+            token = page.get("nextPageToken")
+            if not token:
+                return found
+
+    def list_changes(self, start_token: str) -> tuple[list[dict[str, Any]], str]:
+        """Return every change since the token, and the token for the next sync."""
+        changes: list[dict[str, Any]] = []
+        token = start_token
+        while True:
+            page = self._execute(self._service.changes().list(
+                pageToken=token, pageSize=1000, includeRemoved=True, supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
+                fields="nextPageToken,newStartPageToken,"
+                       f"changes(changeType,removed,fileId,file({FILE_FIELDS}))"))
+            changes.extend(page.get("changes", []))
+            if page.get("nextPageToken"):
+                token = page["nextPageToken"]
+            else:
+                return changes, page["newStartPageToken"]

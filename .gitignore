@@ -1,0 +1,25 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+node_modules/
+backend/static/
+
+# Defence in depth. Secrets belong in the Keychain and data in ~/.drive-auditor/.
+.env
+.env.*
+!.env.example
+client_secret*.json
+*client_secret*.json
+credentials*.json
+token*.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+snapshots/
+.drive-auditor/
+*.pem
+*.key

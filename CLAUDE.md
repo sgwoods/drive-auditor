@@ -1,0 +1,28 @@
+# CLAUDE.md — Drive Auditor & Remediation Console
+
+Read `docs/DESIGN.md` in full before planning or writing any code.
+
+## Non-Negotiable Invariants
+1. **Metadata Only:** Never download Google Drive file contents. Only sync metadata and permissions.
+2. **Localhost Only:** Bind FastAPI strictly to `127.0.0.1` (default port `8765`). Never bind to `0.0.0.0`.
+3. **Runtime State Outside Repo, Secrets in Keychain:** Store the OAuth client, OAuth tokens and `GEMINI_API_KEY` only in the macOS Keychain, never in files, `.env` or environment templates. Store SQLite DBs, snapshots and settings in `~/.drive-auditor/` (never inside the git repo or iCloud-synced folders). Enforce `0700` on every directory and `0600` on every file under `~/.drive-auditor/`, including snapshots and SQLite `-wal`/`-shm` files.
+4. **Multi-Account Isolation:** Each Google account gets its own directory under `~/.drive-auditor/profiles/<slug>/` with its own `drive.db`, and its own Keychain token entry. Never mix accounts in one database.
+5. **Dry-Run Before Every Write:** Every Google Drive mutation MUST go through `Plan (dry_run) -> Confirm -> Execute (job queue) -> Audit Log`. Never expose a direct mutating endpoint that bypasses dry-run planning.
+6. **Top-Down Recursive Deletion:** Process folder subtree permission deletions in `depth ASC` order. Treat HTTP `404` on child permissions as `status = 'removed_via_parent'`, not an error.
+7. **Ownership Guardrails:** Never attempt to revoke/modify permissions on files where `owned_by_me = 0` and `can_share = 0`. Separate these into `skipped` items with an explicit `skip_reason`.
+8. **Gemini Read-Only SQL:** Open SQLite via `file:<path>?mode=ro` URI mode, reject any query not starting with `SELECT` or `WITH`, enforce a 200-row cap and 5-second timeout, and never let Gemini execute Drive writes directly (only return a proposed remediation plan for user confirmation).
+9. **Mocked Tests Only for Writes:** All unit/integration tests for sync and remediation must mock `drive_client.py`. Never run automated write tests against a live Google account.
+
+## Workflow Rules
+- Work strictly **one phase at a time** as defined in `docs/DESIGN.md` Section 9.
+- Before writing code for a phase, present a brief file-by-file plan and wait for confirmation if anything is ambiguous; otherwise proceed cleanly.
+- After completing each phase, run `pytest` (and `npm run build` for frontend phases) and verify all tests pass before reporting completion.
+- Update `README.md` with exact setup and run commands as features are added.
+- Read `docs/OPEN-CHANGES.md` before each phase. It lists where the build differs from the design and what is still open.
+
+## Shared Standard
+Follow the Project Safety And Recovery Standard in sgwoods/public.
+- Latest: https://github.com/sgwoods/public/blob/main/PROJECT-SAFETY-AND-RECOVERY.md
+- Reviewed edition: version 1.0.0, https://github.com/sgwoods/public/blob/8cd76a561cb25a5024aa438af52f2d809b13e711/PROJECT-SAFETY-AND-RECOVERY.md
+- Keep the filled adoption record and operational evidence in private storage, never in this repository.
+- Never put real Drive data (file names, people, addresses, IDs) in code, tests, docs, screenshots or commit messages.
