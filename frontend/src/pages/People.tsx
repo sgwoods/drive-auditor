@@ -22,7 +22,9 @@ function PersonRow({ person, open, onToggle }: { person: Person; open: boolean; 
             {kind === "domain" && plural(person.people_count, "person", "people")}</span></span></button>
       <span className="basis-40"><a className="text-accent hover:underline" href={href("files", { [kind]: value })}>
         {plural(person.file_count, "file")}</a>
-        <span className="block text-xs text-soft">from {plural(person.source_count, "place")}, {roleText[person.highest_role]}</span></span>
+        <span className="block text-xs text-soft">from {plural(person.source_count, "place")}, {roleText[person.highest_role]}</span>
+        {kind === "domain" && <a className="text-xs text-accent hover:underline"
+          href={href("files", { search: `several:${value}` })}>With two or more people</a>}</span>
       <RiskBadge value={person.max_risk} />
       {trust && trust.match_type !== kind ? <span className="w-40 text-soft">{LABELS[trust.label]} (whole domain)</span>
         : <select aria-label={`Trust for ${value}`} value={trust?.label ?? ""}

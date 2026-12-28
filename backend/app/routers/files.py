@@ -31,7 +31,7 @@ def files(conn: Reader, parent_id: str | None = None, under: str | None = None,
           risk_min: Annotated[int, Query(ge=0, le=100)] = 0, anyone_only: bool = False, owned_only: bool = False,
           external_only: bool = False, email: str | None = None, domain: str | None = None,
           source_id: str | None = None, permission_id: str | None = None,
-          sort: Literal["name", "risk", "modified", "path", "size", "owner"] = "risk", descending: bool = True,
+          sort: Literal["name", "risk", "modified", "path", "size", "owner", "people"] = "risk", descending: bool = True,
           limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
     return queries.files(conn, parent_id=parent_id, under=under, text=search, risk_min=risk_min,
                          anyone_only=anyone_only, owned_only=owned_only, external_only=external_only,

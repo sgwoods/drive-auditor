@@ -49,3 +49,9 @@ export function folderOf(path: string): string {
   const folder = path.slice(0, path.lastIndexOf("/"));
   return folder.startsWith("[") ? folder.replace(/^\[(.*?)\]/, "$1") : `My Drive${folder}`;
 }
+
+/** The domain in a `several:` filter, if the search has one. */
+export function severalDomain(search: unknown): string | null {
+  const found = /(?:^|\s)several:"?@?([^\s"]+)/i.exec(String(search ?? ""));
+  return found ? found[1]!.toLowerCase() : null;
+}

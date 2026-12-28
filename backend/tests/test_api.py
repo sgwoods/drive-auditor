@@ -67,6 +67,27 @@ def finish(api, task_id):
     return json.loads(events[-1].removeprefix("data: "))
 
 
+def test_files_with_several_people_from_one_domain(api, drive):
+    ana, ben, cat = (user(f"{name}@work.example") for name in ("ana", "ben", "cat"))
+    old_work = {**OWNER, "id": "ana", "emailAddress": "ana@work.example"}
+    for file in (item("two", "Two", permissions=(OWNER, ana, ben)),
+                 item("three", "Three", permissions=(OWNER, ana, ben, cat)),
+                 item("one", "One", permissions=(OWNER, ana, SAM)),
+                 item("lookalike", "Lookalike", permissions=(OWNER, ana, user("ben@notwork.example"))),
+                 item("owned", "Owned", ownedByMe=False, permissions=(old_work, ben),
+                      owners=[{"emailAddress": "ana@work.example", "displayName": "Ana"}])):
+        drive.files.append(file)
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    assert found(api, "several:work.example") == {"Two", "Three", "Owned"}  # the owner counts too
+    assert found(api, "several:@WORK.example is:mine") == {"Two", "Three"}
+    assert names(api.get("/api/files", params={"search": "several:work.example", "sort": "people"}))[0] == "Three"
+    assert names(api.get("/api/files", params={"sort": "people"}))[0] == "Three"
+    assert "Two" not in found(api, "-several:work.example")
+    assert found(api, "several:nowhere.example") == set()
+    response = api.get("/api/files", params={"search": "several:ana@work.example"})
+    assert response.status_code == 422 and "several:work.example" in response.json()["detail"]
+
+
 # Only this computer, only this page
 
 @pytest.mark.parametrize("headers,status", [

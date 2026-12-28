@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Wrench } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { DriveFile, Page, Params } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { count, date, folderOf, plural } from "../lib/format";
+import { count, date, folderOf, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
 import { FileIcon } from "./FileIcon";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
@@ -23,6 +23,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   const queryKey = JSON.stringify(query);
   useEffect(() => setSelected({}), [queryKey]);
 
+  const domain = severalDomain(query.search);
   const columns = useMemo(() => [
     column.display({
       id: "select",
@@ -47,7 +48,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
       </div>,
     }),
     column.accessor("risk", { header: "Risk", cell: (cell) => <RiskBadge value={cell.getValue()} /> }),
-    column.display({ id: "access", header: "Who can open it", cell: ({ row }) => <AccessSummary file={row.original} /> }),
+    column.display({ id: "people", header: "Who can open it", cell: ({ row }) => <AccessSummary file={row.original} domain={domain} /> }),
     column.accessor("owner_email", {
       id: "owner", header: "Owner",
       cell: ({ row: { original: file } }) => file.owned_by_me ? "You"
@@ -56,7 +57,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     column.accessor("modified", {
       header: "Changed", cell: (cell) => <span className="whitespace-nowrap text-soft">{date(cell.getValue())}</span>,
     }),
-  ], [onOpenFolder, openFile, showFolder]);
+  ], [domain, onOpenFolder, openFile, showFolder]);
 
   const data = useMemo(() => state.data?.items ?? [], [state.data]);
   const table = useReactTable({
@@ -64,8 +65,8 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     getRowId: (file) => file.id, getCoreRowModel: getCoreRowModel(), manualSorting: true, manualPagination: true,
   });
   const chosen = Object.keys(selected).filter((id) => selected[id]);
-  const widths: Record<string, string> = { select: "w-9", risk: "w-16", access: "w-52", owner: "w-36", modified: "w-28" };
-  const sortable = new Set(["name", "risk", "owner", "modified"]);
+  const widths: Record<string, string> = { select: "w-9", risk: "w-16", people: "w-52", owner: "w-36", modified: "w-28" };
+  const sortable = new Set(["name", "risk", "people", "owner", "modified"]);
 
   async function addToFixList() {
     const items = chosen.map((value) => ({ kind: "file", value }));
@@ -93,7 +94,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
                 aria-sort={active ? (sort.descending ? "descending" : "ascending") : undefined}>
                 {sortable.has(header.id) ? <button type="button" className="inline-flex items-center gap-1 hover:text-ink"
                   onClick={() => onSort({ by: header.id, descending: active ? !sort.descending
-                    : header.id === "risk" || header.id === "modified" })}>
+                    : ["risk", "people", "modified"].includes(header.id) })}>
                   {title}{active && (sort.descending ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button> : title}
               </th>;
             })}</tr>)}

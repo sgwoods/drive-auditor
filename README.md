@@ -39,7 +39,7 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Links | Public and organization-wide links, grouped by where the sharing starts |
 | Fix list | What you want to deal with once this tool can make changes |
 
-Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `is:public`, `is:public-edit`, `is:external`,
+Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
 `is:mine`, `is:locked` and `is:unknown`. Put `-` in front to leave something out.
 
 Only this computer can open the page, and only while `make run` is running.

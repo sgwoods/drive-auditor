@@ -20,7 +20,7 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Where a share starts | Not covered | `permissions.source_file_id`: the topmost folder with the same permission and role | One shared folder is one row instead of hundreds. Drive doesn't report this for My Drive, so it is worked out from the folders and can be wrong if an item was also shared separately. |
 | Fix list | Not covered | `fix_list` table and page, for files, folders, people and domains | A private, local shortlist that Phase 3 actions can start from. It stores no action and changes nothing in Drive. |
 | Links | Flat list | Grouped by where the share starts | Same reason as above. The flat list is on the Files page with `is:public`. |
-| Search | Name only | Adds `with:`, `owner:`, `in:`, `type:`, `is:` and `-` | The owner wants to look by folder, file and person, as in Drive. |
+| Search | Name only | Adds `with:`, `owner:`, `several:`, `in:`, `type:`, `is:` and `-` | The owner wants to look by folder, file and person, as in Drive. |
 | Extra endpoints | | `GET /api/files/{id}`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |

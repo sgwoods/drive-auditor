@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { FileTable } from "../components/FileTable";
 import { Button, Heading, SearchBox, Toggle } from "../components/ui";
+import { severalDomain } from "../lib/format";
 import { useRoute } from "../lib/route";
 
 const FILTERS: [string, string][] = [
@@ -19,7 +20,8 @@ export function Files() {
     : params.email ? `Shared with ${params.email}` : params.domain ? `Shared with ${params.domain}` : null;
   return <>
     <Heading title="Files">Search by name, or narrow it down with filters such as <code>with:sam@example.com</code>,{" "}
-      <code>owner:lee</code>, <code>in:"folder name"</code>, <code>type:pdf</code> or <code>-is:mine</code>.</Heading>
+      <code>owner:lee</code>, <code>in:"folder name"</code>, <code>type:pdf</code>,{" "}
+      <code>several:example.com</code> (two or more people from there) or <code>-is:mine</code>.</Heading>
     <div className="mb-3 flex"><SearchBox value={search} placeholder="Search files and folders" onSearch={(text) => set({ search: text })} /></div>
     <div className="mb-4 flex flex-wrap items-center gap-2">
       {FILTERS.map(([filter, label]) => <Toggle key={filter} on={parts.includes(filter)}
@@ -31,7 +33,7 @@ export function Files() {
     </div>
     <FileTable query={{ search, risk_min: params.risk, source_id: params.source_id, permission_id: params.permission_id,
         email: params.email, domain: params.domain }}
-      sort={{ by: params.sort ?? "risk", descending: params.up !== "1" }} offset={Number(params.offset) || 0}
+      sort={{ by: params.sort ?? (severalDomain(search) ? "people" : "risk"), descending: params.up !== "1" }} offset={Number(params.offset) || 0}
       onSort={(sort) => set({ sort: sort.by, up: sort.descending ? undefined : "1" })}
       onPage={(offset) => update({ offset: String(offset) })} empty="No files match." />
   </>;

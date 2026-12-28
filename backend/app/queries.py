@@ -20,6 +20,7 @@ SECTIONS = {
 SORTS = {
     "name": "fold(f.name)", "risk": "f.risk_score", "modified": "f.modified_time",
     "path": "fold(f.full_path)", "size": "f.size_bytes", "owner": "f.owner_email",
+    "people": search.PEOPLE.format(extra=""),
 }
 BELOW = ("WITH RECURSIVE below(id) AS (SELECT ? UNION"
          " SELECT c.file_id FROM below JOIN file_parents c ON c.parent_id = below.id)")
@@ -127,12 +128,16 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
         conditions.append("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0"
                           f" AND p.role != 'owner' AND {' AND '.join(access)})")
     where = " AND ".join(conditions) or "1"
-    order = f"{SORTS[sort]} {'DESC' if descending else 'ASC'}, fold(f.full_path), f.id"
+    column, order_values = SORTS[sort], []
+    domain_counted = search.several_domain(text)
+    if sort == "people" and domain_counted:
+        column, order_values = search.PEOPLE_AT, [domain_counted]
+    order = f"{column} {'DESC' if descending else 'ASC'}, fold(f.full_path), f.id"
     if parent_id:
         order = f"f.is_folder DESC, {order}"
     total = scalar(conn, f"{prefix} SELECT COUNT(*) FROM files f WHERE {where}", (*prefix_values, *values))
     rows = conn.execute(f"{prefix} SELECT f.* FROM files f WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
-                        (*prefix_values, *values, limit, offset)).fetchall()
+                        (*prefix_values, *values, *order_values, limit, offset)).fetchall()
     return {"total": total, "items": _with_access(conn, rows)}
 
 

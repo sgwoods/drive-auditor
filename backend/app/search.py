@@ -17,6 +17,11 @@ EXTERNAL_PERMISSION = (
 EXTERNAL = f"EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND {EXTERNAL_PERMISSION})"
 WRITERS = " AND p.role IN ('writer', 'fileOrganizer', 'organizer')"
 
+# People and groups named on a file, its owner included.
+PEOPLE = ("(SELECT COUNT(DISTINCT p.email_address) FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0"
+          " AND +p.type IN ('user', 'group'){extra})")
+PEOPLE_AT = PEOPLE.format(extra=" AND +p.domain = ?")
+
 STATES = {
     "public": ANYONE.format(extra=""),
     "public-edit": ANYONE.format(extra=WRITERS),
@@ -47,7 +52,7 @@ TYPES = {
 }
 ALIASES = {"doc": "document", "docs": "document", "sheet": "spreadsheet", "sheets": "spreadsheet",
            "slides": "presentation", "photo": "image"}
-TOKEN = re.compile(r'(-?)(?:(owner|with|to|type|is|in):)?(?:"([^"]*)"|(\S+))', re.IGNORECASE)
+TOKEN = re.compile(r'(-?)(?:(owner|with|to|several|type|is|in):)?(?:"([^"]*)"|(\S+))', re.IGNORECASE)
 
 
 class SearchError(ValueError):
@@ -74,6 +79,21 @@ def parse(text: str) -> tuple[list[str], list[object]]:
     return conditions, values
 
 
+def several_domain(text: str) -> str | None:
+    """The domain in the first `several:` filter, which the results are then counted by."""
+    for minus, key, quoted, bare in TOKEN.findall(text):
+        if key.lower() == "several" and not minus:
+            return _domain(quoted or bare)
+    return None
+
+
+def _domain(term: str) -> str:
+    domain = term.strip().lower().removeprefix("@")
+    if "@" in domain:
+        raise SearchError(f"'several:' needs a domain, such as several:{domain.rpartition('@')[2] or 'example.com'}.")
+    return domain
+
+
 def _condition(key: str, term: str) -> tuple[str, list[object]]:
     text = fold(term)
     if key == "":
@@ -88,6 +108,8 @@ def _condition(key: str, term: str) -> tuple[str, list[object]]:
         return ("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0 AND p.role != 'owner'"
                 " AND (instr(fold(p.email_address), ?) > 0 OR instr(fold(p.display_name), ?) > 0"
                 " OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text, text, text]
+    if key == "several":
+        return f"{PEOPLE_AT} >= 2", [_domain(term)]
     if key == "type":
         kinds = TYPES.get(ALIASES.get(text, text))
         if kinds is None:
