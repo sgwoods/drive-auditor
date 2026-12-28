@@ -88,6 +88,29 @@ def test_files_with_several_people_from_one_domain(api, drive):
     assert response.status_code == 422 and "several:work.example" in response.json()["detail"]
 
 
+def test_closed_accounts_are_found_and_labelled(api, drive):
+    old = {**user("old@work.example", "writer"), "deleted": True}
+    nameless = {"id": "p-gone", "type": "user", "role": "reader", "deleted": True, "displayName": "Pat Gone"}
+    drive.files += [item("kept", "Kept", folder=True, permissions=(OWNER, old)),
+                    item("inside", "Inside", parent="kept", permissions=(OWNER, old, user("ana@work.example"))),
+                    item("noaddress", "No address", permissions=(OWNER, nameless))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    assert found(api, "with:old@work.example") == {"Kept", "Inside"}
+    assert found(api, "is:closed") == {"Kept", "Inside", "No address"}
+    assert found(api, "with:pat") == {"No address"}
+    assert found(api, "several:work.example") == {"Inside"}
+    assert "Kept" not in found(api, "is:external")  # it can't open anything now
+    kept = api.get("/api/files/kept").json()
+    assert kept["risk"] == 0 and [(p["email"], p["closed"]) for p in kept["permissions"]] == [
+        (ME, False), ("old@work.example", True)]
+    person = api.get("/api/people", params={"search": "old@"}).json()["items"][0]
+    assert (person["file_count"], person["closed"], person["is_group"]) == (2, True, False)
+    share, = api.get("/api/shares", params={"email": "old@work.example"}).json()["items"]
+    assert (share["name"], share["item_count"], share["closed"]) == ("Kept", 2, True)
+    assert "old@work.example" not in {
+        row["value"] for row in api.get("/api/people", params={"untrusted_only": True}).json()["items"]}
+
+
 # Only this computer, only this page
 
 @pytest.mark.parametrize("headers,status", [
@@ -162,6 +185,7 @@ def test_browsing_a_folder(api):
     ('"budget été"', {"Budget été.xlsx"}),
     ("budget missing", set()),
     ("100%", set()),
+    ("diary\u2019s", set()),
     ("with:sam", {"Team", "Plans", "Budget été.xlsx"}),
     ("with:sam -type:folder", {"Budget été.xlsx"}),
     ("with:friend.example", {"Budget été.xlsx"}),
@@ -172,11 +196,33 @@ def test_browsing_a_folder(api):
     ("is:not-mine", {"Theirs"}),
     ("is:unknown", {"Theirs"}),
     ("owner:lee", {"Theirs"}),
+    ("with:lee@other.example", {"Theirs"}),
+    ("with:me@", set()),
+    ("is:closed", set()),
     ("in:plans", {"Plans", "Budget été.xlsx"}),
     ("is:external type:folder", {"Team", "Plans"}),
 ])
 def test_search(api, text, expected):
     assert found(api, text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    '"with:kim@friend.example"', "\u201cwith:kim@friend.example\u201d", "'with:kim@friend.example'",
+    "with: kim@friend.example", 'with:"kim@friend.example"', "\u200bwith:kim@friend.example", "WITH:Kim@Friend.example "])
+def test_a_filter_works_however_it_was_typed(api, text):
+    assert found(api, text) == {"Budget été.xlsx"}
+    assert [row["value"] for row in api.get("/api/people", params={"search": text}).json()["items"]] == [
+        "kim@friend.example"]
+
+
+def test_quoted_names_and_other_filters_still_work(api):
+    assert found(api, '"budget été" "with:kim@friend.example" -"type:pdf"') == {"Budget été.xlsx"}
+    assert found(api, '"in:plans" type:folder') == {"Plans"}
+
+
+def test_searching_all_of_my_drive(api):
+    assert found(api, "with:kim", under="root") == {"Budget été.xlsx"}
+    assert len(found(api, "", under="root")) == 7 and found(api, "", under="~shared") == {"Theirs"}
 
 
 def test_search_problems_are_explained_and_input_is_never_sql(api):

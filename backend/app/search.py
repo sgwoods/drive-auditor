@@ -17,9 +17,10 @@ EXTERNAL_PERMISSION = (
 EXTERNAL = f"EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND {EXTERNAL_PERMISSION})"
 WRITERS = " AND p.role IN ('writer', 'fileOrganizer', 'organizer')"
 
-# People and groups named on a file, its owner included.
-PEOPLE = ("(SELECT COUNT(DISTINCT p.email_address) FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0"
+# People and groups named on a file, its owner included. Closed accounts stay listed on a file but can't open it.
+PEOPLE = ("(SELECT COUNT(DISTINCT p.email_address) FROM permissions p WHERE p.file_id = f.id"
           " AND +p.type IN ('user', 'group'){extra})")
+OPEN_TO = PEOPLE.format(extra=" AND p.deleted = 0")
 PEOPLE_AT = PEOPLE.format(extra=" AND +p.domain = ?")
 
 STATES = {
@@ -33,6 +34,7 @@ STATES = {
     "not-mine": "f.owned_by_me = 0",
     "locked": "f.can_share = 0",
     "unknown": "f.permissions_known = 0",
+    "closed": "EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 1)",
 }
 GOOGLE = "application/vnd.google-apps."
 TYPES = {
@@ -52,7 +54,12 @@ TYPES = {
 }
 ALIASES = {"doc": "document", "docs": "document", "sheet": "spreadsheet", "sheets": "spreadsheet",
            "slides": "presentation", "photo": "image"}
-TOKEN = re.compile(r'(-?)(?:(owner|with|to|several|type|is|in):)?(?:"([^"]*)"|(\S+))', re.IGNORECASE)
+KEYS = "owner|with|to|several|type|is|in"
+TOKEN = re.compile(rf'(-?)(?:({KEYS}):\s*)?(?:"([^"]*)"|(\S+))', re.IGNORECASE)
+# A whole filter in quotation marks, as people copy it from a sentence: "with:sam@example.com".
+QUOTED_FILTER = re.compile(rf"""(?<!\S)(["'])(-?(?:{KEYS}):[^"']+)\1(?!\S)""", re.IGNORECASE)
+PASTED = str.maketrans({"\u201c": '"', "\u201d": '"', "\u00a0": " ",
+                        "\u200b": None, "\ufeff": None})
 
 
 class SearchError(ValueError):
@@ -64,16 +71,28 @@ def fold(value: str | None) -> str:
     return unicodedata.normalize("NFKC", value or "").casefold()
 
 
+def tokens(text: str) -> list[tuple[str, str, str]]:
+    """Split a search into (minus, filter name, term)."""
+    text = QUOTED_FILTER.sub(_unquote, text.translate(PASTED))
+    return [(minus, key.lower(), quoted or bare) for minus, key, quoted, bare in TOKEN.findall(text) if quoted or bare]
+
+
+def _unquote(match: re.Match[str]) -> str:
+    key, _, term = match[2].partition(":")
+    return f'{key}:"{term.strip()}"'
+
+
+def person(text: str) -> str:
+    """The name or address to look for on the People page, where `with:` is implied."""
+    return " ".join(term for _, _, term in tokens(text))
+
+
 def parse(text: str) -> tuple[list[str], list[object]]:
     """Return conditions on `files f`, to be joined with AND, and their values."""
     conditions: list[str] = []
     values: list[object] = []
-    for match in TOKEN.finditer(text):
-        minus, key, quoted, bare = match.groups()
-        term = quoted if quoted is not None else bare
-        if not term:
-            continue
-        condition, found = _condition((key or "").lower(), term)
+    for minus, key, term in tokens(text):
+        condition, found = _condition(key, term)
         conditions.append(f"NOT ({condition})" if minus else f"({condition})")
         values.extend(found)
     return conditions, values
@@ -81,9 +100,9 @@ def parse(text: str) -> tuple[list[str], list[object]]:
 
 def several_domain(text: str) -> str | None:
     """The domain in the first `several:` filter, which the results are then counted by."""
-    for minus, key, quoted, bare in TOKEN.findall(text):
-        if key.lower() == "several" and not minus:
-            return _domain(quoted or bare)
+    for minus, key, term in tokens(text):
+        if key == "several" and not minus:
+            return _domain(term)
     return None
 
 
@@ -105,9 +124,11 @@ def _condition(key: str, term: str) -> tuple[str, list[object]]:
             return "f.owned_by_me = 1", []
         return "instr(fold(f.owner_email), ?) > 0 OR instr(fold(f.owner_display_name), ?) > 0", [text, text]
     if key in ("with", "to"):
-        return ("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0 AND p.role != 'owner'"
+        # Anyone on the file, including a closed account or another owner. Your own files don't all match your name.
+        return ("(f.owned_by_me = 0 AND (instr(fold(f.owner_email), ?) > 0 OR instr(fold(f.owner_display_name), ?) > 0))"
+                " OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner'"
                 " AND (instr(fold(p.email_address), ?) > 0 OR instr(fold(p.display_name), ?) > 0"
-                " OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text, text, text]
+                " OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text] * 5
     if key == "several":
         return f"{PEOPLE_AT} >= 2", [_domain(term)]
     if key == "type":

@@ -21,7 +21,7 @@ export function FixList() {
         <div className="min-w-0 flex-1 basis-64">
           {entry.kind !== "file" ? <><a className="font-medium hover:underline"
             href={href("people", { search: entry.value, open: entry.value, group: entry.kind === "domain" ? "domain" : undefined })}>
-            {entry.value}</a><p className="text-xs text-soft">Has access to {plural(entry.file_count ?? 0, "file")}</p></>
+            {entry.value}</a><p className="text-xs text-soft">Named on {plural(entry.file_count ?? 0, "file")}</p></>
             : entry.file ? <><span className="flex items-center gap-2"><FileIcon mime={entry.file.mime_type} />
               <button type="button" className="truncate font-medium hover:underline" title={entry.file.name}
                 onClick={() => openFile(entry.value)}>{entry.file.name}</button></span>

@@ -6,6 +6,7 @@ import { useRoute } from "../lib/route";
 
 const FILTERS: [string, string][] = [
   ["is:public-edit", "Anyone can edit"], ["is:public", "Anyone with the link"], ["is:external", "Shared outside"],
+  ["is:closed", "Closed accounts"],
   ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"], ["type:folder", "Folders"],
   ["type:document", "Documents"], ["type:spreadsheet", "Spreadsheets"], ["type:pdf", "PDFs"],
 ];
@@ -35,6 +36,6 @@ export function Files() {
         email: params.email, domain: params.domain }}
       sort={{ by: params.sort ?? (severalDomain(search) ? "people" : "risk"), descending: params.up !== "1" }} offset={Number(params.offset) || 0}
       onSort={(sort) => set({ sort: sort.by, up: sort.descending ? undefined : "1" })}
-      onPage={(offset) => update({ offset: String(offset) })} empty="No files match." />
+      onPage={(offset) => update({ offset: String(offset) })} empty={search && (pivot || params.risk) ? "No files match. Other filters above are still on." : "No files match."} />
   </>;
 }

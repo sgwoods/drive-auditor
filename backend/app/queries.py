@@ -20,9 +20,9 @@ SECTIONS = {
 SORTS = {
     "name": "fold(f.name)", "risk": "f.risk_score", "modified": "f.modified_time",
     "path": "fold(f.full_path)", "size": "f.size_bytes", "owner": "f.owner_email",
-    "people": search.PEOPLE.format(extra=""),
+    "people": search.OPEN_TO,
 }
-BELOW = ("WITH RECURSIVE below(id) AS (SELECT ? UNION"
+BELOW = ("WITH RECURSIVE below(id) AS ({start} UNION"
          " SELECT c.file_id FROM below JOIN file_parents c ON c.parent_id = below.id)")
 
 
@@ -107,7 +107,10 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
         conditions.append(condition)
         values.extend(found)
     if under:
-        prefix, prefix_values = BELOW, [under]
+        if under in SECTIONS:
+            prefix = BELOW.format(start=f"SELECT f.id FROM files f WHERE {SECTIONS[under][1]}")
+        else:
+            prefix, prefix_values = BELOW.format(start="SELECT ?"), [under]
         conditions.append("f.id IN (SELECT id FROM below)")
     if risk_min:
         conditions.append("f.risk_score >= ?")
@@ -125,7 +128,7 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
             access.append(f"+p.{column} = ?")  # See search.ANYONE for the +.
             values.append(value.lower() if column in ("email_address", "domain") else value)
     if access:
-        conditions.append("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0"
+        conditions.append("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id"
                           f" AND p.role != 'owner' AND {' AND '.join(access)})")
     where = " AND ".join(conditions) or "1"
     column, order_values = SORTS[sort], []
@@ -172,13 +175,13 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
     for p in conn.execute(
             f"SELECT p.*, s.name AS source_name, s.full_path AS source_path, ({search.EXTERNAL_PERMISSION}) AS external"
             f" FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
-            f" WHERE p.deleted = 0 AND p.file_id IN ({marks}) ORDER BY p.type != 'anyone', {ROLE_RANK} DESC,"
+            f" WHERE p.file_id IN ({marks}) ORDER BY p.deleted, p.type != 'anyone', {ROLE_RANK} DESC,"
             " p.email_address", ids):
         access[p["file_id"]].append({
             "permission_id": p["permission_id"], "type": p["type"], "role": p["role"],
             "email": p["email_address"], "domain": p["domain"], "name": p["display_name"],
             "findable": bool(p["allow_file_discovery"]), "expires": p["expiration_time"],
-            "external": bool(p["external"]), "source_id": p["source_file_id"],
+            "external": bool(p["external"]), "closed": bool(p["deleted"]), "source_id": p["source_file_id"],
             "source_name": p["source_name"], "source_path": p["source_path"],
         })
     marked = {row[0] for row in conn.execute(
@@ -202,7 +205,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
            external_only: bool = False, email: str | None = None, domain: str | None = None,
            limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """Shares grouped by where they start, so one shared folder is one row."""
-    conditions = ["p.deleted = 0", "p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
+    conditions = ["p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
     values: list[Any] = list(types)
     for column, value in (("role", role), ("email_address", email), ("domain", domain)):
         if value:
@@ -220,7 +223,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
         "SELECT p.source_file_id AS source_id, p.permission_id, p.type, p.role, p.email_address AS email,"
         " p.domain, p.display_name AS person, MAX(p.allow_file_discovery) AS findable, s.name, s.full_path AS path,"
         " s.is_folder, s.mime_type, s.owned_by_me, s.can_share, s.owner_email, s.web_view_link,"
-        " COUNT(*) AS item_count, MAX(f.risk_score) AS max_risk, SUM(f.risk_score >= 50) AS high_risk_count,"
+        " MAX(p.deleted) AS closed, COUNT(*) AS item_count, MAX(f.risk_score) AS max_risk, SUM(f.risk_score >= 50) AS high_risk_count,"
         f" EXISTS (SELECT 1 FROM fix_list x WHERE x.kind = 'file' AND x.value = s.id) AS on_fix_list{body}"
         " ORDER BY max_risk DESC, item_count DESC, fold(s.full_path), p.permission_id LIMIT ? OFFSET ?",
         (*values, limit, offset)).fetchall()
@@ -228,7 +231,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
     for row in rows:
         item = dict(row)
         item["link"] = _safe_link(item.pop("web_view_link"))
-        for key in ("findable", "is_folder", "owned_by_me", "can_share", "on_fix_list"):
+        for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list"):
             item[key] = bool(item[key])
         items.append(item)
     return {"total": total, "items": items}
@@ -239,13 +242,13 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     key = "p.email_address" if group_by == "email" else "p.domain"
     kinds = "('user', 'group')" if group_by == "email" else "('user', 'group', 'domain')"
     # Your own address has the label 'self' and is never a collaborator.
-    conditions = ["p.deleted = 0", f"p.type IN {kinds}", "p.role != 'owner'", f"{key} IS NOT NULL",
+    conditions = [f"p.type IN {kinds}", "p.role != 'owner'", f"{key} IS NOT NULL",
                   "NOT EXISTS (SELECT 1 FROM trusted_identities t WHERE t.label = 'self' AND t.match_type = 'email'"
                   " AND t.value = p.email_address)"]
     values: list[Any] = []
     if text:
         conditions.append(f"(instr(fold({key}), ?) > 0 OR instr(fold(p.display_name), ?) > 0)")
-        values += [search.fold(text)] * 2
+        values += [search.fold(search.person(text))] * 2
     if untrusted_only:
         conditions.append(search.EXTERNAL_PERMISSION)
     body = f" FROM permissions p JOIN files f ON f.id = p.file_id WHERE {' AND '.join(conditions)} GROUP BY {key}"
@@ -253,7 +256,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     rows = conn.execute(
         f"SELECT {key} AS value, MAX(p.display_name) AS name, COUNT(DISTINCT p.file_id) AS file_count,"
         " COUNT(DISTINCT p.source_file_id) AS source_count, COUNT(DISTINCT p.email_address) AS people_count,"
-        f" MAX({ROLE_RANK}) AS rank, MAX(f.risk_score) AS max_risk, MAX(p.type = 'group') AS is_group,"
+        f" MAX({ROLE_RANK}) AS rank, MAX(f.risk_score) AS max_risk, MAX(p.type = 'group') AS is_group, MIN(p.deleted) AS closed,"
         f" MIN(p.domain) AS domain, SUM({search.EXTERNAL_PERMISSION}) AS untrusted{body}"
         " ORDER BY untrusted > 0 DESC, file_count DESC, value LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
     labels = {(row["match_type"], row["value"]): dict(row) for row in conn.execute("SELECT * FROM trusted_identities")}
@@ -265,7 +268,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
             "value": row["value"], "kind": group_by, "domain": row["domain"],
             "name": row["name"] if group_by == "email" else None,
             "file_count": row["file_count"], "source_count": row["source_count"], "people_count": row["people_count"],
-            "highest_role": ROLES[row["rank"]], "max_risk": row["max_risk"], "is_group": bool(row["is_group"]),
+            "highest_role": ROLES[row["rank"]], "max_risk": row["max_risk"], "is_group": bool(row["is_group"]), "closed": bool(row["closed"]),
             "trust": {"id": trust["id"], "label": trust["label"], "match_type": trust["match_type"]} if trust else None,
             "on_fix_list": row["value"] in marked,
         })
@@ -281,7 +284,7 @@ def fix_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         else:
             column = "email_address" if item["kind"] == "email" else "domain"
             item["file_count"] = scalar(
-                conn, f"SELECT COUNT(DISTINCT file_id) FROM permissions WHERE deleted = 0 AND role != 'owner'"
+                conn, f"SELECT COUNT(DISTINCT file_id) FROM permissions WHERE role != 'owner'"
                       f" AND {column} = ?", (item["value"],))
         items.append(item)
     return items

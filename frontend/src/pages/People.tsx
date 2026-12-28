@@ -22,7 +22,7 @@ function PersonRow({ person, open, onToggle }: { person: Person; open: boolean; 
             {kind === "domain" && plural(person.people_count, "person", "people")}</span></span></button>
       <span className="basis-40"><a className="text-accent hover:underline" href={href("files", { [kind]: value })}>
         {plural(person.file_count, "file")}</a>
-        <span className="block text-xs text-soft">from {plural(person.source_count, "place")}, {roleText[person.highest_role]}</span>
+        <span className="block text-xs text-soft">from {plural(person.source_count, "place")}, {person.closed ? "account closed" : roleText[person.highest_role]}</span>
         {kind === "domain" && <a className="text-xs text-accent hover:underline"
           href={href("files", { search: `several:${value}` })}>With two or more people</a>}</span>
       <RiskBadge value={person.max_risk} />
@@ -52,7 +52,7 @@ export function People() {
   const state = useData<Page<Person>>("/people",
     { group_by: group, untrusted_only: params.untrusted === "1", search: params.search, limit: PAGE_SIZE, offset });
   return <>
-    <Heading title="People">Everyone who has been given access by name. Marking someone as trusted is a private note here.
+    <Heading title="People">Everyone who has been given access by name, including accounts Google has since closed. Marking someone as trusted is a private note here.
       It lowers their files' risk score and changes nothing in Drive.</Heading>
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <Tabs label="Group by" value={group} options={[["email", "People"], ["domain", "Domains"]]}

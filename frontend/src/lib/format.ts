@@ -52,6 +52,6 @@ export function folderOf(path: string): string {
 
 /** The domain in a `several:` filter, if the search has one. */
 export function severalDomain(search: unknown): string | null {
-  const found = /(?:^|\s)several:"?@?([^\s"]+)/i.exec(String(search ?? ""));
+  const found = /(?:^|[\s"'“‘])several:\s*["“]?@?([^\s"'”’]+)/i.exec(String(search ?? ""));
   return found ? found[1]!.toLowerCase() : null;
 }

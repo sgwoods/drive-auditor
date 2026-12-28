@@ -49,13 +49,13 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             {p.email ? <a className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline"
               href={href("people", { search: p.email, open: p.email })}>{p.email}</a>
               : <span className="font-medium">{who(p)}</span>}
-            <span className={`shrink-0 ${p.type === "anyone" ? "text-mid" : "text-soft"}`}>{roleText[p.role]}</span>
+            <span className={`shrink-0 ${p.type === "anyone" ? "text-mid" : "text-soft"}`}>{p.closed ? "account closed" : roleText[p.role]}</span>
           </div>
           <p className="text-xs text-soft">
             {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}
               <button type="button" className="text-accent hover:underline" onClick={() => openFile(p.source_id!)}>
                 {p.source_name}</button></> : "Shared on this item itself"}
-            {p.external && ". Not on your trusted list"}{p.findable && ". Can be found by searching"}
+            {p.closed && ". Can no longer open it"}{p.external && ". Not on your trusted list"}{p.findable && ". Can be found by searching"}
             {p.expires && `. Ends ${date(p.expires)}`}</p>
         </li>)}</ul>
 

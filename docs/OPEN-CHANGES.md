@@ -21,6 +21,7 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Fix list | Not covered | `fix_list` table and page, for files, folders, people and domains | A private, local shortlist that Phase 3 actions can start from. It stores no action and changes nothing in Drive. |
 | Links | Flat list | Grouped by where the share starts | Same reason as above. The flat list is on the Files page with `is:public`. |
 | Search | Name only | Adds `with:`, `owner:`, `several:`, `in:`, `type:`, `is:` and `-` | The owner wants to look by folder, file and person, as in Drive. |
+| Closed accounts | Not covered | Shown and searchable, labelled as closed, and left out of risk scores | They still name who a file was shared with, but can no longer open it. Phase 3 can offer to clear them. |
 | Extra endpoints | | `GET /api/files/{id}`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |

@@ -40,7 +40,7 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Fix list | What you want to deal with once this tool can make changes |
 
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
-`is:mine`, `is:locked` and `is:unknown`. Put `-` in front to leave something out.
+`is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
 
 Only this computer can open the page, and only while `make run` is running.
 

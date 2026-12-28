@@ -53,6 +53,8 @@ export interface Permission {
   findable: boolean;
   expires: string | null;
   external: boolean;
+  /** Google has closed this account, so it can no longer open the file. */
+  closed: boolean;
   source_id: string | null;
   source_name: string | null;
   source_path: string | null;
@@ -97,6 +99,7 @@ export interface Share {
   owner_email: string | null;
   link: string | null;
   item_count: number;
+  closed: boolean;
   max_risk: number;
   on_fix_list: boolean;
 }
@@ -110,6 +113,7 @@ export interface Person {
   highest_role: Role;
   max_risk: number;
   is_group: boolean;
+  closed: boolean;
   trust: { id: number; label: string; match_type: string } | null;
   on_fix_list: boolean;
 }

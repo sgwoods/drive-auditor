@@ -17,7 +17,8 @@ export function Folders() {
   const detail = useData<FileDetail>(isSection ? null : `/files/${encodeURIComponent(current)}`);
   const folder = !isSection && detail.data?.id === current ? detail.data : undefined;
   const trail = folder?.breadcrumbs ?? [];
-  const everything = params.all === "1" && !isSection;
+  // A search looks through every subfolder, as in Drive.
+  const everything = params.all === "1" || Boolean(params.search);
   const open = (id: string) => update({ folder: id, offset: undefined, search: undefined });
   return <>
     <Heading title="Folders">The number beside a folder is how many items inside it are open to anyone with the link.</Heading>
@@ -33,9 +34,9 @@ export function Folders() {
           {folder && <Button className="ml-auto" onClick={() => openFile(folder.id)}>Folder sharing</Button>}
         </div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <SearchBox value={params.search ?? ""} placeholder="Search in this folder"
+          <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"
             onSearch={(search) => update({ search, offset: undefined }, true)} />
-          {!isSection && <Toggle on={everything} onChange={(on) => update({ all: on ? "1" : undefined, offset: undefined }, true)}>
+          {!params.search && <Toggle on={everything} onChange={(on) => update({ all: on ? "1" : undefined, offset: undefined }, true)}>
             Include subfolders</Toggle>}
         </div>
         <FileTable query={{ [everything ? "under" : "parent_id"]: current, search: params.search }} showFolder={everything}
