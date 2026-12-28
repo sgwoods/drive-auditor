@@ -1,0 +1,282 @@
+"""Read-only questions about one account's database."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+from . import search
+
+ROLE_RANK = ("CASE p.role WHEN 'owner' THEN 6 WHEN 'organizer' THEN 5 WHEN 'fileOrganizer' THEN 4"
+             " WHEN 'writer' THEN 3 WHEN 'commenter' THEN 2 ELSE 1 END")
+ROLES = {6: "owner", 5: "organizer", 4: "fileOrganizer", 3: "writer", 2: "commenter", 1: "reader"}
+SECTIONS = {
+    "root": ("My Drive", "f.depth = 1 AND f.full_path LIKE '/%'"),
+    "~shared": ("Shared with me", "f.depth = 1 AND f.full_path LIKE '[Shared with Me]/%'"),
+    "~drives": ("Shared drives", "f.depth = 1 AND f.full_path LIKE '[Shared Drive]/%'"),
+    "~orphaned": ("Orphaned", "f.depth = 1 AND f.full_path LIKE '[Orphaned]/%'"),
+}
+SORTS = {
+    "name": "fold(f.name)", "risk": "f.risk_score", "modified": "f.modified_time",
+    "path": "fold(f.full_path)", "size": "f.size_bytes", "owner": "f.owner_email",
+}
+BELOW = ("WITH RECURSIVE below(id) AS (SELECT ? UNION"
+         " SELECT c.file_id FROM below JOIN file_parents c ON c.parent_id = below.id)")
+
+
+def scalar(conn: sqlite3.Connection, sql: str, values: tuple = ()) -> int:
+    return conn.execute(sql, values).fetchone()[0] or 0
+
+
+def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
+    def count(state: str) -> int:
+        return scalar(conn, f"SELECT COUNT(*) FROM files f WHERE {search.STATES[state]}")
+
+    state = conn.execute("SELECT * FROM sync_state WHERE id = 1").fetchone()
+    writers = f"SELECT COUNT(DISTINCT p.email_address) FROM permissions p WHERE {search.EXTERNAL_PERMISSION}"
+    return {
+        "account_email": state["account_email"],
+        "last_full_sync_at": state["last_full_sync_at"],
+        "last_incremental_sync_at": state["last_incremental_sync_at"],
+        "needs_full_sync": bool(state["needs_full_sync"]),
+        "total_files": scalar(conn, "SELECT COUNT(*) FROM files"),
+        "anyone_count": count("public"),
+        "anyone_writer_count": count("public-edit"),
+        "findable_count": count("findable"),
+        "external_writers": scalar(conn, writers + search.WRITERS),
+        "external_people": scalar(conn, writers),
+        "high_risk_files": scalar(conn, "SELECT COUNT(*) FROM files WHERE risk_score >= 50"),
+        "non_owned_files": count("not-mine"),
+        "unknown_files": count("unknown"),
+        "fix_list_count": scalar(conn, "SELECT COUNT(*) FROM fix_list"),
+    }
+
+
+def folder_tree(conn: sqlite3.Connection, parent_id: str | None) -> list[dict[str, Any]]:
+    """Folders directly inside a parent, with totals for everything below each one."""
+    if parent_id is None:
+        rows = []
+        for section, (name, condition) in SECTIONS.items():
+            total = scalar(conn, f"SELECT COUNT(*) FROM files f WHERE {condition}")
+            if total or section == "root":
+                rows.append({"id": section, "name": name, "item_count": total})
+        return rows
+    condition, values = _inside(parent_id)
+    top = f"SELECT f.id FROM files f WHERE f.is_folder = 1 AND {condition}"
+    below = (f"WITH RECURSIVE below(top, id) AS (SELECT id, id FROM ({top}) UNION"
+             " SELECT below.top, c.file_id FROM below JOIN file_parents c ON c.parent_id = below.id)")
+    totals = conn.execute(
+        f"{below} SELECT below.top, COUNT(*) - 1 AS descendant_count, MAX(f.risk_score) AS max_risk,"
+        f" SUM({search.STATES['public']}) AS anyone_count,"
+        " MAX(f.is_folder AND f.id != below.top) AS has_folders"
+        " FROM below JOIN files f ON f.id = below.id GROUP BY below.top", values).fetchall()
+    people = dict(conn.execute(
+        f"{below} SELECT below.top, COUNT(DISTINCT COALESCE(p.email_address, p.domain)) FROM below"
+        f" JOIN permissions p ON p.file_id = below.id WHERE {search.EXTERNAL_PERMISSION} GROUP BY below.top",
+        values).fetchall())
+    details = {row["id"]: row for row in conn.execute(
+        f"SELECT f.id, f.name, f.owned_by_me, {search.STATES['public']} AS is_public"
+        f" FROM files f WHERE f.id IN ({top})", values)}
+    rows = [{**dict(row), "id": row["top"], "name": details[row["top"]]["name"],
+             "is_public": bool(details[row["top"]]["is_public"]),
+             "owned_by_me": bool(details[row["top"]]["owned_by_me"]),
+             "has_folders": bool(row["has_folders"]),
+             "external_user_count": people.get(row["top"], 0)} for row in totals]
+    for row in rows:
+        del row["top"]
+    return sorted(rows, key=lambda row: search.fold(row["name"]))
+
+
+def _inside(parent_id: str) -> tuple[str, tuple]:
+    if parent_id in SECTIONS:
+        return SECTIONS[parent_id][1], ()
+    return "f.id IN (SELECT file_id FROM file_parents WHERE parent_id = ?)", (parent_id,)
+
+
+def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str | None = None,
+          text: str = "", risk_min: int = 0, anyone_only: bool = False, owned_only: bool = False,
+          external_only: bool = False, email: str | None = None, domain: str | None = None,
+          source_id: str | None = None, permission_id: str | None = None,
+          sort: str = "risk", descending: bool = True, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    conditions, values = search.parse(text)
+    prefix, prefix_values = "", []
+    if parent_id:
+        condition, found = _inside(parent_id)
+        conditions.append(condition)
+        values.extend(found)
+    if under:
+        prefix, prefix_values = BELOW, [under]
+        conditions.append("f.id IN (SELECT id FROM below)")
+    if risk_min:
+        conditions.append("f.risk_score >= ?")
+        values.append(risk_min)
+    if anyone_only:
+        conditions.append(search.STATES["public"])
+    if external_only:
+        conditions.append(search.EXTERNAL)
+    if owned_only:
+        conditions.append(search.STATES["mine"])
+    access = []
+    for column, value in (("email_address", email), ("domain", domain),
+                          ("source_file_id", source_id), ("permission_id", permission_id)):
+        if value:
+            access.append(f"+p.{column} = ?")  # See search.ANYONE for the +.
+            values.append(value.lower() if column in ("email_address", "domain") else value)
+    if access:
+        conditions.append("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0"
+                          f" AND p.role != 'owner' AND {' AND '.join(access)})")
+    where = " AND ".join(conditions) or "1"
+    order = f"{SORTS[sort]} {'DESC' if descending else 'ASC'}, fold(f.full_path), f.id"
+    if parent_id:
+        order = f"f.is_folder DESC, {order}"
+    total = scalar(conn, f"{prefix} SELECT COUNT(*) FROM files f WHERE {where}", (*prefix_values, *values))
+    rows = conn.execute(f"{prefix} SELECT f.* FROM files f WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                        (*prefix_values, *values, limit, offset)).fetchall()
+    return {"total": total, "items": _with_access(conn, rows)}
+
+
+def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
+    if row is None:
+        return None
+    return {**_with_access(conn, [row])[0], "breadcrumbs": breadcrumbs(conn, file_id)}
+
+
+def breadcrumbs(conn: sqlite3.Connection, file_id: str) -> list[dict[str, str]]:
+    """The folders above a file, outermost first, starting with its section."""
+    trail: list[dict[str, str]] = []
+    current = conn.execute("SELECT id, name, depth, full_path FROM files WHERE id = ?", (file_id,)).fetchone()
+    while current and current["depth"] > 1 and len(trail) < 200:
+        current = conn.execute(
+            "SELECT f.id, f.name, f.depth, f.full_path FROM file_parents c JOIN files f ON f.id = c.parent_id"
+            " WHERE c.file_id = ? AND f.depth = ? ORDER BY f.id LIMIT 1", (current["id"], current["depth"] - 1)).fetchone()
+        if current:
+            trail.append({"id": current["id"], "name": current["name"]})
+    if current:
+        for section, (name, condition) in SECTIONS.items():
+            if conn.execute(f"SELECT 1 FROM files f WHERE f.id = ? AND {condition}", (current["id"],)).fetchone():
+                trail.append({"id": section, "name": name})
+    return trail[::-1]
+
+
+def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+    marks = ",".join("?" * len(rows))
+    ids = [row["id"] for row in rows]
+    access: dict[str, list[dict[str, Any]]] = {file_id: [] for file_id in ids}
+    for p in conn.execute(
+            f"SELECT p.*, s.name AS source_name, s.full_path AS source_path, ({search.EXTERNAL_PERMISSION}) AS external"
+            f" FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
+            f" WHERE p.deleted = 0 AND p.file_id IN ({marks}) ORDER BY p.type != 'anyone', {ROLE_RANK} DESC,"
+            " p.email_address", ids):
+        access[p["file_id"]].append({
+            "permission_id": p["permission_id"], "type": p["type"], "role": p["role"],
+            "email": p["email_address"], "domain": p["domain"], "name": p["display_name"],
+            "findable": bool(p["allow_file_discovery"]), "expires": p["expiration_time"],
+            "external": bool(p["external"]), "source_id": p["source_file_id"],
+            "source_name": p["source_name"], "source_path": p["source_path"],
+        })
+    marked = {row[0] for row in conn.execute(
+        f"SELECT value FROM fix_list WHERE kind = 'file' AND value IN ({marks})", ids)}
+    return [{
+        "id": row["id"], "name": row["name"], "path": row["full_path"], "is_folder": bool(row["is_folder"]),
+        "mime_type": row["mime_type"], "owned_by_me": bool(row["owned_by_me"]), "owner_email": row["owner_email"],
+        "owner_name": row["owner_display_name"], "shared": bool(row["shared"]), "can_share": bool(row["can_share"]),
+        "permissions_known": bool(row["permissions_known"]), "size": row["size_bytes"],
+        "modified": row["modified_time"], "created": row["created_time"], "link": _safe_link(row["web_view_link"]),
+        "risk": row["risk_score"], "reasons": json.loads(row["risk_reasons"] or "[]"),
+        "on_fix_list": row["id"] in marked, "permissions": access[row["id"]],
+    } for row in rows]
+
+
+def _safe_link(link: str | None) -> str | None:
+    return link if link and link.startswith("https://") else None
+
+
+def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = None, owned_only: bool = False,
+           external_only: bool = False, email: str | None = None, domain: str | None = None,
+           limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """Shares grouped by where they start, so one shared folder is one row."""
+    conditions = ["p.deleted = 0", "p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
+    values: list[Any] = list(types)
+    for column, value in (("role", role), ("email_address", email), ("domain", domain)):
+        if value:
+            conditions.append(f"p.{column} = ?")
+            values.append(value if column == "role" else value.lower())
+    if external_only:
+        conditions.append(search.EXTERNAL_PERMISSION)
+    if owned_only:
+        conditions.append("s.owned_by_me = 1")
+    where = " AND ".join(conditions)
+    body = (" FROM permissions p JOIN files f ON f.id = p.file_id JOIN files s ON s.id = p.source_file_id"
+            f" WHERE {where} GROUP BY p.source_file_id, p.permission_id")
+    total = scalar(conn, f"SELECT COUNT(*) FROM (SELECT 1{body})", tuple(values))
+    rows = conn.execute(
+        "SELECT p.source_file_id AS source_id, p.permission_id, p.type, p.role, p.email_address AS email,"
+        " p.domain, p.display_name AS person, MAX(p.allow_file_discovery) AS findable, s.name, s.full_path AS path,"
+        " s.is_folder, s.mime_type, s.owned_by_me, s.can_share, s.owner_email, s.web_view_link,"
+        " COUNT(*) AS item_count, MAX(f.risk_score) AS max_risk, SUM(f.risk_score >= 50) AS high_risk_count,"
+        f" EXISTS (SELECT 1 FROM fix_list x WHERE x.kind = 'file' AND x.value = s.id) AS on_fix_list{body}"
+        " ORDER BY max_risk DESC, item_count DESC, fold(s.full_path), p.permission_id LIMIT ? OFFSET ?",
+        (*values, limit, offset)).fetchall()
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["link"] = _safe_link(item.pop("web_view_link"))
+        for key in ("findable", "is_folder", "owned_by_me", "can_share", "on_fix_list"):
+            item[key] = bool(item[key])
+        items.append(item)
+    return {"total": total, "items": items}
+
+
+def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only: bool = False,
+           text: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    key = "p.email_address" if group_by == "email" else "p.domain"
+    kinds = "('user', 'group')" if group_by == "email" else "('user', 'group', 'domain')"
+    # Your own address has the label 'self' and is never a collaborator.
+    conditions = ["p.deleted = 0", f"p.type IN {kinds}", "p.role != 'owner'", f"{key} IS NOT NULL",
+                  "NOT EXISTS (SELECT 1 FROM trusted_identities t WHERE t.label = 'self' AND t.match_type = 'email'"
+                  " AND t.value = p.email_address)"]
+    values: list[Any] = []
+    if text:
+        conditions.append(f"(instr(fold({key}), ?) > 0 OR instr(fold(p.display_name), ?) > 0)")
+        values += [search.fold(text)] * 2
+    if untrusted_only:
+        conditions.append(search.EXTERNAL_PERMISSION)
+    body = f" FROM permissions p JOIN files f ON f.id = p.file_id WHERE {' AND '.join(conditions)} GROUP BY {key}"
+    total = scalar(conn, f"SELECT COUNT(*) FROM (SELECT 1{body})", tuple(values))
+    rows = conn.execute(
+        f"SELECT {key} AS value, MAX(p.display_name) AS name, COUNT(DISTINCT p.file_id) AS file_count,"
+        " COUNT(DISTINCT p.source_file_id) AS source_count, COUNT(DISTINCT p.email_address) AS people_count,"
+        f" MAX({ROLE_RANK}) AS rank, MAX(f.risk_score) AS max_risk, MAX(p.type = 'group') AS is_group,"
+        f" MIN(p.domain) AS domain, SUM({search.EXTERNAL_PERMISSION}) AS untrusted{body}"
+        " ORDER BY untrusted > 0 DESC, file_count DESC, value LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
+    labels = {(row["match_type"], row["value"]): dict(row) for row in conn.execute("SELECT * FROM trusted_identities")}
+    marked = {row[0] for row in conn.execute("SELECT value FROM fix_list WHERE kind = ?", (group_by,))}
+    items = []
+    for row in rows:
+        trust = labels.get((group_by, row["value"])) or labels.get(("domain", row["domain"]))
+        items.append({
+            "value": row["value"], "kind": group_by, "domain": row["domain"],
+            "name": row["name"] if group_by == "email" else None,
+            "file_count": row["file_count"], "source_count": row["source_count"], "people_count": row["people_count"],
+            "highest_role": ROLES[row["rank"]], "max_risk": row["max_risk"], "is_group": bool(row["is_group"]),
+            "trust": {"id": trust["id"], "label": trust["label"], "match_type": trust["match_type"]} if trust else None,
+            "on_fix_list": row["value"] in marked,
+        })
+    return {"total": total, "items": items}
+
+
+def fix_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    items = []
+    for row in conn.execute("SELECT * FROM fix_list ORDER BY id"):
+        item = dict(row)
+        if item["kind"] == "file":
+            item["file"] = file_detail(conn, item["value"])
+        else:
+            column = "email_address" if item["kind"] == "email" else "domain"
+            item["file_count"] = scalar(
+                conn, f"SELECT COUNT(DISTINCT file_id) FROM permissions WHERE deleted = 0 AND role != 'owner'"
+                      f" AND {column} = ?", (item["value"],))
+        items.append(item)
+    return items

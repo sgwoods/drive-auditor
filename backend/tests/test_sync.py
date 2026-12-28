@@ -8,7 +8,7 @@ import pytest
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
-from app import auth, cli, config, db, drive_client, secret_store, sync
+from app import auth, cli, config, db, drive_client, secret_store, sync, tasks
 from app.drive_client import DriveClient, DriveError, ReauthRequired
 
 ME = "me@example.com"
@@ -471,7 +471,7 @@ def test_listing_follows_every_page():
 def test_command_line_from_sign_in_to_summary(browser, keychain, monkeypatch, capsys):
     monkeypatch.setattr(auth.Credentials, "from_authorized_user_info", lambda info: FakeCredentials())
     drive = FakeDrive([item("a", "Tax", permissions=(OWNER, ANYONE)), item("b")])
-    monkeypatch.setattr(cli, "DriveClient", lambda credentials, rate: drive)
+    monkeypatch.setattr(tasks, "DriveClient", lambda credentials, rate: drive)
     assert cli.main(["auth", "add", "personal"]) == 0
     assert cli.main(["summary", "personal"]) == 1
     assert cli.main(["sync", "full", "personal"]) == 0

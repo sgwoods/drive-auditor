@@ -13,15 +13,30 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Sensitive words | Plain match | Whole-word match, plurals allowed | A plain match finds `nda` in "Monday" and `sin` in "using". |
 | Shared drive paths | Not covered | `[Shared Drive]/<name>` | The metadata scope can't list shared drive names. |
 
+## How Phase 2 differs from DESIGN.md
+
+| Area | Design | Phase 2 build | Why |
+| --- | --- | --- | --- |
+| Where a share starts | Not covered | `permissions.source_file_id`: the topmost folder with the same permission and role | One shared folder is one row instead of hundreds. Drive doesn't report this for My Drive, so it is worked out from the folders and can be wrong if an item was also shared separately. |
+| Fix list | Not covered | `fix_list` table and page, for files, folders, people and domains | A private, local shortlist that Phase 3 actions can start from. It stores no action and changes nothing in Drive. |
+| Links | Flat list | Grouped by where the share starts | Same reason as above. The flat list is on the Files page with `is:public`. |
+| Search | Name only | Adds `with:`, `owner:`, `in:`, `type:`, `is:` and `-` | The owner wants to look by folder, file and person, as in Drive. |
+| Extra endpoints | | `GET /api/files/{id}`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
+| CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
+| Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
+
 ## Known limits
 
+- Any program or person using this Mac while Drive Auditor runs can open its page. Phase 3 should add a sign-in key before it can change Drive.
+
 - The file listing uses Drive's default search. Shared drive files the account has never opened may be missing.
-- Only the account's own address is trusted at first, so every other writer counts as external until Phase 2 adds the trusted list.
+- Only the account's own address is trusted at first, so every other person counts as external until they are marked as trusted on the People page.
 
 ## Open design questions
 
 1. Phase 3 writes to `drive.db`, which holds the only audit log. An encrypted backup and restore command should come first.
 2. Phase 3, HTTP 404 on delete: re-read the permissions before recording `removed_via_parent`, since 404 also means lost access or a deleted file.
 3. Phase 3 has pause and cancel endpoints but no resume endpoint.
-4. Phase 3 safety: record an item as started before calling Drive, so a crash can't leave a change unlogged; and reject requests with a foreign `Host` or `Origin`, since CORS alone doesn't stop another web page from posting to localhost.
-5. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.
+4. Phase 3 safety: record an item as started before calling Drive, so a crash can't leave a change unlogged.
+5. Files shared with the owner by other people: whether to offer leaving the share or making an own copy. A copy reads file contents on Google's side, so it needs a decision against invariant 1.
+6. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.

@@ -8,8 +8,7 @@ from pathlib import Path
 
 from . import config
 
-# Kept in step with docs/DESIGN.md section 4. Two columns are additions, explained in
-# docs/OPEN-CHANGES.md: files.permissions_known and sync_state.needs_full_sync.
+# Kept in step with docs/DESIGN.md section 4. Additions are explained in docs/OPEN-CHANGES.md.
 SCHEMA_V1 = """
 CREATE TABLE sync_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -131,7 +130,21 @@ CREATE INDEX idx_perms_domain ON permissions(domain);
 CREATE INDEX idx_job_items_job_status ON job_items(job_id, status, depth);
 """
 
-MIGRATIONS = [SCHEMA_V1]
+# Where each share starts, and the owner's private list of things to fix in Phase 3.
+SCHEMA_V2 = """
+ALTER TABLE permissions ADD COLUMN source_file_id TEXT;
+CREATE INDEX idx_perms_source ON permissions(source_file_id, permission_id);
+CREATE TABLE fix_list (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('file', 'email', 'domain')),
+    value TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE (kind, value)
+);
+"""
+
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2]
 
 
 class DatabaseError(Exception):
@@ -159,12 +172,15 @@ def connect(path: Path) -> sqlite3.Connection:
 def connect_readonly(path: Path) -> sqlite3.Connection:
     if not path.exists():
         raise DatabaseError("This profile has no database yet. Run a full sync first.")
-    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
+    # Checked first without a lock, so opening a current database never waits for a running sync.
+    if conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS):
+        return
     conn.execute("BEGIN IMMEDIATE")
     try:
         version = conn.execute("PRAGMA user_version").fetchone()[0]

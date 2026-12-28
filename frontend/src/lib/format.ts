@@ -1,0 +1,51 @@
+import type { AccessType, Role } from "../api/client";
+
+export const count = (value: number) => value.toLocaleString();
+export const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
+
+export const roleText: Record<Role, string> = {
+  reader: "can view", commenter: "can comment", writer: "can edit",
+  fileOrganizer: "can organize", organizer: "can manage", owner: "owns it",
+};
+
+export const reasonText: Record<string, string> = {
+  anyone_writer: "Anyone with the link can edit it",
+  anyone_discoverable: "People can find it by searching",
+  anyone_reader: "Anyone with the link can view it",
+  untrusted_external_writer: "Someone you haven't marked as trusted can edit it",
+  sensitive_name: "The name or folder suggests private content, and it's shared",
+  permissions_unknown: "Google didn't show who has access",
+};
+
+export function date(value: string | null): string {
+  return value ? new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+}
+
+export function ago(value: string | null): string {
+  if (!value) return "never";
+  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  if (minutes < 60) return format.format(-minutes, "minute");
+  if (minutes < 1440) return format.format(-Math.round(minutes / 60), "hour");
+  return format.format(-Math.round(minutes / 1440), "day");
+}
+
+export function who(share: { type: AccessType; email: string | null; domain: string | null }): string {
+  if (share.type === "anyone") return "Anyone with the link";
+  if (share.type === "domain") return `Everyone at ${share.domain}`;
+  return share.email ?? "Someone without a visible address";
+}
+
+const KINDS: [RegExp, string][] = [
+  [/folder$/, "Folder"], [/google-apps\.document|msword|wordprocessing/, "Document"],
+  [/spreadsheet|ms-excel|csv/, "Spreadsheet"], [/presentation|powerpoint/, "Slides"], [/pdf$/, "PDF"],
+  [/^image/, "Image"], [/^video/, "Video"], [/^audio/, "Audio"], [/google-apps\.map/, "Map"],
+  [/google-apps\.form/, "Form"], [/shortcut/, "Shortcut"],
+];
+export const kindOf = (mime: string) => KINDS.find(([pattern]) => pattern.test(mime))?.[1] ?? "File";
+
+export function folderOf(path: string): string {
+  const folder = path.slice(0, path.lastIndexOf("/"));
+  return folder.startsWith("[") ? folder.replace(/^\[(.*?)\]/, "$1") : `My Drive${folder}`;
+}

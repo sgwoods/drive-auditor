@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f5f6f4; --card: #ffffff; --ink: #1c2526; --soft: #586364; --line: #dde1de; --hover: #eef1ee;
+  --accent: #1d4f5c; --on-accent: #ffffff; --tint: #e1ecee;
+  --high: #a3281e; --high-bg: #fae5e1; --mid: #855008; --mid-bg: #fbeed4; --low: #4c5a5b; --low-bg: #e9edea;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #14191a; --card: #1c2324; --ink: #e8ecea; --soft: #a0abab; --line: #313a3b; --hover: #252e2f;
+    --accent: #8cc7d4; --on-accent: #10262c; --tint: #1f3a42;
+    --high: #ffab9e; --high-bg: #4a211c; --mid: #f3c57b; --mid-bg: #433113; --low: #b5bfbe; --low-bg: #2b3435;
+  }
+}
+@theme inline {
+  --color-paper: var(--paper); --color-card: var(--card); --color-ink: var(--ink); --color-soft: var(--soft);
+  --color-line: var(--line); --color-hover: var(--hover); --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent); --color-tint: var(--tint); --color-high: var(--high);
+  --color-high-bg: var(--high-bg); --color-mid: var(--mid); --color-mid-bg: var(--mid-bg);
+  --color-low: var(--low); --color-low-bg: var(--low-bg);
+}
+@layer base {
+  body { background: var(--paper); color: var(--ink); font-size: 14px; }
+  button:not(:disabled), select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

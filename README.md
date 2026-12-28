@@ -3,20 +3,21 @@
 A local tool that reads who can open your Google Drive files and scores the risky ones.
 Everything it reads stays on your Mac. It is being built in phases (see `docs/DESIGN.md`).
 
-**Phase 1 is built:** sign-in, sync, risk scores and a command line. This version can only read
-file names, details and sharing. It can't open file contents or change anything in Drive.
+**Phases 1 and 2 are built:** sign-in, sync, risk scores, and a private web page for browsing it all. This version can only
+read file names, details and sharing. It can't open file contents or change anything in Drive.
 
 ## Set up
 
-You need macOS and Python 3.12 or newer (`python3 --version`).
+You need macOS, Python 3.12 or newer (`python3 --version`) and Node 20.19 or newer (`node --version`).
 
 ```sh
-cd backend
-python3 -m venv .venv
-.venv/bin/pip install --require-hashes -r requirements.lock
-.venv/bin/pip install --no-deps -e .
-.venv/bin/python -m pytest
+make setup    # install what it needs, inside this folder
+make build    # build the web page
+make test
+make run      # open http://127.0.0.1:8765
 ```
+
+Run `make setup` and `make build` again after each update. If `python3` is too old, use `make setup PYTHON=python3.12`.
 
 ## Create the Google OAuth client (once)
 
@@ -27,7 +28,23 @@ python3 -m venv .venv
 
 While the app's publishing status is "Testing", Google ends each sign-in after 7 days. Run `auth add` again to renew it.
 
-## Use
+## The web page
+
+| Page | What it shows |
+| --- | --- |
+| Overview | Totals, and the riskiest public links |
+| Folders | Your folders, with how many items inside are open to anyone with the link |
+| Files | Search and filters, as in Drive |
+| People | Everyone given access, by person or domain, and whether you trust them |
+| Links | Public and organization-wide links, grouped by where the sharing starts |
+| Fix list | What you want to deal with once this tool can make changes |
+
+Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `is:public`, `is:public-edit`, `is:external`,
+`is:mine`, `is:locked` and `is:unknown`. Put `-` in front to leave something out.
+
+Only this computer can open the page, and only while `make run` is running.
+
+## Command line
 
 Run these from `backend/`.
 
@@ -47,7 +64,7 @@ Run these from `backend/`.
 ## Where things are kept
 
 - **macOS Keychain**, service `drive-auditor`: the OAuth client and one sign-in per account.
-- **`~/.drive-auditor/`**: one database per account, and settings. Only your user can open it. It is not backed up by this tool yet.
+- **`~/.drive-auditor/`**: one database per account, your trusted and fix lists, and settings. Only your user can open it. It is not backed up by this tool yet.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 
 Settings are optional, in `~/.drive-auditor/config.json` (make it private with `chmod 600`): `sensitive_words`,

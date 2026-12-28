@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import threading
+import webbrowser
 from pathlib import Path
 
-from . import auth, config, db, secret_store, sync
-from .drive_client import DriveClient, DriveError, ReauthRequired
+from . import auth, config, db, secret_store, sync, tasks
+from .drive_client import DriveError, ReauthRequired
 
 
 def _client_import(args: argparse.Namespace) -> int:
@@ -45,22 +47,9 @@ def _auth_status(args: argparse.Namespace) -> int:
 
 
 def _sync(args: argparse.Namespace) -> int:
-    settings = config.load_settings()
-    credentials = auth.load_credentials(args.profile)
-    token_before = credentials.token
-    client = DriveClient(credentials, settings.read_requests_per_second)
-    conn = db.connect(config.db_path(args.profile))
-    try:
-        if args.mode == "full":
-            print("Reading Drive metadata. Large accounts can take a while.")
-            result = sync.full_sync(conn, client, settings,
-                                    lambda stage, count: print(f"  {count} {stage}", flush=True))
-        else:
-            result = sync.incremental_sync(conn, client, settings)
-    finally:
-        conn.close()
-        if credentials.token != token_before:
-            auth.save_credentials(args.profile, credentials)
+    if args.mode == "full":
+        print("Reading Drive metadata. Large accounts can take a while.")
+    result = tasks.run_sync(args.profile, args.mode, lambda stage, count: print(f"  {count} {stage}", flush=True))
     print(f"Sync finished: {result.total_files} files, {result.changed} read, {result.removed} removed.")
     if result.unknown_permissions:
         print(f"Sharing could not be read for {result.unknown_permissions} files. They are not counted as private.")
@@ -122,6 +111,22 @@ def _check(args: argparse.Namespace) -> int:
     return int(bool(problems) or not has_client or missing)
 
 
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from .main import HOST, PORT, create_app
+    config.ensure_home()
+    address = f"http://{HOST}:{PORT}"
+    print(f"Drive Auditor is at {address}. Press Control-C to stop.")
+    if not args.no_browser:
+        timer = threading.Timer(1.0, webbrowser.open, [address])
+        timer.daemon = True
+        timer.start()
+    uvicorn.run(create_app(), host=HOST, port=PORT, log_level="warning", access_log=False,
+                server_header=False, timeout_graceful_shutdown=2)
+    return 0
+
+
 def _positive(value: str) -> int:
     number = int(value)
     if number < 0:
@@ -156,6 +161,10 @@ def build_parser() -> argparse.ArgumentParser:
     summary.add_argument("profile")
     summary.add_argument("--top", type=_positive, default=0, help="also list this many of the riskiest files")
     summary.set_defaults(run=_summary)
+
+    serve = commands.add_parser("serve", help="open the web page, on this computer only")
+    serve.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    serve.set_defaults(run=_serve)
 
     commands.add_parser("check", help="check file permissions and Keychain entries").set_defaults(run=_check)
     return parser

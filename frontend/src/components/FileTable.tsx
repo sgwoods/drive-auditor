@@ -1,0 +1,113 @@
+import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type RowSelectionState } from "@tanstack/react-table";
+import { ArrowDown, ArrowUp, Wrench } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import type { DriveFile, Page, Params } from "../api/client";
+import { useChange, useData, useShared } from "../lib/data";
+import { count, date, folderOf, plural } from "../lib/format";
+import { AccessSummary } from "./AccessSummary";
+import { FileIcon } from "./FileIcon";
+import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
+
+export interface Sort { by: string; descending: boolean }
+const column = createColumnHelper<DriveFile>();
+
+export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, showFolder = true, empty }: {
+  query: Params; sort: Sort; offset: number; onSort: (sort: Sort) => void; onPage: (offset: number) => void;
+  onOpenFolder?: (id: string) => void; showFolder?: boolean; empty: string;
+}) {
+  const { openFile } = useShared();
+  const change = useChange();
+  const [selected, setSelected] = useState<RowSelectionState>({});
+  const state = useData<Page<DriveFile>>("/files",
+    { ...query, sort: sort.by, descending: sort.descending, limit: PAGE_SIZE, offset });
+  const queryKey = JSON.stringify(query);
+  useEffect(() => setSelected({}), [queryKey]);
+
+  const columns = useMemo(() => [
+    column.display({
+      id: "select",
+      header: ({ table }) => <input type="checkbox" aria-label="Select everything on this page"
+        checked={table.getIsAllRowsSelected()} onChange={table.getToggleAllRowsSelectedHandler()} />,
+      cell: ({ row }) => <input type="checkbox" aria-label={`Select ${row.original.name}`} checked={row.getIsSelected()}
+        onChange={row.getToggleSelectedHandler()} onClick={(event) => event.stopPropagation()} />,
+    }),
+    column.accessor("name", {
+      header: "Name",
+      cell: ({ row: { original: file } }) => <div className="flex min-w-0 items-start gap-2">
+        <span className="mt-0.5"><FileIcon mime={file.mime_type} /></span>
+        <div className="min-w-0">
+          <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title={file.name}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (file.is_folder && onOpenFolder) onOpenFolder(file.id); else openFile(file.id);
+            }}>{file.name}</button>
+          {showFolder && <span className="block truncate text-xs text-soft" title={file.path}>{folderOf(file.path)}</span>}
+        </div>
+        {file.on_fix_list && <Wrench size={14} className="mt-1 shrink-0 text-accent" aria-label="On your fix list" />}
+      </div>,
+    }),
+    column.accessor("risk", { header: "Risk", cell: (cell) => <RiskBadge value={cell.getValue()} /> }),
+    column.display({ id: "access", header: "Who can open it", cell: ({ row }) => <AccessSummary file={row.original} /> }),
+    column.accessor("owner_email", {
+      id: "owner", header: "Owner",
+      cell: ({ row: { original: file } }) => file.owned_by_me ? "You"
+        : <span className="block truncate" title={file.owner_email ?? ""}>{file.owner_name ?? file.owner_email ?? "Shared drive"}</span>,
+    }),
+    column.accessor("modified", {
+      header: "Changed", cell: (cell) => <span className="whitespace-nowrap text-soft">{date(cell.getValue())}</span>,
+    }),
+  ], [onOpenFolder, openFile, showFolder]);
+
+  const data = useMemo(() => state.data?.items ?? [], [state.data]);
+  const table = useReactTable({
+    data, columns, state: { rowSelection: selected }, onRowSelectionChange: setSelected,
+    getRowId: (file) => file.id, getCoreRowModel: getCoreRowModel(), manualSorting: true, manualPagination: true,
+  });
+  const chosen = Object.keys(selected).filter((id) => selected[id]);
+  const widths: Record<string, string> = { select: "w-9", risk: "w-16", access: "w-52", owner: "w-36", modified: "w-28" };
+  const sortable = new Set(["name", "risk", "owner", "modified"]);
+
+  async function addToFixList() {
+    const items = chosen.map((value) => ({ kind: "file", value }));
+    if (await change("/fix-list", "POST", { items }, `Added ${plural(items.length, "item")} to your fix list.`)) setSelected({});
+  }
+
+  return <Card className="overflow-hidden">
+    <div className="flex min-h-12 items-center justify-between gap-3 border-b border-line px-3 py-2">
+      {chosen.length ? <>
+        <span className="font-medium">{count(chosen.length)} selected</span>
+        <span className="flex gap-2">
+          <Button kind="quiet" onClick={() => setSelected({})}>Clear</Button>
+          <Button kind="main" disabled={chosen.length > 200} onClick={addToFixList}><Wrench size={15} />Add to fix list</Button>
+        </span>
+      </> : <span className="text-soft">{state.data ? plural(state.data.total, "item") : state.error ? "" : "Loading…"}</span>}
+    </div>
+    <Loaded state={state}>
+      {data.length === 0 ? <Message title={empty} /> : <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] table-fixed text-left">
+          <thead className="border-b border-line text-xs text-soft">
+            {table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => {
+              const active = sort.by === header.id;
+              const title = flexRender(header.column.columnDef.header, header.getContext());
+              return <th key={header.id} scope="col" className={`px-3 py-2 font-medium ${widths[header.id] ?? ""}`}
+                aria-sort={active ? (sort.descending ? "descending" : "ascending") : undefined}>
+                {sortable.has(header.id) ? <button type="button" className="inline-flex items-center gap-1 hover:text-ink"
+                  onClick={() => onSort({ by: header.id, descending: active ? !sort.descending
+                    : header.id === "risk" || header.id === "modified" })}>
+                  {title}{active && (sort.descending ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button> : title}
+              </th>;
+            })}</tr>)}
+          </thead>
+          <tbody>{table.getRowModel().rows.map((row) => <tr key={row.id} onClick={() => openFile(row.id)}
+            className={`cursor-pointer border-b border-line align-top last:border-0 hover:bg-hover
+              ${row.getIsSelected() ? "bg-tint" : ""}`}>
+            {row.getVisibleCells().map((cell) => <td key={cell.id} className="px-3 py-2"
+              onClick={cell.column.id === "select" ? (event) => event.stopPropagation() : undefined}>
+              {flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      <Pager total={state.data?.total ?? 0} offset={offset} onChange={onPage} />
+    </Loaded>
+  </Card>;
+}

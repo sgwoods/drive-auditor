@@ -1,0 +1,169 @@
+export type Role = "reader" | "commenter" | "writer" | "fileOrganizer" | "organizer" | "owner";
+export type AccessType = "anyone" | "user" | "group" | "domain";
+
+export interface Task {
+  id: string;
+  kind: string;
+  status: "running" | "completed" | "failed";
+  stage: string;
+  count: number;
+  message: string;
+  needs_sign_in: boolean;
+}
+export interface Profile {
+  slug: string;
+  email: string;
+  label: string;
+  auth_status: "signed_in" | "sign_in_needed" | "keychain_unavailable";
+  last_sync_at: string | null;
+  task: Task | null;
+}
+export interface Dashboard {
+  last_full_sync_at: string | null;
+  needs_full_sync: boolean;
+  total_files: number;
+  anyone_count: number;
+  anyone_writer_count: number;
+  findable_count: number;
+  external_people: number;
+  external_writers: number;
+  high_risk_files: number;
+  non_owned_files: number;
+  unknown_files: number;
+  fix_list_count: number;
+}
+export interface Folder {
+  id: string;
+  name: string;
+  item_count?: number;
+  descendant_count?: number;
+  anyone_count?: number;
+  external_user_count?: number;
+  max_risk?: number;
+  has_folders?: boolean;
+  is_public?: boolean;
+}
+export interface Permission {
+  permission_id: string;
+  type: AccessType;
+  role: Role;
+  email: string | null;
+  domain: string | null;
+  name: string | null;
+  findable: boolean;
+  expires: string | null;
+  external: boolean;
+  source_id: string | null;
+  source_name: string | null;
+  source_path: string | null;
+}
+export interface DriveFile {
+  id: string;
+  name: string;
+  path: string;
+  is_folder: boolean;
+  mime_type: string;
+  owned_by_me: boolean;
+  owner_email: string | null;
+  owner_name: string | null;
+  can_share: boolean;
+  permissions_known: boolean;
+  size: number | null;
+  modified: string | null;
+  link: string | null;
+  risk: number;
+  reasons: string[];
+  on_fix_list: boolean;
+  permissions: Permission[];
+}
+export interface FileDetail extends DriveFile {
+  breadcrumbs: { id: string; name: string }[];
+}
+export interface Share {
+  source_id: string;
+  permission_id: string;
+  type: AccessType;
+  role: Role;
+  email: string | null;
+  domain: string | null;
+  person: string | null;
+  findable: boolean;
+  name: string;
+  path: string;
+  is_folder: boolean;
+  mime_type: string;
+  owned_by_me: boolean;
+  can_share: boolean;
+  owner_email: string | null;
+  link: string | null;
+  item_count: number;
+  max_risk: number;
+  on_fix_list: boolean;
+}
+export interface Person {
+  value: string;
+  kind: "email" | "domain";
+  name: string | null;
+  file_count: number;
+  source_count: number;
+  people_count: number;
+  highest_role: Role;
+  max_risk: number;
+  is_group: boolean;
+  trust: { id: number; label: string; match_type: string } | null;
+  on_fix_list: boolean;
+}
+export interface FixEntry {
+  id: number;
+  kind: "file" | "email" | "domain";
+  value: string;
+  note: string;
+  file?: FileDetail | null;
+  file_count?: number;
+}
+export interface Page<T> {
+  total: number;
+  items: T[];
+}
+export type Params = Record<string, string | number | boolean | null | undefined>;
+
+export async function api<T>(path: string, options: {
+  profile?: string; params?: Params; method?: string; body?: unknown; signal?: AbortSignal;
+} = {}): Promise<T> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.params ?? {})) {
+    if (value !== undefined && value !== null && value !== "" && value !== false) query.set(key, String(value));
+    // `descending` is on unless it is turned off.
+    if (key === "descending" && value === false) query.set(key, "false");
+  }
+  const headers: Record<string, string> = {};
+  if (options.profile) headers["X-Profile-Slug"] = options.profile;
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(`/api${path}${query.size ? `?${query}` : ""}`, {
+    method: options.method ?? "GET", headers, signal: options.signal,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  }).catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new Error("Drive Auditor isn't running. Start it again from the terminal.");
+  });
+  if (response.status === 204) return undefined as T;
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(typeof data?.detail === "string" ? data.detail : "That didn't work. Check the value and try again.");
+  }
+  return data as T;
+}
+
+export function watchTask(id: string, onUpdate: (task: Task) => void, onLost: () => void): () => void {
+  const source = new EventSource(`/api/sync/${id}/stream`);
+  source.onmessage = (event) => {
+    const task = JSON.parse(event.data) as Task;
+    if (task.status !== "running") source.close();
+    onUpdate(task);
+  };
+  source.onerror = () => {
+    source.close();
+    onLost();
+  };
+  return () => source.close();
+}

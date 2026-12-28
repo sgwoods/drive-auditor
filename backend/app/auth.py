@@ -10,17 +10,23 @@ from typing import Any
 from google.auth.exceptions import RefreshError, TransportError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
+from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
+from oauthlib.oauth2 import OAuth2Error
 
 from . import config, db, secret_store
 from .drive_client import DriveClient, DriveError, ReauthRequired
 
 # Metadata only. Phase 3 needs a wider scope; see docs/OPEN-CHANGES.md.
 SCOPES = ["https://www.googleapis.com/auth/drive.metadata.readonly"]
+SIGN_IN_SECONDS = 300
 
 
 class AuthError(Exception):
     """Sign-in could not be completed."""
+
+
+class ProfileNotFound(AuthError):
+    """There is no such profile."""
 
 
 def now_utc() -> str:
@@ -49,7 +55,7 @@ def list_profiles() -> list[dict[str, Any]]:
 def get_profile(slug: str) -> dict[str, Any]:
     path = config.meta_path(slug)
     if not path.exists():
-        raise AuthError(f"There is no profile named '{slug}'. Add it with: drive-auditor auth add {slug}")
+        raise ProfileNotFound(f"There is no profile named '{slug}'. Add it with: drive-auditor auth add {slug}")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -58,7 +64,11 @@ def _run_browser_flow() -> Credentials:
     if client is None:
         raise AuthError("No OAuth client is saved. Run: drive-auditor client import <file>")
     flow = InstalledAppFlow.from_client_config(client, SCOPES)
-    return flow.run_local_server(host="127.0.0.1", port=0, prompt="consent select_account")
+    try:
+        return flow.run_local_server(host="127.0.0.1", port=0, prompt="consent select_account",
+                                     timeout_seconds=SIGN_IN_SECONDS)
+    except (WSGITimeoutError, OAuth2Error) as exc:
+        raise AuthError("The Google sign-in was not completed. Try again.") from exc
 
 
 def sign_in(slug: str, label: str | None = None) -> dict[str, Any]:

@@ -43,7 +43,7 @@ def _now() -> str:
 
 
 @contextmanager
-def _exclusive(conn: sqlite3.Connection):
+def exclusive(conn: sqlite3.Connection):
     try:
         conn.execute("BEGIN IMMEDIATE")
     except sqlite3.OperationalError as exc:
@@ -67,7 +67,7 @@ def _state(conn: sqlite3.Connection, client: Any) -> sqlite3.Row:
 
 def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
               progress: Progress = lambda stage, count: None) -> SyncResult:
-    with _exclusive(conn):
+    with exclusive(conn):
         state = _state(conn, client)
         now = _now()
         # Taken before listing, so changes made meanwhile reach the next incremental sync.
@@ -79,6 +79,7 @@ def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
             if count % 500 == 0:
                 progress("files read", count)
         rebuild_paths(conn, root_id)
+        rebuild_sources(conn)
         rescore(conn, settings)
         total = _count(conn)
         conn.execute(
@@ -88,7 +89,7 @@ def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
 
 
 def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings) -> SyncResult:
-    with _exclusive(conn):
+    with exclusive(conn):
         state = _state(conn, client)
         if not state["start_page_token"] or not state["last_full_sync_at"]:
             raise SyncError("Run a full sync first.")
@@ -128,6 +129,7 @@ def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings) 
                 else:
                     needs_full |= _access(conn, file_id) != old_access
         rebuild_paths(conn, state["root_folder_id"])
+        rebuild_sources(conn)
         rescore(conn, settings)
         total = _count(conn)
         conn.execute(
@@ -272,6 +274,37 @@ def rebuild_paths(conn: sqlite3.Connection, root_id: str) -> None:
             descend()
     conn.executemany("UPDATE files SET full_path = ?, depth = ? WHERE id = ?",
                      [(path, depth, file_id) for file_id, (path, depth) in placed.items()])
+
+
+def rebuild_sources(conn: sqlite3.Connection) -> None:
+    """Set source_file_id to the topmost folder that carries the same permission and role.
+
+    Drive does not say where a My Drive share comes from, so this is worked out from the folders.
+    """
+    parents: dict[str, list[str]] = defaultdict(list)
+    for file_id, parent_id in conn.execute("SELECT file_id, parent_id FROM file_parents ORDER BY parent_id"):
+        parents[file_id].append(parent_id)
+    rows = conn.execute("SELECT file_id, permission_id, role, source_file_id FROM permissions").fetchall()
+    roles = {(row[0], row[1]): row[2] for row in rows}
+    known: dict[tuple[str, str], str] = {}
+    updates = []
+    for file_id, permission_id, role, current in rows:
+        trail = [file_id]
+        seen = {file_id}
+        while (trail[-1], permission_id) not in known:
+            above = next((parent for parent in parents[trail[-1]]
+                          if parent not in seen and roles.get((parent, permission_id)) == role), None)
+            if above is None:
+                known[(trail[-1], permission_id)] = trail[-1]
+                break
+            trail.append(above)
+            seen.add(above)
+        source = known[(trail[-1], permission_id)]
+        for item in trail:
+            known[(item, permission_id)] = source
+        if source != current:
+            updates.append((source, file_id, permission_id))
+    conn.executemany("UPDATE permissions SET source_file_id = ? WHERE file_id = ? AND permission_id = ?", updates)
 
 
 def sensitive_pattern(words: list[str]) -> re.Pattern[str] | None:

@@ -1,0 +1,85 @@
+"""The local web service. It listens on 127.0.0.1 only and cannot change Google Drive."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from . import auth, config, db, search, secret_store, sync, tasks
+from .routers import files, people, profiles
+
+HOST = "127.0.0.1"
+PORT = 8765
+STATIC = Path(__file__).resolve().parents[1] / "static"
+LOCAL_NAMES = {"127.0.0.1", "localhost"}
+HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+                               " object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+STATUS = {
+    auth.ProfileNotFound: 404, auth.AuthError: 400, config.ConfigError: 400, search.SearchError: 422,
+    db.DatabaseError: 409, sync.SyncError: 409, tasks.Busy: 409, secret_store.SecretStoreError: 503,
+}
+
+
+def _host_name(value: str) -> str | None:
+    try:
+        return urlsplit(f"//{value}").hostname
+    except ValueError:
+        return None
+
+
+def is_local_request(request: Request) -> bool:
+    """Refuse other web sites, including ones that point their own name at this computer."""
+    host = request.headers.get("host", "")
+    if _host_name(host) not in LOCAL_NAMES:
+        return False
+    origin = request.headers.get("origin")
+    if origin is not None and origin != f"http://{host}":
+        return False
+    return request.headers.get("sec-fetch-site", "none") in ("same-origin", "none") or (
+        request.method == "GET" and not request.url.path.startswith("/api/"))
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="Drive Auditor", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.tasks = tasks.TaskRunner()
+
+    @app.middleware("http")
+    async def protect(request: Request, call_next) -> Response:
+        if not is_local_request(request):
+            return PlainTextResponse("Open Drive Auditor at http://127.0.0.1:8765", status_code=403)
+        response = await call_next(request)
+        response.headers.update(HEADERS)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    async def plain_error(request: Request, exc: Exception) -> JSONResponse:
+        code = next(code for kind, code in STATUS.items() if isinstance(exc, kind))
+        return JSONResponse({"detail": str(exc)}, status_code=code)
+
+    async def locked(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "The local database is busy. Try again in a moment."}, status_code=503)
+
+    for kind in STATUS:
+        app.add_exception_handler(kind, plain_error)
+    app.add_exception_handler(sqlite3.OperationalError, locked)
+
+    for module in (profiles, files, people):
+        app.include_router(module.router)
+    if (STATIC / "index.html").exists():
+        app.mount("/", StaticFiles(directory=STATIC, html=True))
+    else:
+        @app.get("/")
+        def not_built() -> PlainTextResponse:
+            return PlainTextResponse("The web page isn't built yet. Run: make build", status_code=503)
+    return app

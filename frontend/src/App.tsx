@@ -1,0 +1,91 @@
+import { FileSearch, FolderTree as FoldersIcon, Gauge, Link2, Users, Wrench } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, type Profile } from "./api/client";
+import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
+import { FileDrawer } from "./components/FileDrawer";
+import { Message } from "./components/ui";
+import { SharedContext } from "./lib/data";
+import { href, useRoute } from "./lib/route";
+import { Files } from "./pages/Files";
+import { FixList } from "./pages/FixList";
+import { Folders } from "./pages/Folders";
+import { Links } from "./pages/Links";
+import { Overview } from "./pages/Overview";
+import { People } from "./pages/People";
+
+const PAGES = {
+  overview: { title: "Overview", icon: Gauge, view: Overview },
+  folders: { title: "Folders", icon: FoldersIcon, view: Folders },
+  files: { title: "Files", icon: FileSearch, view: Files },
+  people: { title: "People", icon: Users, view: People },
+  links: { title: "Links", icon: Link2, view: Links },
+  fix: { title: "Fix list", icon: Wrench, view: FixList },
+};
+
+export function App() {
+  const { page, params, update } = useRoute();
+  const [profiles, setProfiles] = useState<Profile[]>();
+  const [problem, setProblem] = useState<string>();
+  const [slug, setSlug] = useState(() => localStorage.getItem("account") ?? "");
+  const [adding, setAdding] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [note, setNote] = useState<{ text: string; isError: boolean }>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const load = useCallback(() => api<Profile[]>("/profiles")
+    .then((found) => { setProfiles(found); setProblem(undefined); })
+    .catch((error: Error) => setProblem(error.message)), []);
+  useEffect(() => { void load(); }, [load]);
+
+  const notify = useCallback((text: string, isError = false) => {
+    clearTimeout(timer.current);
+    setNote({ text, isError });
+    timer.current = setTimeout(() => setNote(undefined), isError ? 9000 : 4000);
+  }, []);
+  const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  const openFile = useCallback((file: string) => update({ file }), [update]);
+  const choose = (next: string) => {
+    localStorage.setItem("account", next);
+    setSlug(next);
+    setAdding(false);
+    window.location.hash = href("overview");
+  };
+
+  const profile = profiles?.find((item) => item.slug === slug) ?? profiles?.[0];
+  const shared = useMemo(() => ({ profile: profile?.slug ?? "", version, refresh, notify, openFile }),
+    [profile?.slug, version, refresh, notify, openFile]);
+  const current = PAGES[page as keyof typeof PAGES] ?? PAGES.overview;
+  useEffect(() => { document.title = `${current.title} · Drive Auditor`; }, [current.title]);
+  const View = current.view;
+
+  const toast = <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2">
+    {note && <p className={`max-w-[90vw] rounded-md px-4 py-2.5 font-medium shadow-lg ${note.isError ? "bg-high-bg text-high"
+      : "bg-accent text-on-accent"}`}>{note.text}</p>}</div>;
+
+  if (problem && !profiles) return <Message title="Drive Auditor can't load">{problem}</Message>;
+  if (!profiles) return <Message title="Loading…" />;
+  if (!profile || adding) return <main className="px-4">
+    <AddAccount notify={notify} onCancel={profile ? () => setAdding(false) : undefined}
+      onDone={(added) => { void load().then(() => choose(added)); }} />{toast}</main>;
+
+  return <SharedContext.Provider value={shared}>
+    <div className="md:grid md:min-h-dvh md:grid-cols-[14rem_minmax(0,1fr)]">
+      <aside className="border-b border-line bg-card p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-b-0 md:border-r">
+        <p className="mb-4 text-base font-semibold tracking-tight">Drive Auditor</p>
+        <nav aria-label="Main" className="mb-5 flex flex-wrap gap-1 md:flex-col">
+          {Object.entries(PAGES).map(([key, { title, icon: Icon }]) => <a key={key} href={href(key)}
+            aria-current={title === current.title ? "page" : undefined} className={`flex items-center gap-2.5 rounded-md px-2.5
+              py-1.5 ${title === current.title ? "bg-tint font-medium text-accent" : "hover:bg-hover"}`}>
+            <Icon size={16} aria-hidden />{title}</a>)}</nav>
+        <div className="space-y-4 border-t border-line pt-4">
+          <ProfileSwitcher profiles={profiles} current={profile} onChange={choose} onAdd={() => setAdding(true)} />
+          <SyncControl key={profile.slug} profile={profile} notify={notify} onDone={() => { void load(); refresh(); }} />
+          <p className="text-xs text-soft">Read-only. This version can't change anything in Drive.</p>
+        </div>
+      </aside>
+      <main className="min-w-0 max-w-7xl p-4 md:p-6"><View key={`${profile.slug} ${current.title}`} /></main>
+    </div>
+    {params.file && <FileDrawer key={params.file} id={params.file} onClose={() => update({ file: undefined })} />}
+    {toast}
+  </SharedContext.Provider>;
+}

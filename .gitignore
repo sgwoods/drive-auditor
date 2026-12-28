@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 node_modules/
+*.tsbuildinfo
 backend/static/
 
 # Defence in depth. Secrets belong in the Keychain and data in ~/.drive-auditor/.
