@@ -36,14 +36,18 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Folders | Your folders, with how many items inside are open to anyone with the link |
 | Files | Search and filters, as in Drive |
 | Types | How many images, PDFs, documents and so on you have, and which folders hold them |
-| People | Everyone given access, by person or domain, and whether you trust them |
+| People | Everyone given access, by person or domain, how far you trust them, and your own groups such as Family |
 | Links | Public and organization-wide links, grouped by where the sharing starts |
 | Fix list | What you want to deal with once this tool can make changes |
 
-Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `type:image`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
+Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
 `is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
 
 Only this computer can open the page, and only while `make run` is running.
+
+Each person or domain can be trusted, mostly trusted or uncertain. If someone you haven't marked, or marked as uncertain, can
+edit a file, its risk score goes up by 20. For someone mostly trusted it goes up by 10, and for someone trusted by nothing. A
+person's own level counts before their domain's. Groups only help you filter and don't affect the score.
 
 Rest the mouse on a file for a quick look, or click it for its details and a preview. Google shows the preview in your
 browser with your own Google sign-in, so Drive Auditor never receives or stores what's in the file. Previews may count as a view
@@ -52,6 +56,9 @@ until you tick **Preview files on hover**. A browser that blocks third-party coo
 message instead.
 
 Dashed buttons are a sketch of changes this tool will offer later. They do nothing yet.
+
+The version and build time are at the bottom of the left menu. The last part of the version is the number of commits, and an old
+tab says when a newer build has replaced it.
 
 ## Command line
 
@@ -73,7 +80,7 @@ Run these from `backend/`.
 ## Where things are kept
 
 - **macOS Keychain**, service `drive-auditor`: the OAuth client and one sign-in per account.
-- **`~/.drive-auditor/`**: one database per account, your trusted and fix lists, and settings. Only your user can open it. It is not backed up by this tool yet.
+- **`~/.drive-auditor/`**: one database per account, your trust levels, groups and fix list, and settings. Only your user can open it. It is not backed up by this tool yet.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 
 Settings are optional, in `~/.drive-auditor/config.json` (make it private with `chmod 600`): `sensitive_words`,

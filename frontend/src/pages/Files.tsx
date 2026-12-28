@@ -3,6 +3,8 @@ import { Fragment } from "react";
 import { FileTable } from "../components/FileTable";
 import { Button, Heading, SearchBox, Toggle } from "../components/ui";
 import { severalDomain } from "../lib/format";
+import type { Group } from "../api/client";
+import { useData } from "../lib/data";
 import { useRoute } from "../lib/route";
 
 const SHARING: [string, string][] = [
@@ -17,6 +19,7 @@ const TYPES: [string, string][] = [
 const COMMANDS: [string, string][] = [
   ["budget 2024", "Names with both words"], ["with:sam@example.com", "Shared with or owned by someone, or a whole domain"],
   ["several:example.com", "Two or more people from one domain"], ["owner:lee", "Owned by someone"],
+  ["group:family", "Shared with or owned by anyone in one of your groups"],
   ['in:"folder name"', "In a folder, or anywhere below it"], ["type:image", "One type of file"],
   ["is:public", "Open to anyone with the link"], ["is:unknown", "Google doesn't show the sharing"],
   ["-is:mine", "A minus sign leaves something out"],
@@ -28,6 +31,7 @@ export function Files() {
   const search = params.search ?? "";
   const set = (changes: Record<string, string | undefined>) => update({ ...changes, offset: undefined }, true);
   const parts = words(search);
+  const groups = (useData<Group[]>("/groups").data ?? []).filter((group) => group.member_count > 0);
   const pivot = params.source_id ? `Shared through "${params.source_name ?? "one folder"}"`
     : params.parent_id ? `Directly in "${params.parent_name ?? "one folder"}"`
     : params.email ? `Shared with ${params.email}` : params.domain ? `Shared with ${params.domain}` : null;
@@ -47,6 +51,11 @@ export function Files() {
       {SHARING.map(([filter, label]) => <Toggle key={filter} on={parts.includes(filter)}
         onChange={(on) => set({ search: (on ? [...parts, filter] : parts.filter((part) => part !== filter)).join(" ") })}>
         {label}</Toggle>)}
+      {groups.map(({ id, name }) => {
+        const mine = (part: string) => part.replace(/"/g, "").toLowerCase() === `group:${name.toLowerCase()}`;
+        return <Toggle key={id} on={parts.some(mine)} onChange={(on) => set({ search: [...parts.filter((part) => !mine(part)),
+          ...(on ? [/\s/.test(name) ? `group:"${name}"` : `group:${name}`] : [])].join(" ") })}>{name}</Toggle>;
+      })}
       <Toggle on={params.risk === "50"} onChange={(on) => set({ risk: on ? "50" : undefined })}>High risk</Toggle>
       {pivot && <Button kind="quiet" onClick={() => set({ source_id: undefined, permission_id: undefined, source_name: undefined,
         email: undefined, domain: undefined, parent_id: undefined, parent_name: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}

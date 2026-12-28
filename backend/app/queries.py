@@ -100,6 +100,7 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
           external_only: bool = False, email: str | None = None, domain: str | None = None,
           source_id: str | None = None, permission_id: str | None = None,
           sort: str = "risk", descending: bool = True, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    _check_groups(conn, text)
     conditions, values = search.parse(text)
     prefix, prefix_values = "", []
     if parent_id:
@@ -141,7 +142,42 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
     total = scalar(conn, f"{prefix} SELECT COUNT(*) FROM files f WHERE {where}", (*prefix_values, *values))
     rows = conn.execute(f"{prefix} SELECT f.* FROM files f WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                         (*prefix_values, *values, *order_values, limit, offset)).fetchall()
-    return {"total": total, "items": _with_access(conn, rows)}
+    items = _with_access(conn, rows)
+    if parent_id and parent_id not in SECTIONS:
+        parent = conn.execute("SELECT * FROM files WHERE id = ?", (parent_id,)).fetchone()
+        if parent:
+            folder = _with_access(conn, [parent])[0]
+            for item in items:
+                item["differs"] = _difference(folder, item)
+    return {"total": total, "items": items}
+
+
+def _difference(folder: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] | None:
+    """Access an item has that its folder doesn't, and the reverse. None when they match or Google hides either."""
+    if not (folder["permissions_known"] and item["permissions_known"]):
+        return None
+    # An owner always has access, so owning one of the two is not a difference.
+    owners = {p["permission_id"] for side in (folder, item) for p in side["permissions"] if p["role"] == "owner"}
+    ours, theirs = ({(p["permission_id"], p["role"]): p for p in side["permissions"]
+                     if p["permission_id"] not in owners and not p["closed"]} for side in (item, folder))
+    extra = [p for key, p in ours.items() if key not in theirs]
+    missing = [p for key, p in theirs.items() if key not in ours]
+    return {"extra": extra, "missing": missing} if extra or missing else None
+
+
+def _check_groups(conn: sqlite3.Connection, text: str) -> None:
+    wanted = {term.strip().lower() for _, key, term in search.tokens(text) if key == "group"}
+    if wanted:
+        names = [row["name"] for row in groups(conn)]
+        missing = wanted - {name.lower() for name in names}
+        if missing:
+            raise search.SearchError(f"There is no group called '{min(missing)}'. Your groups: {', '.join(names) or 'none'}.")
+
+
+def groups(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [dict(row) for row in conn.execute(
+        "SELECT g.id, g.name, COUNT(m.value) AS member_count FROM people_groups g"
+        " LEFT JOIN group_members m ON m.group_id = g.id GROUP BY g.id ORDER BY fold(g.name)")]
 
 
 def types(conn: sqlite3.Connection, *, owned_only: bool = False) -> list[dict[str, Any]]:
@@ -264,7 +300,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
 
 
 def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only: bool = False,
-           text: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+           text: str = "", group: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
     key = "p.email_address" if group_by == "email" else "p.domain"
     kinds = "('user', 'group')" if group_by == "email" else "('user', 'group', 'domain')"
     # Your own address has the label 'self' and is never a collaborator.
@@ -277,15 +313,22 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
         values += [search.fold(search.person(text))] * 2
     if untrusted_only:
         conditions.append(search.EXTERNAL_PERMISSION)
+    if group:
+        conditions.append(search.IN_GROUP)
+        values += [group, group]
     body = f" FROM permissions p JOIN files f ON f.id = p.file_id WHERE {' AND '.join(conditions)} GROUP BY {key}"
     total = scalar(conn, f"SELECT COUNT(*) FROM (SELECT 1{body})", tuple(values))
     rows = conn.execute(
         f"SELECT {key} AS value, MAX(p.display_name) AS name, COUNT(DISTINCT p.file_id) AS file_count,"
         " COUNT(DISTINCT p.source_file_id) AS source_count, COUNT(DISTINCT p.email_address) AS people_count,"
         f" MAX({ROLE_RANK}) AS rank, MAX(f.risk_score) AS max_risk, MAX(p.type = 'group') AS is_group, MIN(p.deleted) AS closed,"
-        f" MIN(p.domain) AS domain, SUM({search.EXTERNAL_PERMISSION}) AS untrusted{body}"
-        " ORDER BY untrusted > 0 DESC, file_count DESC, value LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
+        f" MIN(p.domain) AS domain{body}"
+        " ORDER BY file_count DESC, value LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
     labels = {(row["match_type"], row["value"]): dict(row) for row in conn.execute("SELECT * FROM trusted_identities")}
+    memberships: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in conn.execute("SELECT m.match_type, m.value, g.id, g.name FROM group_members m"
+                            " JOIN people_groups g ON g.id = m.group_id ORDER BY fold(g.name)"):
+        memberships.setdefault((row["match_type"], row["value"]), []).append({"id": row["id"], "name": row["name"]})
     marked = {row[0] for row in conn.execute("SELECT value FROM fix_list WHERE kind = ?", (group_by,))}
     items = []
     for row in rows:
@@ -295,7 +338,8 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
             "name": row["name"] if group_by == "email" else None,
             "file_count": row["file_count"], "source_count": row["source_count"], "people_count": row["people_count"],
             "highest_role": ROLES[row["rank"]], "max_risk": row["max_risk"], "is_group": bool(row["is_group"]), "closed": bool(row["closed"]),
-            "trust": {"id": trust["id"], "label": trust["label"], "match_type": trust["match_type"]} if trust else None,
+            "trust": {"id": trust["id"], "level": trust["level"], "match_type": trust["match_type"]} if trust else None,
+            "groups": memberships.get((group_by, row["value"]), []),
             "on_fix_list": row["value"] in marked,
         })
     return {"total": total, "items": items}

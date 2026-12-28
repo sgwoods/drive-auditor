@@ -1,9 +1,10 @@
 import { ChevronRight, Wrench } from "lucide-react";
+import { useState } from "react";
 import type { Page, Params, Share } from "../api/client";
-import { useChange, useData, useShared } from "../lib/data";
+import { useChange, useData } from "../lib/data";
 import { folderOf, plural, roleText, who } from "../lib/format";
 import { href } from "../lib/route";
-import { FileIcon } from "./FileIcon";
+import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { Planned } from "./Planned";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
@@ -13,21 +14,18 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
   path: "/links" | "/shares"; query: Params; offset?: number; onPage?: (offset: number) => void; limit?: number;
   onePerson?: boolean; empty: string;
 }) {
-  const { openFile } = useShared();
+  const [open, setOpen] = useState<string>();
   const change = useChange();
   const state = useData<Page<Share>>(path, { ...query, limit, offset });
   return <Card className="overflow-hidden">
     <Loaded state={state}>
       {!state.data?.items.length ? <Message title={empty} /> : <ul>
-        {state.data.items.map((share) => <li key={`${share.source_id} ${share.permission_id}`}
-          className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 last:border-0">
+        {state.data.items.map((share) => { const key = `${share.source_id} ${share.permission_id}`; return <li key={key}
+          className="border-b border-line last:border-0"><div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <RiskBadge value={share.max_risk} />
           <HoverCard id={share.source_id} className="min-w-0 flex-1 basis-64">
-            <div className="flex items-center gap-2">
-              <FileIcon mime={share.mime_type} />
-              <button type="button" onClick={() => openFile(share.source_id)} title={share.name}
-                className="truncate text-left font-medium hover:underline">{share.name}</button>
-            </div>
+            <ItemName id={share.source_id} name={share.name} mime={share.mime_type} isFolder={share.is_folder}
+              open={open === key} onToggle={() => setOpen(open === key ? undefined : key)} />
             <p className="truncate text-xs text-soft" title={share.path}>{folderOf(share.path)}
               {!share.owned_by_me && `, owned by ${share.owner_email ?? "a shared drive"}`}</p>
           </HoverCard>
@@ -48,8 +46,9 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
           <Button kind={share.on_fix_list ? "quiet" : "plain"} disabled={share.on_fix_list}
             onClick={() => change("/fix-list", "POST", { items: [{ kind: "file", value: share.source_id }] },
               `Added "${share.name}" to your fix list.`)}>
-            <Wrench size={14} />{share.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
-        </li>)}
+            <Wrench size={14} />{share.on_fix_list ? "On fix list" : "Add to fix list"}</Button></div>
+          {open === key && <div className="px-4 pb-3 pl-8"><FolderContents id={share.source_id} name={share.name} /></div>}
+        </li>; })}
       </ul>}
       {onPage && <Pager total={state.data?.total ?? 0} offset={offset} onChange={onPage} />}
     </Loaded>

@@ -2,6 +2,7 @@ import { FileSearch, Shapes, FolderTree as FoldersIcon, Gauge, Link2, Users, Wre
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
+import { BuildInfo } from "./components/BuildInfo";
 import { FileDrawer } from "./components/FileDrawer";
 import { Message } from "./components/ui";
 import { SharedContext } from "./lib/data";
@@ -77,7 +78,7 @@ export function App() {
 
   return <SharedContext.Provider value={shared}>
     <div className="md:grid md:min-h-dvh md:grid-cols-[14rem_minmax(0,1fr)]">
-      <aside className="border-b border-line bg-card p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-b-0 md:border-r">
+      <aside className="flex flex-col border-b border-line bg-card p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-b-0 md:border-r">
         <p className="mb-4 text-base font-semibold tracking-tight">Drive Auditor</p>
         <nav aria-label="Main" className="mb-5 flex flex-wrap gap-1 md:flex-col">
           {Object.entries(PAGES).map(([key, { title, icon: Icon }]) => <a key={key} href={href(key)}
@@ -89,6 +90,7 @@ export function App() {
           <SyncControl key={profile.slug} profile={profile} notify={notify} onDone={() => { void load(); refresh(); }} />
           <p className="text-xs text-soft">Read-only. This version can't change anything in Drive.</p>
         </div>
+        <div className="mt-4 md:mt-auto md:pt-6"><BuildInfo /></div>
       </aside>
       <main className="min-w-0 max-w-7xl p-4 md:p-6"><View key={`${profile.slug} ${current.title}`} /></main>
     </div>

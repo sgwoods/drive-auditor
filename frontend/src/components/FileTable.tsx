@@ -1,11 +1,12 @@
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type RowSelectionState } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, Wrench } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import type { DriveFile, Page, Params } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
 import { FileIcon } from "./FileIcon";
+import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { Planned } from "./Planned";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
@@ -19,6 +20,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
 }) {
   const { openFile, hoverPreview, setHoverPreview } = useShared();
   const change = useChange();
+  const [expanded, setExpanded] = useState<string>();
   const [selected, setSelected] = useState<RowSelectionState>({});
   const state = useData<Page<DriveFile>>("/files",
     { ...query, sort: sort.by, descending: sort.descending, limit: PAGE_SIZE, offset });
@@ -37,13 +39,15 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     column.accessor("name", {
       header: "Name",
       cell: ({ row: { original: file } }) => <HoverCard id={file.id} className="flex min-w-0 items-start gap-2">
-        <span className="mt-0.5"><FileIcon mime={file.mime_type} /></span>
+        {(!file.is_folder || onOpenFolder) && <span className="mt-0.5"><FileIcon mime={file.mime_type} /></span>}
         <div className="min-w-0">
-          <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title={file.name}
+          {file.is_folder && !onOpenFolder ? <ItemName id={file.id} name={file.name} mime={file.mime_type} isFolder
+            open={expanded === file.id} onToggle={() => setExpanded(expanded === file.id ? undefined : file.id)} />
+          : <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title={file.name}
             onClick={(event) => {
               event.stopPropagation();
               if (file.is_folder && onOpenFolder) onOpenFolder(file.id); else openFile(file.id);
-            }}>{file.name}</button>
+            }}>{file.name}</button>}
           {showFolder && <span className="block truncate text-xs text-soft" title={file.path}>{folderOf(file.path)}</span>}
         </div>
         {file.on_fix_list && <Wrench size={14} className="mt-1 shrink-0 text-accent" aria-label="On your fix list" />}
@@ -59,7 +63,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     column.accessor("modified", {
       header: "Changed", cell: (cell) => <span className="whitespace-nowrap text-soft">{date(cell.getValue())}</span>,
     }),
-  ], [domain, onOpenFolder, openFile, showFolder]);
+  ], [domain, expanded, onOpenFolder, openFile, showFolder]);
 
   const data = useMemo(() => state.data?.items ?? [], [state.data]);
   const table = useReactTable({
@@ -106,13 +110,14 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
               </th>;
             })}</tr>)}
           </thead>
-          <tbody>{table.getRowModel().rows.map((row) => <tr key={row.id} onClick={() => openFile(row.id)}
+          <tbody>{table.getRowModel().rows.map((row) => <Fragment key={row.id}><tr onClick={() => openFile(row.id)}
             className={`cursor-pointer border-b border-line align-top last:border-0 hover:bg-hover
               ${row.getIsSelected() ? "bg-tint" : ""}`}>
             {row.getVisibleCells().map((cell) => <td key={cell.id} className="px-3 py-2"
               onClick={cell.column.id === "select" ? (event) => event.stopPropagation() : undefined}>
               {flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}
-          </tr>)}</tbody>
+          </tr>{expanded === row.id && <tr className="border-b border-line"><td colSpan={6} className="bg-paper py-2 pl-10 pr-3">
+            <FolderContents id={row.id} name={row.original.name} /></td></tr>}</Fragment>)}</tbody>
         </table>
       </div>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={onPage} />

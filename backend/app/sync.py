@@ -314,7 +314,7 @@ def sensitive_pattern(words: list[str]) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![a-z])(?:{joined})(?:e?s)?(?![a-z])", re.IGNORECASE)
 
 
-def score(file: Any, permissions: list[Any], trusted: set[tuple[str, str]],
+def score(file: Any, permissions: list[Any], trust: dict[tuple[str, str], str],
           pattern: re.Pattern[str] | None) -> tuple[int, list[str]]:
     """Score one file from 0 to 100. Each rule counts once."""
     active = [p for p in permissions if not p["deleted"]]
@@ -326,8 +326,11 @@ def score(file: Any, permissions: list[Any], trusted: set[tuple[str, str]],
         points.append((35, "anyone_discoverable"))
     if any(p["role"] in ("reader", "commenter") for p in anyone):
         points.append((20, "anyone_reader"))
-    if any(p["type"] != "anyone" and p["role"] in WRITER_ROLES and not _is_trusted(p, trusted) for p in active):
+    levels = {_trust_level(p, trust) for p in active if p["type"] != "anyone" and p["role"] in WRITER_ROLES}
+    if levels - {"trusted", "mostly"}:
         points.append((20, "untrusted_external_writer"))
+    elif "mostly" in levels:
+        points.append((10, "mostly_trusted_writer"))
     if file["shared"] and pattern:
         text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{file['full_path'] or ''}\n{file['name']}")
         if pattern.search(text):
@@ -337,19 +340,20 @@ def score(file: Any, permissions: list[Any], trusted: set[tuple[str, str]],
     return min(100, sum(value for value, _ in points)), [name for _, name in points]
 
 
-def _is_trusted(permission: Any, trusted: set[tuple[str, str]]) -> bool:
-    return (("email", permission["email_address"]) in trusted
-            or ("domain", permission["domain"]) in trusted)
+def _trust_level(permission: Any, trust: dict[tuple[str, str], str]) -> str:
+    """A person's own level counts before their domain's. This matches search.TRUST_LEVEL."""
+    return (trust.get(("email", permission["email_address"]))
+            or trust.get(("domain", permission["domain"])) or "unknown")
 
 
 def rescore(conn: sqlite3.Connection, settings: Settings) -> None:
-    trusted = {(row[0], row[1]) for row in conn.execute("SELECT match_type, value FROM trusted_identities")}
+    trust = {(row[0], row[1]): row[2] for row in conn.execute("SELECT match_type, value, level FROM trusted_identities")}
     pattern = sensitive_pattern(settings.sensitive_words)
     permissions: dict[str, list[sqlite3.Row]] = defaultdict(list)
     for row in conn.execute("SELECT * FROM permissions"):
         permissions[row["file_id"]].append(row)
     updates = []
     for file in conn.execute("SELECT id, name, full_path, shared, permissions_known FROM files"):
-        value, reasons = score(file, permissions[file["id"]], trusted, pattern)
+        value, reasons = score(file, permissions[file["id"]], trust, pattern)
         updates.append((value, json.dumps(reasons), file["id"]))
     conn.executemany("UPDATE files SET risk_score = ?, risk_reasons = ? WHERE id = ?", updates)

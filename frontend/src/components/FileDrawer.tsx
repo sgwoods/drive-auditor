@@ -72,7 +72,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}
               <button type="button" className="text-accent hover:underline" onClick={() => openFile(p.source_id!)}>
                 {p.source_name}</button></> : "Shared on this item itself"}
-            {p.closed && ". Can no longer open it"}{p.external && ". Not on your trusted list"}{p.findable && ". Can be found by searching"}
+            {p.closed && ". Can no longer open it"}{p.external && ". Not marked as trusted"}{p.findable && ". Can be found by searching"}
             {p.expires && `. Ends ${date(p.expires)}`}</p>
         </li>)}</ul>
 

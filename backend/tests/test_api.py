@@ -133,6 +133,33 @@ def test_types_and_the_folders_that_hold_them(api, drive):
     assert api.get("/api/types/nonsense/folders").status_code == 422
 
 
+def test_items_shared_differently_from_their_folder_are_marked(api, drive):
+    lee = {"id": "p-lee@other.example", "type": "user", "role": "owner", "emailAddress": "lee@other.example"}
+    mine = {**OWNER, "role": "writer"}
+    lee_edits = user("lee@other.example", "writer")
+    closed = {**user("old@work.example"), "deleted": True}
+    drive.files += [
+        item("mixed", "Mixed", folder=True, permissions=(OWNER, SAM, lee_edits)),
+        item("same", "Same", parent="mixed", permissions=(OWNER, SAM, lee_edits)),
+        item("gone", "Gone", parent="mixed", permissions=(OWNER, SAM, lee_edits, closed)),
+        item("lees", "Lee's", parent="mixed", ownedByMe=False, permissions=(lee, mine, SAM),
+             owners=[{"emailAddress": "lee@other.example", "displayName": "Lee"}]),
+        item("wider", "Wider", parent="mixed", permissions=(OWNER, SAM, lee_edits, ANYONE)),
+        item("narrower", "Narrower", parent="mixed", permissions=(OWNER, lee_edits)),
+        item("role", "Role", parent="mixed", permissions=(OWNER, lee_edits, {**SAM, "role": "reader"})),
+        item("hidden", "Hidden", parent="mixed", ownedByMe=False, shared=True, permissions=None,
+             owners=[{"emailAddress": "lee@other.example", "displayName": "Lee"}])]
+    drive.permissions["hidden"] = sync.DriveError("no", 403)
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    rows = {row["name"]: row["differs"] for row in api.get("/api/files", params={"parent_id": "mixed"}).json()["items"]}
+    sides = {name: found and tuple([(p["email"] or p["type"], p["role"]) for p in found[side]] for side in ("extra", "missing"))
+             for name, found in rows.items()}
+    sam = "sam@partner.example"
+    assert sides == {"Same": None, "Gone": None, "Lee's": None, "Hidden": None, "Wider": ([("anyone", "reader")], []),
+                     "Narrower": ([], [(sam, "writer")]), "Role": ([(sam, "reader")], [(sam, "writer")])}
+    assert "differs" not in api.get("/api/files", params={"parent_id": "root"}).json()["items"][0]
+
+
 # Only this computer, only this page
 
 @pytest.mark.parametrize("headers,status", [
@@ -166,11 +193,16 @@ def test_service_is_bound_to_loopback_and_sends_safe_headers(api):
     assert "access-control-allow-origin" not in headers
 
 
+def test_the_browser_always_checks_for_a_newer_build(api):
+    assert api.get("/").headers["cache-control"] == "no-cache"
+
+
 def test_the_service_offers_no_way_to_change_drive(api):
     changing = {(route.path, method) for module in (main.files, main.people, main.profiles)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
+        "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
         "/api/fix-list", "/api/fix-list/{item_id}"}
 
 
@@ -303,23 +335,91 @@ def test_people_and_domains(api):
 
 def test_trusting_someone_updates_scores_and_can_be_undone(api):
     before = api.get("/api/files/budget").json()["risk"]
-    added = api.post("/api/trusted", json={"match_type": "domain", "value": "Partner.example", "label": "work"})
-    assert added.status_code == 201
+    added = api.put("/api/trusted", json={"match_type": "domain", "value": "Partner.example", "level": "trusted"})
+    assert added.status_code == 200
     assert api.get("/api/files/budget").json()["risk"] == before - 20
     people = {r["value"] for r in api.get("/api/people", params={"untrusted_only": True}).json()["items"]}
     assert people == {"kim@friend.example"}
-    again = api.post("/api/trusted", json={"match_type": "domain", "value": "partner.example", "label": "work"})
-    assert again.status_code == 409
+    changed = api.put("/api/trusted", json={"match_type": "domain", "value": "partner.example", "level": "mostly"})
+    assert changed.json()["id"] == added.json()["id"]
     assert api.delete(f"/api/trusted/{added.json()['id']}").status_code == 204
     assert api.get("/api/files/budget").json()["risk"] == before
 
 
 def test_risky_trust_entries_are_refused(api):
     for match_type, value in (("domain", "gmail.com"), ("domain", "sam@x.example"), ("email", "sam")):
-        body = {"match_type": match_type, "value": value, "label": "work"}
-        assert api.post("/api/trusted", json=body).status_code == 422
+        body = {"match_type": match_type, "value": value, "level": "trusted"}
+        assert api.put("/api/trusted", json=body).status_code == 422
+    body = {"match_type": "email", "value": ME, "level": "uncertain"}
+    assert api.put("/api/trusted", json=body).status_code == 409
     me = api.get("/api/trusted").json()[0]
     assert (me["value"], api.delete(f"/api/trusted/{me['id']}").status_code) == (ME, 409)
+
+
+def test_trust_levels(api):
+    def risk(level, match_type="email", value="sam@partner.example"):
+        body = {"match_type": match_type, "value": value, "level": level}
+        assert api.put("/api/trusted", json=body).status_code == 200
+        data = api.get("/api/files/budget").json()
+        return data["risk"], next(p["external"] for p in data["permissions"] if p["email"] == "sam@partner.example")
+
+    assert risk("trusted") == (0, False)
+    assert risk("mostly") == (10, False)
+    assert api.get("/api/files/budget").json()["reasons"] == ["mostly_trusted_writer"]
+    assert risk("uncertain") == (20, True)
+    # A person's own level counts before their domain's.
+    assert risk("trusted", "domain", "partner.example") == (20, True)
+    person = api.get("/api/people", params={"search": "sam"}).json()["items"][0]
+    assert (person["trust"]["level"], person["trust"]["match_type"]) == ("uncertain", "email")
+
+
+def test_groups(api, drive):
+    family, = api.get("/api/groups").json()
+    assert (family["name"], family["member_count"]) == ("Family", 0)
+    url = f"/api/groups/{family['id']}/members"
+    kim = {"match_type": "email", "value": "Kim@friend.example"}
+    assert found(api, "group:family") == set()
+    assert api.put(url, json=kim).status_code == api.put(url, json=kim).status_code == 204
+    assert found(api, "group:family") == {"Budget été.xlsx"}
+    assert api.put(url, json={"match_type": "email", "value": "lee@other.example"}).status_code == 204
+    assert found(api, "GROUP:Family") == {"Budget été.xlsx", "Theirs"}  # something a member owns counts too
+    assert "Budget été.xlsx" not in found(api, "-group:family")
+    people = api.get("/api/people", params={"group": "family"}).json()["items"]
+    assert [(p["value"], p["groups"]) for p in people] == [
+        ("kim@friend.example", [{"id": family["id"], "name": "Family"}])]
+    club = api.post("/api/groups", json={"name": " Book  club "}).json()
+    assert club["name"] == "Book club" and api.post("/api/groups", json={"name": "book CLUB"}).status_code == 409
+    partner = {"match_type": "domain", "value": "partner.example"}
+    assert api.put(f"/api/groups/{club['id']}/members", json=partner).status_code == 204
+    assert found(api, 'group:"book club" type:folder') == {"Team", "Plans"}
+    assert api.put(url, json={"match_type": "domain", "value": "gmail.com"}).status_code == 422
+    tasks.run_sync("me", "full")
+    assert [g["member_count"] for g in api.get("/api/groups").json()] == [1, 2]  # a full sync keeps them
+    assert api.request("DELETE", url, json=kim).status_code == 204
+    assert found(api, "group:family") == {"Theirs"}
+    assert api.delete(f"/api/groups/{club['id']}").status_code == 204
+    response = api.get("/api/files", params={"search": 'group:"book club"'})
+    assert response.status_code == 422 and "Family" in response.json()["detail"]
+
+
+def test_family_and_work_labels_become_groups(tmp_path):
+    path = tmp_path / "drive.db"
+    old = sqlite3.connect(path)
+    for script in db.MIGRATIONS[:2]:
+        old.executescript(script)
+    old.executemany("INSERT INTO trusted_identities (match_type, value, label, created_at) VALUES (?, ?, ?, 'x')",
+                    [("email", ME, "self"), ("email", "a@one.example", "family"), ("domain", "two.example", "work"),
+                     ("email", "c@three.example", "trusted_external")])
+    old.execute("PRAGMA user_version = 2")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    assert {row["level"] for row in conn.execute("SELECT level FROM trusted_identities")} == {"trusted"}
+    assert [tuple(row) for row in conn.execute(
+        "SELECT g.name, m.match_type, m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id"
+        " ORDER BY g.name")] == [("Family", "email", "a@one.example"), ("Work", "domain", "two.example")]
+    assert conn.execute("SELECT label FROM trusted_identities WHERE value = ?", (ME,)).fetchone()[0] == "self"
+    conn.close()
 
 
 def test_fix_list_survives_a_full_sync(api, drive):

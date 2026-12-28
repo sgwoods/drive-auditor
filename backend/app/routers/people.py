@@ -26,8 +26,16 @@ OPEN_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "li
 class Trust(BaseModel):
     match_type: Literal["email", "domain"]
     value: str = Field(max_length=320)
-    label: Literal["family", "work", "trusted_external"]
-    notes: str | None = Field(default=None, max_length=500)
+    level: Literal["trusted", "mostly", "uncertain"]
+
+
+class Group(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class Member(BaseModel):
+    match_type: Literal["email", "domain"]
+    value: str = Field(max_length=320)
 
 
 class FixItem(BaseModel):
@@ -46,9 +54,10 @@ class Note(BaseModel):
 
 @router.get("/people")
 def people(conn: Reader, group_by: Literal["email", "domain"] = "email", untrusted_only: bool = False,
-           search: Annotated[str, Query(max_length=200)] = "", limit: Limit = 50,
+           search: Annotated[str, Query(max_length=200)] = "",
+           group: Annotated[str | None, Query(max_length=40)] = None, limit: Limit = 50,
            offset: Offset = 0) -> dict[str, Any]:
-    return queries.people(conn, group_by=group_by, untrusted_only=untrusted_only, text=search,
+    return queries.people(conn, group_by=group_by, untrusted_only=untrusted_only, text=search, group=group,
                           limit=limit, offset=offset)
 
 
@@ -57,21 +66,27 @@ def trusted(conn: Reader) -> list[dict[str, Any]]:
     return [dict(row) for row in conn.execute("SELECT * FROM trusted_identities ORDER BY label = 'self' DESC, value")]
 
 
-@router.post("/trusted", status_code=201)
-def add_trusted(body: Trust, slug: Slug) -> dict[str, Any]:
-    value = body.value.strip().lower()
-    if not (EMAIL if body.match_type == "email" else DOMAIN).fullmatch(value):
-        raise HTTPException(422, f"'{body.value}' is not a valid {body.match_type}.")
-    if body.match_type == "domain" and value in OPEN_DOMAINS:
-        raise HTTPException(422, f"Anyone can have a {value} address. Trust people there one at a time.")
+def _identity(match_type: str, value: str) -> str:
+    value = value.strip().lower()
+    if not (EMAIL if match_type == "email" else DOMAIN).fullmatch(value):
+        raise HTTPException(422, f"'{value}' is not a valid {match_type}.")
+    if match_type == "domain" and value in OPEN_DOMAINS:
+        raise HTTPException(422, f"Anyone can have a {value} address. Choose people there one at a time.")
+    return value
+
+
+@router.put("/trusted")
+def set_trust(body: Trust, slug: Slug) -> dict[str, Any]:
+    value = _identity(body.match_type, body.value)
     settings = config.load_settings()
     with writer(slug) as conn:
-        try:
-            row = conn.execute("INSERT INTO trusted_identities (match_type, value, label, notes, created_at)"
-                               " VALUES (?, ?, ?, ?, ?) RETURNING *",
-                               (body.match_type, value, body.label, body.notes, now_utc())).fetchone()
-        except sqlite3.IntegrityError as exc:
-            raise HTTPException(409, f"{value} is already trusted.") from exc
+        found = conn.execute("SELECT * FROM trusted_identities WHERE value = ?", (value,)).fetchone()
+        if found and found["label"] == "self":
+            raise HTTPException(409, "Your own address always stays trusted.")
+        row = conn.execute(
+            "INSERT INTO trusted_identities (match_type, value, label, level, created_at)"
+            " VALUES (?, ?, 'trusted_external', ?, ?) ON CONFLICT (value) DO UPDATE SET level = excluded.level RETURNING *",
+            (body.match_type, value, body.level, now_utc())).fetchone()
         sync.rescore(conn, settings)
         return dict(row)
 
@@ -87,6 +102,48 @@ def remove_trusted(identity_id: int, slug: Slug) -> None:
             raise HTTPException(409, "Your own address always stays trusted.")
         conn.execute("DELETE FROM trusted_identities WHERE id = ?", (identity_id,))
         sync.rescore(conn, settings)
+
+
+@router.get("/groups")
+def groups(conn: Reader) -> list[dict[str, Any]]:
+    return queries.groups(conn)
+
+
+@router.post("/groups", status_code=201)
+def add_group(body: Group, slug: Slug) -> dict[str, Any]:
+    name = " ".join(body.name.split())
+    if not name or '"' in name:
+        raise HTTPException(422, "Give the group a name without quotation marks.")
+    with writer(slug) as conn:
+        try:
+            return dict(conn.execute("INSERT INTO people_groups (name, created_at) VALUES (?, ?) RETURNING id, name",
+                                     (name, now_utc())).fetchone())
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, f"You already have a group called {name}.") from exc
+
+
+@router.delete("/groups/{group_id}", status_code=204)
+def remove_group(group_id: int, slug: Slug) -> None:
+    with writer(slug) as conn:
+        if not conn.execute("DELETE FROM people_groups WHERE id = ?", (group_id,)).rowcount:
+            raise HTTPException(404, "This group is already gone.")
+
+
+@router.put("/groups/{group_id}/members", status_code=204)
+def add_member(group_id: int, body: Member, slug: Slug) -> None:
+    value = _identity(body.match_type, body.value)
+    with writer(slug) as conn:
+        if not conn.execute("SELECT 1 FROM people_groups WHERE id = ?", (group_id,)).fetchone():
+            raise HTTPException(404, "This group is gone.")
+        conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value) VALUES (?, ?, ?)",
+                     (group_id, body.match_type, value))
+
+
+@router.delete("/groups/{group_id}/members", status_code=204)
+def remove_member(group_id: int, body: Member, slug: Slug) -> None:
+    with writer(slug) as conn:
+        conn.execute("DELETE FROM group_members WHERE group_id = ? AND match_type = ? AND value = ?",
+                     (group_id, body.match_type, body.value.strip().lower()))
 
 
 @router.get("/fix-list")

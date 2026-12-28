@@ -1,16 +1,17 @@
 import { ChevronDown, ChevronRight, Wrench } from "lucide-react";
 import { useState } from "react";
-import type { Page, Person } from "../api/client";
+import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
+import { GroupPicker } from "../components/GroupPicker";
 import { Planned } from "../components/Planned";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, RiskBadge, SearchBox, Tabs, Toggle } from "../components/ui";
 import { useChange, useData } from "../lib/data";
 import { plural, roleText } from "../lib/format";
 import { href, useRoute } from "../lib/route";
 
-const LABELS: Record<string, string> = { self: "You", family: "Family", work: "Work", trusted_external: "Trusted" };
+const LEVELS: Record<string, string> = { trusted: "Trusted", mostly: "Mostly trusted", uncertain: "Uncertain" };
 
-function PersonRow({ person, open, onToggle }: { person: Person; open: boolean; onToggle: () => void }) {
+function PersonRow({ person, groups, open, onToggle }: { person: Person; groups: Group[]; open: boolean; onToggle: () => void }) {
   const change = useChange();
   const [offset, setOffset] = useState(0);
   const { trust, kind, value } = person;
@@ -27,15 +28,15 @@ function PersonRow({ person, open, onToggle }: { person: Person; open: boolean; 
         {kind === "domain" && <a className="text-xs text-accent hover:underline"
           href={href("files", { search: `several:${value}` })}>With two or more people</a>}</span>
       <RiskBadge value={person.max_risk} />
-      {trust && trust.match_type !== kind ? <span className="w-40 text-soft">{LABELS[trust.label]} (whole domain)</span>
-        : <select aria-label={`Trust for ${value}`} value={trust?.label ?? ""}
-          className="w-40 rounded-md border border-line bg-card px-2 py-1.5" onChange={async (event) => {
-            const label = event.target.value;
-            if (trust && !(await change(`/trusted/${trust.id}`, "DELETE", undefined, label ? undefined : `${value} is no longer trusted.`))) return;
-            if (label) await change("/trusted", "POST", { match_type: kind, value, label }, `${value} is now trusted.`);
-          }}>
-          <option value="">Not trusted</option><option value="family">Family</option><option value="work">Work</option>
-          <option value="trusted_external">Trusted</option></select>}
+      <select aria-label={`Trust for ${value}`} value={trust?.match_type === kind ? trust.level : ""}
+        className="w-40 rounded-md border border-line bg-card px-2 py-1.5" onChange={(event) => {
+          const level = event.target.value;
+          if (level) void change("/trusted", "PUT", { match_type: kind, value, level }, `${value}: ${LEVELS[level]!.toLowerCase()}.`);
+          else if (trust) void change(`/trusted/${trust.id}`, "DELETE", undefined, `${value}: no trust level.`);
+        }}>
+        <option value="">{trust && trust.match_type !== kind ? `${LEVELS[trust.level]} (domain)` : "Not set"}</option>
+        {Object.entries(LEVELS).map(([level, label]) => <option key={level} value={level}>{label}</option>)}</select>
+      <GroupPicker person={person} groups={groups} />
       <Button kind={person.on_fix_list ? "quiet" : "plain"} disabled={person.on_fix_list}
         onClick={() => change("/fix-list", "POST", { items: [{ kind, value }] }, `Added ${value} to your fix list.`)}>
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
@@ -52,11 +53,15 @@ export function People() {
   const { params, update } = useRoute();
   const group = params.group === "domain" ? "domain" : "email";
   const offset = Number(params.offset) || 0;
+  const change = useChange();
+  const [deleting, setDeleting] = useState(false);
   const state = useData<Page<Person>>("/people",
-    { group_by: group, untrusted_only: params.untrusted === "1", search: params.search, limit: PAGE_SIZE, offset });
+    { group_by: group, untrusted_only: params.untrusted === "1", search: params.search, group: params.in, limit: PAGE_SIZE, offset });
+  const groups = useData<Group[]>("/groups").data ?? [];
+  const chosen = groups.find((item) => item.name === params.in);
   return <>
-    <Heading title="People">Everyone who has been given access by name, including accounts Google has since closed. Marking someone as trusted is a private note here.
-      It lowers their files' risk score and changes nothing in Drive.</Heading>
+    <Heading title="People">Everyone who has been given access by name, including accounts Google has since closed.
+      Trust levels and groups are private notes on this Mac. Trust lowers the risk score, and neither changes anything in Drive.</Heading>
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <Tabs label="Group by" value={group} options={[["email", "People"], ["domain", "Domains"]]}
         onChange={(value) => update({ group: value === "domain" ? value : undefined, offset: undefined, open: undefined }, true)} />
@@ -65,11 +70,25 @@ export function People() {
       <Toggle on={params.untrusted === "1"} onChange={(on) => update({ untrusted: on ? "1" : undefined, offset: undefined }, true)}>
         Not trusted only</Toggle>
     </div>
+    <div role="group" aria-label="Groups" className="mb-4 flex flex-wrap items-center gap-2">
+      {groups.map((item) => <Toggle key={item.id} on={params.in === item.name}
+        onChange={(on) => { setDeleting(false); update({ in: on ? item.name : undefined, offset: undefined }, true); }}>
+        {item.name} ({item.member_count})</Toggle>)}
+      {chosen && <><a className="px-2 text-accent hover:underline" href={href("files", { search: `group:"${chosen.name}"` })}>
+        Files shared with {chosen.name}</a>
+        <Button kind="quiet" onClick={async () => {
+          if (!deleting) setDeleting(true);
+          else if (await change(`/groups/${chosen.id}`, "DELETE", undefined, `Deleted the group ${chosen.name}.`)) {
+            setDeleting(false);
+            update({ in: undefined }, true);
+          }
+        }}>{deleting ? "Click again to delete the group" : "Delete group"}</Button></>}
+    </div>
     <Card className="overflow-hidden"><Loaded state={state}>
-      {state.data?.items.length ? <ul>{state.data.items.map((person) => <PersonRow key={person.value} person={person}
+      {state.data?.items.length ? <ul>{state.data.items.map((person) => <PersonRow key={person.value} person={person} groups={groups}
         open={params.open === person.value}
         onToggle={() => update({ open: params.open === person.value ? undefined : person.value }, true)} />)}</ul>
-        : <Message title="No one matches." />}
+        : <Message title={params.in ? `No one in ${params.in} matches.` : "No one matches."}>{params.in && "To add people, turn the group off and use Groups beside their name."}</Message>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={(next) => update({ offset: String(next) })} />
     </Loaded></Card>
   </>;

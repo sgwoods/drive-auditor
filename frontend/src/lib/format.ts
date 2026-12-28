@@ -13,6 +13,7 @@ export const reasonText: Record<string, string> = {
   anyone_discoverable: "People can find it by searching",
   anyone_reader: "Anyone with the link can view it",
   untrusted_external_writer: "Someone you haven't marked as trusted can edit it",
+  mostly_trusted_writer: "Someone you mostly trust can edit it",
   sensitive_name: "The name or folder suggests private content, and it's shared",
   permissions_unknown: "Google didn't show who has access",
 };

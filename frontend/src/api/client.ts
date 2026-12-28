@@ -77,7 +77,10 @@ export interface DriveFile {
   reasons: string[];
   on_fix_list: boolean;
   permissions: Permission[];
+  /** Only when listing one folder: how this item's access differs from that folder's. */
+  differs?: Difference | null;
 }
+export interface Difference { extra: Permission[]; missing: Permission[] }
 export interface FileDetail extends DriveFile {
   breadcrumbs: { id: string; name: string }[];
 }
@@ -114,8 +117,14 @@ export interface Person {
   max_risk: number;
   is_group: boolean;
   closed: boolean;
-  trust: { id: number; label: string; match_type: string } | null;
+  trust: { id: number; level: "trusted" | "mostly" | "uncertain"; match_type: string } | null;
+  groups: { id: number; name: string }[];
   on_fix_list: boolean;
+}
+export interface Group {
+  id: number;
+  name: string;
+  member_count: number;
 }
 export interface TypeCount {
   kind: string;

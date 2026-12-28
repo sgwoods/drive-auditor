@@ -144,7 +144,30 @@ CREATE TABLE fix_list (
 );
 """
 
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2]
+# Trust gets levels, and family or work become groups, which say who someone is rather than how far to trust them.
+SCHEMA_V3 = """
+ALTER TABLE trusted_identities ADD COLUMN level TEXT NOT NULL DEFAULT 'trusted'
+    CHECK (level IN ('trusted', 'mostly', 'uncertain'));
+CREATE TABLE people_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE group_members (
+    group_id INTEGER NOT NULL REFERENCES people_groups(id) ON DELETE CASCADE,
+    match_type TEXT NOT NULL CHECK (match_type IN ('email', 'domain')),
+    value TEXT NOT NULL,
+    PRIMARY KEY (group_id, match_type, value)
+);
+INSERT INTO people_groups (name, created_at) VALUES ('Family', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+INSERT INTO people_groups (name, created_at)
+    SELECT 'Work', MIN(created_at) FROM trusted_identities WHERE label = 'work' HAVING COUNT(*) > 0;
+INSERT INTO group_members (group_id, match_type, value)
+    SELECT g.id, t.match_type, t.value FROM trusted_identities t JOIN people_groups g ON g.name = t.label
+    WHERE t.label IN ('family', 'work');
+UPDATE trusted_identities SET label = 'trusted_external' WHERE label IN ('family', 'work');
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3]
 
 
 class DatabaseError(Exception):

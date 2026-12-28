@@ -10,10 +10,17 @@ from .sync import FOLDER
 # The leading + keeps SQLite on the file_id index. Without it, each file scans every public link.
 ANYONE = ("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.deleted = 0"
           " AND +p.type = 'anyone'{extra})")
+# What you decided about a person counts before what you decided about their whole domain.
+TRUST_LEVEL = (
+    "COALESCE((SELECT t.level FROM trusted_identities t WHERE t.match_type = 'email' AND t.value = p.email_address),"
+    " (SELECT t.level FROM trusted_identities t WHERE t.match_type = 'domain' AND t.value = p.domain), 'unknown')")
 EXTERNAL_PERMISSION = (
-    "p.deleted = 0 AND p.type != 'anyone' AND p.role != 'owner' AND NOT EXISTS ("
-    "SELECT 1 FROM trusted_identities t WHERE (t.match_type = 'email' AND t.value = p.email_address)"
-    " OR (t.match_type = 'domain' AND t.value = p.domain))")
+    f"p.deleted = 0 AND p.type != 'anyone' AND p.role != 'owner' AND {TRUST_LEVEL} NOT IN ('trusted', 'mostly')")
+_MEMBERS = ("SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id"
+            " WHERE g.name = ? AND m.match_type = ")
+IN_GROUP = f"(+p.email_address IN ({_MEMBERS}'email') OR +p.domain IN ({_MEMBERS}'domain'))"
+OWNER_IN_GROUP = (f"(f.owner_email IN ({_MEMBERS}'email')"
+                  f" OR substr(f.owner_email, instr(f.owner_email, '@') + 1) IN ({_MEMBERS}'domain'))")
 EXTERNAL = f"EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND {EXTERNAL_PERMISSION})"
 WRITERS = " AND p.role IN ('writer', 'fileOrganizer', 'organizer')"
 
@@ -58,7 +65,7 @@ KIND = "CASE " + " ".join(
     for name, kinds in TYPES.items()) + " ELSE 'other' END"
 ALIASES = {"doc": "document", "docs": "document", "sheet": "spreadsheet", "sheets": "spreadsheet",
            "slides": "presentation", "photo": "image"}
-KEYS = "owner|with|to|several|type|is|in"
+KEYS = "owner|with|to|several|group|type|is|in"
 TOKEN = re.compile(rf'(-?)(?:({KEYS}):\s*)?(?:"([^"]*)"|(\S+))', re.IGNORECASE)
 # A whole filter in quotation marks, as people copy it from a sentence: "with:sam@example.com".
 QUOTED_FILTER = re.compile(rf"""(?<!\S)(["'])(-?(?:{KEYS}):[^"']+)\1(?!\S)""", re.IGNORECASE)
@@ -133,6 +140,9 @@ def _condition(key: str, term: str) -> tuple[str, list[object]]:
                 " OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner'"
                 " AND (instr(fold(p.email_address), ?) > 0 OR instr(fold(p.display_name), ?) > 0"
                 " OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text] * 5
+    if key == "group":
+        return (f"(f.owned_by_me = 0 AND {OWNER_IN_GROUP}) OR EXISTS (SELECT 1 FROM permissions p"
+                f" WHERE p.file_id = f.id AND p.role != 'owner' AND {IN_GROUP})"), [term.strip()] * 4
     if key == "several":
         return f"{PEOPLE_AT} >= 2", [_domain(term)]
     if key == "type":

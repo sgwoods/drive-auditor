@@ -62,6 +62,8 @@ def create_app() -> FastAPI:
         response.headers.update(HEADERS)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        else:
+            response.headers["Cache-Control"] = "no-cache"  # Check for a newer build on every load.
         return response
 
     async def plain_error(request: Request, exc: Exception) -> JSONResponse:

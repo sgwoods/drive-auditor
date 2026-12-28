@@ -26,6 +26,8 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Coming actions | Not covered | Dashed buttons with a hover explanation, and nothing behind them | They show where Phase 3 actions will start, so the owner can comment on them first. Moving, matching a folder's sharing, leaving a share and making a copy are not in the design yet. |
 | Extra endpoints | | `GET /api/files/{id}`, `GET /api/types`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
+| Trust | One mark with a label (`family`, `work`) | `trusted_identities.level`: trusted, mostly or uncertain. Mostly trusted editors add 10 points instead of 20 | The owner wants shades of trust. |
+| Groups | Not covered | `people_groups` and `group_members`, with `/api/groups` and the `group:` filter | Who someone is and how far to trust them are separate questions, and Phase 3 actions can start from a group. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
 
 ## Known limits
