@@ -1,6 +1,7 @@
 import type { FileDetail } from "../api/client";
 import { FileTable } from "../components/FileTable";
 import { FolderTree } from "../components/FolderTree";
+import { Planned } from "../components/Planned";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { useRoute } from "../lib/route";
@@ -12,7 +13,7 @@ const SECTIONS: Record<string, string> = {
 export function Folders() {
   const { params, update } = useRoute();
   const { openFile } = useShared();
-  const current = params.folder ?? "root";
+  const current = params.folder || "root";
   const isSection = current in SECTIONS;
   const detail = useData<FileDetail>(isSection ? null : `/files/${encodeURIComponent(current)}`);
   const folder = !isSection && detail.data?.id === current ? detail.data : undefined;
@@ -31,7 +32,9 @@ export function Folders() {
             {trail.map((crumb) => <span key={crumb.id}><button type="button" className="hover:underline"
               onClick={() => open(crumb.id)}>{crumb.name}</button> /</span>)}
             <strong className="text-ink">{SECTIONS[current] ?? folder?.name ?? "…"}</strong></nav>
-          {folder && <Button className="ml-auto" onClick={() => openFile(folder.id)}>Folder sharing</Button>}
+          {folder && <span className="ml-auto flex flex-wrap gap-2"><Planned action="matchFolder" label="Match everything inside" />
+            {folder.owned_by_me && <Planned action="move" />}
+            <Button onClick={() => openFile(folder.id)}>Folder sharing</Button></span>}
         </div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"

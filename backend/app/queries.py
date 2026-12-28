@@ -144,6 +144,32 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
     return {"total": total, "items": _with_access(conn, rows)}
 
 
+def types(conn: sqlite3.Connection, *, owned_only: bool = False) -> list[dict[str, Any]]:
+    """How many files there are of each type, and how many of those are open to anyone."""
+    where = search.STATES["mine"] if owned_only else "1"
+    return [dict(row) for row in conn.execute(
+        f"SELECT {search.KIND} AS kind, COUNT(*) AS file_count, SUM(f.size_bytes) AS size,"
+        f" SUM({search.STATES['public']}) AS anyone_count FROM files f WHERE {where} AND f.is_folder = 0"
+        " GROUP BY kind ORDER BY file_count DESC, kind")]
+
+
+def type_folders(conn: sqlite3.Connection, kind: str, *, owned_only: bool = False,
+                 limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """The folders that directly hold files of one type, fullest first."""
+    sections = " ".join(f"WHEN {condition} THEN '{section}'" for section, (_, condition) in SECTIONS.items())
+    condition, values = search.parse(f"type:{kind}")[0][0], search.parse(f"type:{kind}")[1]
+    mine = f" AND {search.STATES['mine']}" if owned_only else ""
+    body = (f" FROM files f LEFT JOIN file_parents c ON c.file_id = f.id LEFT JOIN files d ON d.id = c.parent_id"
+            f" WHERE f.is_folder = 0 AND {condition}{mine} GROUP BY folder_id")
+    select = f"SELECT COALESCE(d.id, CASE {sections} END) AS folder_id"
+    total = scalar(conn, f"SELECT COUNT(*) FROM ({select}{body})", tuple(values))
+    rows = conn.execute(
+        f"{select}, d.name, d.full_path AS path, COUNT(*) AS file_count, SUM(f.size_bytes) AS size{body}"
+        " ORDER BY file_count DESC, fold(d.full_path), folder_id LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
+    return {"total": total, "items": [
+        {**dict(row), "name": row["name"] or SECTIONS.get(row["folder_id"], ("Elsewhere",))[0]} for row in rows]}
+
+
 def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
     if row is None:

@@ -1,14 +1,25 @@
 import { X } from "lucide-react";
+import { Fragment } from "react";
 import { FileTable } from "../components/FileTable";
 import { Button, Heading, SearchBox, Toggle } from "../components/ui";
 import { severalDomain } from "../lib/format";
 import { useRoute } from "../lib/route";
 
-const FILTERS: [string, string][] = [
+const SHARING: [string, string][] = [
   ["is:public-edit", "Anyone can edit"], ["is:public", "Anyone with the link"], ["is:external", "Shared outside"],
-  ["is:closed", "Closed accounts"],
-  ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"], ["type:folder", "Folders"],
-  ["type:document", "Documents"], ["type:spreadsheet", "Spreadsheets"], ["type:pdf", "PDFs"],
+  ["is:closed", "Closed accounts"], ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"],
+];
+const TYPES: [string, string][] = [
+  ["type:folder", "Folders"], ["type:document", "Documents"], ["type:spreadsheet", "Spreadsheets"],
+  ["type:presentation", "Slides"], ["type:pdf", "PDFs"], ["type:image", "Images"], ["type:video", "Videos"],
+  ["type:audio", "Audio"], ["type:form", "Forms"], ["type:map", "Maps"], ["type:other", "Other"],
+];
+const COMMANDS: [string, string][] = [
+  ["budget 2024", "Names with both words"], ["with:sam@example.com", "Shared with or owned by someone, or a whole domain"],
+  ["several:example.com", "Two or more people from one domain"], ["owner:lee", "Owned by someone"],
+  ['in:"folder name"', "In a folder, or anywhere below it"], ["type:image", "One type of file"],
+  ["is:public", "Open to anyone with the link"], ["is:unknown", "Google doesn't show the sharing"],
+  ["-is:mine", "A minus sign leaves something out"],
 ];
 const words = (text: string): string[] => text.match(/(?:[^\s"]|"[^"]*")+/g) ?? [];
 
@@ -18,22 +29,30 @@ export function Files() {
   const set = (changes: Record<string, string | undefined>) => update({ ...changes, offset: undefined }, true);
   const parts = words(search);
   const pivot = params.source_id ? `Shared through "${params.source_name ?? "one folder"}"`
+    : params.parent_id ? `Directly in "${params.parent_name ?? "one folder"}"`
     : params.email ? `Shared with ${params.email}` : params.domain ? `Shared with ${params.domain}` : null;
   return <>
-    <Heading title="Files">Search by name, or narrow it down with filters such as <code>with:sam@example.com</code>,{" "}
-      <code>owner:lee</code>, <code>in:"folder name"</code>, <code>type:pdf</code>,{" "}
-      <code>several:example.com</code> (two or more people from there) or <code>-is:mine</code>.</Heading>
+    <Heading title="Files">Search by name, or combine the buttons and commands below to narrow it down.</Heading>
     <div className="mb-3 flex"><SearchBox value={search} placeholder="Search files and folders" onSearch={(text) => set({ search: text })} /></div>
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      {FILTERS.map(([filter, label]) => <Toggle key={filter} on={parts.includes(filter)}
+    <details className="mb-3 text-soft"><summary className="w-fit cursor-pointer hover:text-ink">Search commands</summary>
+      <dl className="mt-2 grid gap-x-6 gap-y-1.5 rounded-md border border-line bg-card p-3 sm:grid-cols-[auto_1fr] xl:grid-cols-[auto_1fr_auto_1fr]">
+        {COMMANDS.map(([command, meaning]) => <Fragment key={command}><dt><code className="text-ink">{command}</code></dt>
+          <dd>{meaning}</dd></Fragment>)}</dl></details>
+    <div role="group" aria-label="Type" className="mb-2 flex flex-wrap items-center gap-2">
+      {TYPES.map(([filter, label]) => <Toggle key={filter} on={parts.includes(filter)}
+        onChange={(on) => set({ search: [...parts.filter((part) => !/^type:/i.test(part)), ...(on ? [filter] : [])].join(" ") })}>
+        {label}</Toggle>)}
+    </div>
+    <div role="group" aria-label="Sharing" className="mb-4 flex flex-wrap items-center gap-2">
+      {SHARING.map(([filter, label]) => <Toggle key={filter} on={parts.includes(filter)}
         onChange={(on) => set({ search: (on ? [...parts, filter] : parts.filter((part) => part !== filter)).join(" ") })}>
         {label}</Toggle>)}
       <Toggle on={params.risk === "50"} onChange={(on) => set({ risk: on ? "50" : undefined })}>High risk</Toggle>
       {pivot && <Button kind="quiet" onClick={() => set({ source_id: undefined, permission_id: undefined, source_name: undefined,
-        email: undefined, domain: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}
+        email: undefined, domain: undefined, parent_id: undefined, parent_name: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}
     </div>
     <FileTable query={{ search, risk_min: params.risk, source_id: params.source_id, permission_id: params.permission_id,
-        email: params.email, domain: params.domain }}
+        email: params.email, domain: params.domain, parent_id: params.parent_id }}
       sort={{ by: params.sort ?? (severalDomain(search) ? "people" : "risk"), descending: params.up !== "1" }} offset={Number(params.offset) || 0}
       onSort={(sort) => set({ sort: sort.by, up: sort.descending ? undefined : "1" })}
       onPage={(offset) => update({ offset: String(offset) })} empty={search && (pivot || params.risk) ? "No files match. Other filters above are still on." : "No files match."} />

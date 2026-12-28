@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 
 from .. import queries
 from ..deps import Reader
@@ -23,6 +23,17 @@ def dashboard(conn: Reader) -> dict[str, Any]:
 @router.get("/folders/tree")
 def folder_tree(conn: Reader, parent_id: str | None = None) -> list[dict[str, Any]]:
     return queries.folder_tree(conn, parent_id)
+
+
+@router.get("/types")
+def types(conn: Reader, owned_only: bool = False) -> list[dict[str, Any]]:
+    return queries.types(conn, owned_only=owned_only)
+
+
+@router.get("/types/{kind}/folders")
+def type_folders(kind: Annotated[str, Path(pattern="^[a-z]+$")], conn: Reader, owned_only: bool = False,
+                 limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.type_folders(conn, kind, owned_only=owned_only, limit=limit, offset=offset)
 
 
 @router.get("/files")

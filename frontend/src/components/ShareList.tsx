@@ -4,6 +4,8 @@ import { useChange, useData, useShared } from "../lib/data";
 import { folderOf, plural, roleText, who } from "../lib/format";
 import { href } from "../lib/route";
 import { FileIcon } from "./FileIcon";
+import { HoverCard } from "./HoverCard";
+import { Planned } from "./Planned";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 /** Shares grouped by the folder or file they start from, so one change covers each row. */
@@ -20,7 +22,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
         {state.data.items.map((share) => <li key={`${share.source_id} ${share.permission_id}`}
           className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 last:border-0">
           <RiskBadge value={share.max_risk} />
-          <div className="min-w-0 flex-1 basis-64">
+          <HoverCard id={share.source_id} className="min-w-0 flex-1 basis-64">
             <div className="flex items-center gap-2">
               <FileIcon mime={share.mime_type} />
               <button type="button" onClick={() => openFile(share.source_id)} title={share.name}
@@ -28,7 +30,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
             </div>
             <p className="truncate text-xs text-soft" title={share.path}>{folderOf(share.path)}
               {!share.owned_by_me && `, owned by ${share.owner_email ?? "a shared drive"}`}</p>
-          </div>
+          </HoverCard>
           <div className="basis-44">
             <p className={share.type === "anyone" && share.role === "writer" ? "font-medium text-high" : ""}>
               {share.closed ? (onePerson ? "Account closed" : `${who(share)}, account closed`)
@@ -42,6 +44,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
               href={href("files", { source_id: share.source_id, permission_id: share.permission_id, source_name: share.name })}>
               {plural(share.item_count, "item")}<ChevronRight size={14} /></a> : <span className="text-soft">Only this</span>}
           </div>
+          <span className="w-8">{share.can_share && <Planned action={share.type === "anyone" ? "stopLink" : "removePerson"} iconOnly />}</span>
           <Button kind={share.on_fix_list ? "quiet" : "plain"} disabled={share.on_fix_list}
             onClick={() => change("/fix-list", "POST", { items: [{ kind: "file", value: share.source_id }] },
               `Added "${share.name}" to your fix list.`)}>

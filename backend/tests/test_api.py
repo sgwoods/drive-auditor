@@ -111,6 +111,28 @@ def test_closed_accounts_are_found_and_labelled(api, drive):
         row["value"] for row in api.get("/api/people", params={"untrusted_only": True}).json()["items"]}
 
 
+def test_types_and_the_folders_that_hold_them(api, drive):
+    drive.files += [item("pic1", "One.jpg", parent="plans", mimeType="image/jpeg", size="1000"),
+                    item("pic2", "Two.png", parent="plans", mimeType="image/png", size="500"),
+                    item("pic3", "Three.heic", mimeType="image/heif", permissions=(OWNER, ANYONE)),
+                    item("zip", "Old.zip", mimeType="application/zip")]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    rows = {row["kind"]: row for row in api.get("/api/types").json()}
+    assert (rows["image"]["file_count"], rows["image"]["size"], rows["image"]["anyone_count"]) == (3, 1500, 1)
+    assert "folder" not in rows and sum(row["file_count"] for row in rows.values()) == 9
+    for kind, row in rows.items():
+        assert api.get("/api/files", params={"search": f"type:{kind}"}).json()["total"] == row["file_count"]
+        folders = api.get(f"/api/types/{kind}/folders").json()["items"]
+        assert sum(folder["file_count"] for folder in folders) == row["file_count"]
+        for folder in folders:
+            inside = api.get("/api/files", params={"search": f"type:{kind}", "parent_id": folder["folder_id"]}).json()
+            assert inside["total"] == folder["file_count"]
+    folders = api.get("/api/types/image/folders").json()
+    assert [(f["name"], f["file_count"]) for f in folders["items"]] == [("Plans", 2), ("My Drive", 1)]
+    assert "Theirs" not in found(api, "type:other is:mine") and "Old.zip" in found(api, "type:other")
+    assert api.get("/api/types/nonsense/folders").status_code == 422
+
+
 # Only this computer, only this page
 
 @pytest.mark.parametrize("headers,status", [
@@ -139,6 +161,7 @@ def test_service_is_bound_to_loopback_and_sends_safe_headers(api):
     assert (main.HOST, main.PORT) == ("127.0.0.1", 8765)
     headers = api.get("/api/dashboard").headers
     assert "default-src 'self'" in headers["content-security-policy"]
+    assert "frame-src https://drive.google.com https://docs.google.com;" in headers["content-security-policy"]
     assert headers["cache-control"] == "no-store"
     assert "access-control-allow-origin" not in headers
 

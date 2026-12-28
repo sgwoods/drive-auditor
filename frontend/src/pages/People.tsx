@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
+import { Planned } from "../components/Planned";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, RiskBadge, SearchBox, Tabs, Toggle } from "../components/ui";
 import { useChange, useData } from "../lib/data";
 import { plural, roleText } from "../lib/format";
@@ -39,7 +40,9 @@ function PersonRow({ person, open, onToggle }: { person: Person; open: boolean; 
         onClick={() => change("/fix-list", "POST", { items: [{ kind, value }] }, `Added ${value} to your fix list.`)}>
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
     </div>
-    {open && <div className="bg-paper px-4 py-3"><p className="mb-2 text-soft">Where this access starts</p>
+    {open && <div className="bg-paper px-4 py-3"><div className="mb-2 flex flex-wrap items-center
+      justify-between gap-2"><p className="text-soft">Where this access starts</p><span className="flex gap-2">
+        {!person.closed && <Planned action="changeRole" />}<Planned action="removeEverywhere" /></span></div>
       <ShareList path="/shares" query={{ [kind]: value }} onePerson={kind === "email"} offset={offset} onPage={setOffset}
         empty="No shares found." /></div>}
   </li>;

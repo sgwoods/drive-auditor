@@ -3,6 +3,10 @@ import { api, type Params } from "../api/client";
 
 interface Shared {
   profile: string;
+  /** The Google address being audited. */
+  account: string;
+  hoverPreview: boolean;
+  setHoverPreview: (on: boolean) => void;
   version: number;
   refresh: () => void;
   notify: (message: string, isError?: boolean) => void;

@@ -6,6 +6,8 @@ import { useChange, useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
 import { FileIcon } from "./FileIcon";
+import { HoverCard } from "./HoverCard";
+import { Planned } from "./Planned";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 export interface Sort { by: string; descending: boolean }
@@ -15,7 +17,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   query: Params; sort: Sort; offset: number; onSort: (sort: Sort) => void; onPage: (offset: number) => void;
   onOpenFolder?: (id: string) => void; showFolder?: boolean; empty: string;
 }) {
-  const { openFile } = useShared();
+  const { openFile, hoverPreview, setHoverPreview } = useShared();
   const change = useChange();
   const [selected, setSelected] = useState<RowSelectionState>({});
   const state = useData<Page<DriveFile>>("/files",
@@ -34,7 +36,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     }),
     column.accessor("name", {
       header: "Name",
-      cell: ({ row: { original: file } }) => <div className="flex min-w-0 items-start gap-2">
+      cell: ({ row: { original: file } }) => <HoverCard id={file.id} className="flex min-w-0 items-start gap-2">
         <span className="mt-0.5"><FileIcon mime={file.mime_type} /></span>
         <div className="min-w-0">
           <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title={file.name}
@@ -45,7 +47,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
           {showFolder && <span className="block truncate text-xs text-soft" title={file.path}>{folderOf(file.path)}</span>}
         </div>
         {file.on_fix_list && <Wrench size={14} className="mt-1 shrink-0 text-accent" aria-label="On your fix list" />}
-      </div>,
+      </HoverCard>,
     }),
     column.accessor("risk", { header: "Risk", cell: (cell) => <RiskBadge value={cell.getValue()} /> }),
     column.display({ id: "people", header: "Who can open it", cell: ({ row }) => <AccessSummary file={row.original} domain={domain} /> }),
@@ -77,11 +79,16 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     <div className="flex min-h-12 items-center justify-between gap-3 border-b border-line px-3 py-2">
       {chosen.length ? <>
         <span className="font-medium">{count(chosen.length)} selected</span>
-        <span className="flex gap-2">
+        <span className="flex flex-wrap justify-end gap-2">
+          <Planned action="stopLink" /><Planned action="removePerson" /><Planned action="move" />
           <Button kind="quiet" onClick={() => setSelected({})}>Clear</Button>
           <Button kind="main" disabled={chosen.length > 200} onClick={addToFixList}><Wrench size={15} />Add to fix list</Button>
         </span>
-      </> : <span className="text-soft">{state.data ? plural(state.data.total, "item") : state.error ? "" : "Loading…"}</span>}
+      </> : <>
+        <span className="text-soft">{state.data ? plural(state.data.total, "item") : state.error ? "" : "Loading…"}</span>
+        <label className="hidden items-center gap-2 text-soft md:flex"><input type="checkbox" checked={hoverPreview}
+          onChange={(event) => setHoverPreview(event.target.checked)} />Preview files on hover</label>
+      </>}
     </div>
     <Loaded state={state}>
       {data.length === 0 ? <Message title={empty} /> : <div className="overflow-x-auto">

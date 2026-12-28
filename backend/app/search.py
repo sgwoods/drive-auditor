@@ -52,6 +52,10 @@ TYPES = {
     "video": ("video/%",),
     "audio": ("audio/%",),
 }
+OTHER = "NOT (" + " OR ".join(f"f.mime_type LIKE '{kind}'" for kinds in TYPES.values() for kind in kinds) + ")"
+KIND = "CASE " + " ".join(
+    f"WHEN {' OR '.join(f"f.mime_type LIKE '{kind}'" for kind in kinds)} THEN '{name}'"
+    for name, kinds in TYPES.items()) + " ELSE 'other' END"
 ALIASES = {"doc": "document", "docs": "document", "sheet": "spreadsheet", "sheets": "spreadsheet",
            "slides": "presentation", "photo": "image"}
 KEYS = "owner|with|to|several|type|is|in"
@@ -132,9 +136,11 @@ def _condition(key: str, term: str) -> tuple[str, list[object]]:
     if key == "several":
         return f"{PEOPLE_AT} >= 2", [_domain(term)]
     if key == "type":
+        if text == "other":
+            return OTHER, []
         kinds = TYPES.get(ALIASES.get(text, text))
         if kinds is None:
-            raise SearchError(f"'type:{term}' isn't a known type. Try: {', '.join(TYPES)}.")
+            raise SearchError(f"'type:{term}' isn't a known type. Try: {', '.join(TYPES)}, other.")
         return " OR ".join(["f.mime_type LIKE ?"] * len(kinds)), list(kinds)
     if text not in STATES:
         raise SearchError(f"'is:{term}' isn't a known filter. Try: {', '.join(STATES)}.")

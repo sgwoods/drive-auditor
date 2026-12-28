@@ -22,7 +22,9 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Links | Flat list | Grouped by where the share starts | Same reason as above. The flat list is on the Files page with `is:public`. |
 | Search | Name only | Adds `with:`, `owner:`, `several:`, `in:`, `type:`, `is:` and `-` | The owner wants to look by folder, file and person, as in Drive. |
 | Closed accounts | Not covered | Shown and searchable, labelled as closed, and left out of risk scores | They still name who a file was shared with, but can no longer open it. Phase 3 can offer to clear them. |
-| Extra endpoints | | `GET /api/files/{id}`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
+| Previews | Not covered | Google's own preview page in a frame, on hover (optional) and in the details panel | The browser loads it from Google, so the app itself downloads and stores no contents. Drive's own thumbnails need a scope that can read contents, so they aren't used. |
+| Coming actions | Not covered | Dashed buttons with a hover explanation, and nothing behind them | They show where Phase 3 actions will start, so the owner can comment on them first. Moving, matching a folder's sharing, leaving a share and making a copy are not in the design yet. |
+| Extra endpoints | | `GET /api/files/{id}`, `GET /api/types`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
 
@@ -39,5 +41,5 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 2. Phase 3, HTTP 404 on delete: re-read the permissions before recording `removed_via_parent`, since 404 also means lost access or a deleted file.
 3. Phase 3 has pause and cancel endpoints but no resume endpoint.
 4. Phase 3 safety: record an item as started before calling Drive, so a crash can't leave a change unlogged.
-5. Files shared with the owner by other people: whether to offer leaving the share or making an own copy. A copy reads file contents on Google's side, so it needs a decision against invariant 1.
+5. Files shared with the owner by other people: whether to offer leaving the share or making an own copy. A copy reads file contents on Google's side, so check it against invariant 1.
 6. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.

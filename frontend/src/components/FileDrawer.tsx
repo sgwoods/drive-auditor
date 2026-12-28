@@ -3,12 +3,15 @@ import { useEffect, useRef } from "react";
 import type { FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
 import { date, folderOf, kindOf, reasonText, roleText, who } from "../lib/format";
+import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
+import { Planned } from "./Planned";
+import { Preview } from "./Preview";
 import { Button, Loaded, RiskBadge } from "./ui";
 
 export function FileDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const state = useData<FileDetail>(`/files/${encodeURIComponent(id)}`);
-  const { openFile } = useShared();
+  const { openFile, account } = useShared();
   const change = useChange();
   const panel = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -19,7 +22,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
   const file = state.data;
   return <dialog ref={panel} aria-label="File details" onCancel={(event) => { event.preventDefault(); onClose(); }}
     onClick={(event) => event.target === panel.current && onClose()}
-    className="ml-auto mr-0 mt-0 h-dvh max-h-dvh w-full max-w-md border-l border-line bg-card text-ink backdrop:bg-black/40">
+    className="ml-auto mr-0 mt-0 h-dvh max-h-dvh w-full max-w-xl border-l border-line bg-card text-ink backdrop:bg-black/40">
     <div className="p-5">
       <div className="mb-3 flex justify-end">
         <Button kind="quiet" aria-label="Close details" className="px-1.5" onClick={onClose}><X size={18} /></Button></div>
@@ -36,6 +39,17 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             className="inline-flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 font-medium hover:bg-hover">
             <FolderOpen size={15} />Show folder</a>
         </div>
+        {previewUrl(file, account) && <div className="mt-4"><Preview file={file} className="h-80" />
+          <p className="mt-1.5 text-xs text-soft">Shown by Google with your browser's sign-in. If it's blank or asks for access,
+            use Open in Drive.</p></div>}
+
+        <h3 className="mb-2 mt-6 font-semibold">Coming actions</h3>
+        <div className="flex flex-wrap gap-2">
+          {file.can_share && file.permissions.some((p) => p.type === "anyone") && <Planned action="stopLink" />}
+          {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
+          {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
+            : <><Planned action="leave" />{!file.is_folder && <Planned action="ownCopy" />}</>}
+        </div>
 
         <h3 className="mb-2 mt-6 font-semibold">Risk <RiskBadge value={file.risk} /></h3>
         {file.reasons.length ? <ul className="list-disc space-y-1 pl-5">{file.reasons.map((reason) =>
@@ -49,7 +63,10 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             {p.email ? <a className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline"
               href={href("people", { search: p.email, open: p.email })}>{p.email}</a>
               : <span className="font-medium">{who(p)}</span>}
-            <span className={`shrink-0 ${p.type === "anyone" ? "text-mid" : "text-soft"}`}>{p.closed ? "account closed" : roleText[p.role]}</span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span className={p.type === "anyone" ? "text-mid" : "text-soft"}>{p.closed ? "account closed" : roleText[p.role]}</span>
+              {file.can_share && p.role !== "owner" && <>{!p.closed && <Planned action="changeRole" iconOnly />}
+                <Planned action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly /></>}</span>
           </div>
           <p className="text-xs text-soft">
             {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}
@@ -62,6 +79,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
         <h3 className="mb-2 mt-6 font-semibold">Details</h3>
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1">
           <dt className="text-soft">Type</dt><dd>{kindOf(file.mime_type)}</dd>
+          {file.size !== null && <><dt className="text-soft">Size</dt><dd>{size(file.size)}</dd></>}
           <dt className="text-soft">Owner</dt><dd className="[overflow-wrap:anywhere]">{file.owned_by_me ? "You" : file.owner_email ?? "Shared drive"}</dd>
           <dt className="text-soft">Sharing</dt><dd>{file.can_share ? "You can change it" : "You can't change it"}</dd>
           <dt className="text-soft">Changed</dt><dd>{date(file.modified)}</dd>

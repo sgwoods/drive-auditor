@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import type { FixEntry } from "../api/client";
 import { AccessSummary } from "../components/AccessSummary";
 import { FileIcon } from "../components/FileIcon";
+import { Planned } from "../components/Planned";
 import { Button, Card, Heading, Loaded, Message, RiskBadge } from "../components/ui";
 import { useChange, useData, useShared } from "../lib/data";
 import { folderOf, plural } from "../lib/format";
@@ -14,6 +15,7 @@ export function FixList() {
   return <>
     <Heading title="Fix list">Folders, files and people you want to deal with. This list stays on your Mac. This version can't
       change Drive, so nothing here has been fixed yet.</Heading>
+    {Boolean(state.data?.length) && <div className="mb-3"><Planned action="review" /></div>}
     <Card className="overflow-hidden"><Loaded state={state}>
       {!state.data?.length ? <Message title="Your fix list is empty">Choose "Add to fix list" beside a file, folder, link or
         person.</Message> : <ul>{state.data.map((entry) => <li key={entry.id}

@@ -35,14 +35,23 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Overview | Totals, and the riskiest public links |
 | Folders | Your folders, with how many items inside are open to anyone with the link |
 | Files | Search and filters, as in Drive |
+| Types | How many images, PDFs, documents and so on you have, and which folders hold them |
 | People | Everyone given access, by person or domain, and whether you trust them |
 | Links | Public and organization-wide links, grouped by where the sharing starts |
 | Fix list | What you want to deal with once this tool can make changes |
 
-Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
+Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `type:pdf`, `type:image`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
 `is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
 
 Only this computer can open the page, and only while `make run` is running.
+
+Rest the mouse on a file for a quick look, or click it for its details and a preview. Google shows the preview in your
+browser with your own Google sign-in, so Drive Auditor never receives or stores what's in the file. Previews may count as a view
+in Drive. For that reason, files owned by a work or school account only show one when you ask, and previews on hover are off
+until you tick **Preview files on hover**. A browser that blocks third-party cookies, such as Safari, may show a sign-in
+message instead.
+
+Dashed buttons are a sketch of changes this tool will offer later. They do nothing yet.
 
 ## Command line
 

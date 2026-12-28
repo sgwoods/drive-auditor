@@ -117,6 +117,19 @@ export interface Person {
   trust: { id: number; label: string; match_type: string } | null;
   on_fix_list: boolean;
 }
+export interface TypeCount {
+  kind: string;
+  file_count: number;
+  size: number | null;
+  anyone_count: number;
+}
+export interface TypeFolder {
+  folder_id: string;
+  name: string;
+  path: string | null;
+  file_count: number;
+  size: number | null;
+}
 export interface FixEntry {
   id: number;
   kind: "file" | "email" | "domain";

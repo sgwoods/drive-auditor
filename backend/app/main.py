@@ -18,7 +18,8 @@ PORT = 8765
 STATIC = Path(__file__).resolve().parents[1] / "static"
 LOCAL_NAMES = {"127.0.0.1", "localhost"}
 HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    # Google's previews load in the browser, never through this service.
+    "Content-Security-Policy": "default-src 'self'; frame-src https://drive.google.com https://docs.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
                                " object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",

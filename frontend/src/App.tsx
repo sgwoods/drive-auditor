@@ -1,4 +1,4 @@
-import { FileSearch, FolderTree as FoldersIcon, Gauge, Link2, Users, Wrench } from "lucide-react";
+import { FileSearch, Shapes, FolderTree as FoldersIcon, Gauge, Link2, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
@@ -11,12 +11,14 @@ import { FixList } from "./pages/FixList";
 import { Folders } from "./pages/Folders";
 import { Links } from "./pages/Links";
 import { Overview } from "./pages/Overview";
+import { Types } from "./pages/Types";
 import { People } from "./pages/People";
 
 const PAGES = {
   overview: { title: "Overview", icon: Gauge, view: Overview },
   folders: { title: "Folders", icon: FoldersIcon, view: Folders },
   files: { title: "Files", icon: FileSearch, view: Files },
+  types: { title: "Types", icon: Shapes, view: Types },
   people: { title: "People", icon: Users, view: People },
   links: { title: "Links", icon: Link2, view: Links },
   fix: { title: "Fix list", icon: Wrench, view: FixList },
@@ -27,6 +29,7 @@ export function App() {
   const [profiles, setProfiles] = useState<Profile[]>();
   const [problem, setProblem] = useState<string>();
   const [slug, setSlug] = useState(() => localStorage.getItem("account") ?? "");
+  const [hoverPreview, setHover] = useState(() => localStorage.getItem("hoverPreview") === "1");
   const [adding, setAdding] = useState(false);
   const [version, setVersion] = useState(0);
   const [note, setNote] = useState<{ text: string; isError: boolean }>();
@@ -43,6 +46,10 @@ export function App() {
     timer.current = setTimeout(() => setNote(undefined), isError ? 9000 : 4000);
   }, []);
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  const setHoverPreview = useCallback((on: boolean) => {
+    localStorage.setItem("hoverPreview", on ? "1" : "0");
+    setHover(on);
+  }, []);
   const openFile = useCallback((file: string) => update({ file }), [update]);
   const choose = (next: string) => {
     localStorage.setItem("account", next);
@@ -52,8 +59,8 @@ export function App() {
   };
 
   const profile = profiles?.find((item) => item.slug === slug) ?? profiles?.[0];
-  const shared = useMemo(() => ({ profile: profile?.slug ?? "", version, refresh, notify, openFile }),
-    [profile?.slug, version, refresh, notify, openFile]);
+  const shared = useMemo(() => ({ profile: profile?.slug ?? "", account: profile?.email ?? "", version, refresh, notify, openFile,
+    hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, hoverPreview, setHoverPreview]);
   const current = PAGES[page as keyof typeof PAGES] ?? PAGES.overview;
   useEffect(() => { document.title = `${current.title} · Drive Auditor`; }, [current.title]);
   const View = current.view;

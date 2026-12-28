@@ -3,7 +3,7 @@
 Read `docs/DESIGN.md` in full before planning or writing any code.
 
 ## Non-Negotiable Invariants
-1. **Metadata Only:** Never download Google Drive file contents. Only sync metadata and permissions.
+1. **Contents Stay Between Google and This Mac:** Sync only metadata and permissions. File contents may be shown on this Mac straight from Google over a secure connection, but must never go anywhere else, including Gemini, logs, tests and this repository. Tell the owner before asking Google for wider access.
 2. **Localhost Only:** Bind FastAPI strictly to `127.0.0.1` (default port `8765`). Never bind to `0.0.0.0`.
 3. **Runtime State Outside Repo, Secrets in Keychain:** Store the OAuth client, OAuth tokens and `GEMINI_API_KEY` only in the macOS Keychain, never in files, `.env` or environment templates. Store SQLite DBs, snapshots and settings in `~/.drive-auditor/` (never inside the git repo or iCloud-synced folders). Enforce `0700` on every directory and `0600` on every file under `~/.drive-auditor/`, including snapshots and SQLite `-wal`/`-shm` files.
 4. **Multi-Account Isolation:** Each Google account gets its own directory under `~/.drive-auditor/profiles/<slug>/` with its own `drive.db`, and its own Keychain token entry. Never mix accounts in one database.

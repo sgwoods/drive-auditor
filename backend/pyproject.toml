@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drive-auditor"
-version = "0.2.2"
+version = "0.3.0"
 description = "Local-first Google Drive sharing audit"
 requires-python = ">=3.12"
 license = { text = "MIT" }
