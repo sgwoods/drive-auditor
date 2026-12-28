@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
+import { Addresses } from "../components/Addresses";
 import { GroupPicker } from "../components/GroupPicker";
 import { Planned } from "../components/Planned";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, RiskBadge, SearchBox, Tabs, Toggle } from "../components/ui";
@@ -20,8 +21,9 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 flex-1 basis-64 items-center gap-2 text-left">
         {open ? <ChevronDown size={16} className="shrink-0" /> : <ChevronRight size={16} className="shrink-0" />}
         <span className="min-w-0"><span className="block truncate font-medium" title={value}>{person.name || value}</span>
-          <span className="block truncate text-xs text-soft">{person.name ? value : ""}{person.is_group && kind === "email" && " Group"}
-            {kind === "domain" && plural(person.people_count, "person", "people")}</span></span></button>
+          <span className="block truncate text-xs text-soft">{person.name ? value : ""}{person.addresses.length > 1 && ` and ${plural(person.addresses.length - 1, "other address", "other addresses")}`}{person.is_group && kind === "email" && " Group"}
+            {kind === "domain" && plural(person.people_count, "person", "people")}</span>
+          {person.suggested.length > 0 && <span className="block truncate text-xs text-mid">May also be {person.suggested.join(", ")}</span>}</span></button>
       <span className="basis-40"><a className="text-accent hover:underline" href={href("files", { [kind]: value })}>
         {plural(person.file_count, "file")}</a>
         <span className="block text-xs text-soft">from {plural(person.source_count, "place")}, {person.closed ? "account closed" : roleText[person.highest_role]}</span>
@@ -41,10 +43,10 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
         onClick={() => change("/fix-list", "POST", { items: [{ kind, value }] }, `Added ${value} to your fix list.`)}>
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
     </div>
-    {open && <div className="bg-paper px-4 py-3"><div className="mb-2 flex flex-wrap items-center
+    {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses person={person} />}<div className="mb-2 flex flex-wrap items-center
       justify-between gap-2"><p className="text-soft">Where this access starts</p><span className="flex gap-2">
         {!person.closed && <Planned action="changeRole" />}<Planned action="removeEverywhere" /></span></div>
-      <ShareList path="/shares" query={{ [kind]: value }} onePerson={kind === "email"} offset={offset} onPage={setOffset}
+      <ShareList path="/shares" query={{ [kind]: value }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
         empty="No shares found." /></div>}
   </li>;
 }
@@ -58,6 +60,7 @@ export function People() {
   const state = useData<Page<Person>>("/people",
     { group_by: group, untrusted_only: params.untrusted === "1", search: params.search, group: params.in, limit: PAGE_SIZE, offset });
   const groups = useData<Group[]>("/groups").data ?? [];
+  const isOpen = (person: Person) => Boolean(params.open) && (person.value === params.open || person.addresses.includes(params.open!));
   const chosen = groups.find((item) => item.name === params.in);
   return <>
     <Heading title="People">Everyone who has been given access by name, including accounts Google has since closed.
@@ -86,8 +89,8 @@ export function People() {
     </div>
     <Card className="overflow-hidden"><Loaded state={state}>
       {state.data?.items.length ? <ul>{state.data.items.map((person) => <PersonRow key={person.value} person={person} groups={groups}
-        open={params.open === person.value}
-        onToggle={() => update({ open: params.open === person.value ? undefined : person.value }, true)} />)}</ul>
+        open={isOpen(person)}
+        onToggle={() => update({ open: isOpen(person) ? undefined : person.value }, true)} />)}</ul>
         : <Message title={params.in ? `No one in ${params.in} matches.` : "No one matches."}>{params.in && "To add people, turn the group off and use Groups beside their name."}</Message>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={(next) => update({ offset: String(next) })} />
     </Loaded></Card>

@@ -53,6 +53,8 @@ export interface Permission {
   findable: boolean;
   expires: string | null;
   external: boolean;
+  /** The main address of whoever this is, when several are linked. */
+  person: string | null;
   /** Google has closed this account, so it can no longer open the file. */
   closed: boolean;
   source_id: string | null;
@@ -120,11 +122,36 @@ export interface Person {
   trust: { id: number; level: "trusted" | "mostly" | "uncertain"; match_type: string } | null;
   groups: { id: number; name: string }[];
   on_fix_list: boolean;
+  /** Every address linked as this person, the main one first. */
+  addresses: string[];
+  /** Addresses that look like the same person. */
+  suggested: string[];
 }
 export interface Group {
   id: number;
   name: string;
   member_count: number;
+}
+export interface Collection {
+  id: number;
+  name: string;
+  terms: string[];
+  people: string[];
+  match: "both" | "either";
+  include_inside: boolean;
+  /** Set when a search in it no longer works. */
+  error: string | null;
+  item_count: number;
+  size: number;
+  not_mine_count: number;
+  anyone_count: number;
+  oldest: string | null;
+  newest: string | null;
+}
+export interface CollectionDetail extends Collection {
+  matches: { term: string; kind: "search" | "person"; count: number }[];
+  added: { id: string; name: string; path: string }[];
+  removed: { id: string; name: string; path: string }[];
 }
 export interface TypeCount {
   kind: string;

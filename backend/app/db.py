@@ -167,7 +167,31 @@ INSERT INTO group_members (group_id, match_type, value)
     WHERE t.label IN ('family', 'work');
 UPDATE trusted_identities SET label = 'trusted_external' WHERE label IN ('family', 'work');
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3]
+# No link to files, so a full sync, which refills that table, keeps what was chosen by hand.
+SCHEMA_V4 = """
+CREATE TABLE collections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    terms TEXT NOT NULL,
+    people TEXT NOT NULL DEFAULT '[]',
+    match TEXT NOT NULL DEFAULT 'both' CHECK (match IN ('both', 'either')),
+    include_inside INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE collection_files (
+    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL,
+    included INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, file_id)
+);
+CREATE TABLE linked_addresses (
+    email TEXT PRIMARY KEY,
+    main TEXT NOT NULL,
+    name TEXT
+);
+CREATE INDEX linked_by_main ON linked_addresses (main);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4]
 
 
 class DatabaseError(Exception):

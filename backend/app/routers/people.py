@@ -38,6 +38,11 @@ class Member(BaseModel):
     value: str = Field(max_length=320)
 
 
+class Link(BaseModel):
+    email: str = Field(max_length=320)
+    other: str = Field(max_length=320)
+
+
 class FixItem(BaseModel):
     kind: Literal["file", "email", "domain"]
     value: str = Field(max_length=320)
@@ -87,20 +92,90 @@ def set_trust(body: Trust, slug: Slug) -> dict[str, Any]:
             "INSERT INTO trusted_identities (match_type, value, label, level, created_at)"
             " VALUES (?, ?, 'trusted_external', ?, ?) ON CONFLICT (value) DO UPDATE SET level = excluded.level RETURNING *",
             (body.match_type, value, body.level, now_utc())).fetchone()
+        for other in _others(conn, body.match_type, value):
+            _set_level(conn, other, body.level)
         sync.rescore(conn, settings)
         return dict(row)
+
+
+def _others(conn: sqlite3.Connection, match_type: str, value: str) -> list[str]:
+    """The other addresses of the same person. What you decide about one applies to all."""
+    if match_type != "email":
+        return []
+    return [row[0] for row in conn.execute(
+        "SELECT b.email FROM linked_addresses a JOIN linked_addresses b ON b.main = a.main"
+        " WHERE a.email = ? AND b.email != a.email", (value,))]
+
+
+def _set_level(conn: sqlite3.Connection, email: str, level: str) -> None:
+    conn.execute("INSERT INTO trusted_identities (match_type, value, label, level, created_at)"
+                 " VALUES ('email', ?, 'trusted_external', ?, ?)"
+                 " ON CONFLICT (value) DO UPDATE SET level = excluded.level", (email, level, now_utc()))
+
+
+@router.post("/people/links", status_code=204)
+def link(body: Link, slug: Slug) -> None:
+    """Treat two addresses as one person, who then has one trust level and one set of groups."""
+    email, other = _identity("email", body.email), _identity("email", body.other)
+    settings = config.load_settings()
+    with writer(slug) as conn:
+        def main_of(address: str) -> str:
+            row = conn.execute("SELECT main FROM linked_addresses WHERE email = ?", (address,)).fetchone()
+            return row["main"] if row else address
+
+        for address in (email, other):
+            if conn.execute("SELECT 1 FROM trusted_identities WHERE label = 'self' AND value = ?", (address,)).fetchone():
+                raise HTTPException(409, "Your own address can't be linked to someone else's.")
+            if not conn.execute("SELECT 1 FROM permissions WHERE email_address = ? UNION SELECT 1 FROM files"
+                                " WHERE owner_email = ?", (address, address)).fetchone():
+                raise HTTPException(404, f"{address} isn't on any of your files.")
+        main, joining = main_of(email), main_of(other)
+        if main == joining:
+            raise HTTPException(409, "These are already the same person.")
+        for address in {main, joining, email, other}:
+            name = conn.execute("SELECT MAX(display_name) FROM permissions WHERE email_address = ?", (address,)).fetchone()[0]
+            conn.execute("INSERT OR IGNORE INTO linked_addresses (email, main, name) VALUES (?, ?, ?)", (address, main_of(address), name))
+        conn.execute("UPDATE linked_addresses SET main = ? WHERE main = ?", (main, joining))
+        everyone = [main, *_others(conn, "email", main)]
+        levels = {row["value"]: row["level"] for row in conn.execute(
+            "SELECT value, level FROM trusted_identities WHERE match_type = 'email'")}
+        level = levels.get(main) or levels.get(joining)
+        for address in everyone:
+            if level:
+                _set_level(conn, address, level)
+            conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value)"
+                         " SELECT DISTINCT m.group_id, 'email', ? FROM group_members m JOIN linked_addresses l ON l.email = m.value"
+                         " WHERE m.match_type = 'email' AND l.main = ?", (address, main))
+        sync.rescore(conn, settings)
+
+
+@router.delete("/people/links", status_code=204)
+def unlink(email: Annotated[str, Query(max_length=320)], slug: Slug) -> None:
+    """Make an address a separate person again. It keeps its trust level and groups."""
+    email = email.strip().lower()
+    with writer(slug) as conn:
+        row = conn.execute("SELECT main FROM linked_addresses WHERE email = ?", (email,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "This address isn't linked.")
+        left = _others(conn, "email", email)
+        conn.execute("DELETE FROM linked_addresses WHERE email = ?", (email,))
+        if len(left) == 1:
+            conn.execute("DELETE FROM linked_addresses WHERE email = ?", left)
+        elif row["main"] == email:
+            conn.execute("UPDATE linked_addresses SET main = ? WHERE main = ?", (min(left), email))
 
 
 @router.delete("/trusted/{identity_id}", status_code=204)
 def remove_trusted(identity_id: int, slug: Slug) -> None:
     settings = config.load_settings()
     with writer(slug) as conn:
-        row = conn.execute("SELECT label FROM trusted_identities WHERE id = ?", (identity_id,)).fetchone()
+        row = conn.execute("SELECT label, match_type, value FROM trusted_identities WHERE id = ?", (identity_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "This entry is already gone.")
         if row["label"] == "self":
             raise HTTPException(409, "Your own address always stays trusted.")
-        conn.execute("DELETE FROM trusted_identities WHERE id = ?", (identity_id,))
+        for value in (row["value"], *_others(conn, row["match_type"], row["value"])):
+            conn.execute("DELETE FROM trusted_identities WHERE value = ?", (value,))
         sync.rescore(conn, settings)
 
 
@@ -135,15 +210,18 @@ def add_member(group_id: int, body: Member, slug: Slug) -> None:
     with writer(slug) as conn:
         if not conn.execute("SELECT 1 FROM people_groups WHERE id = ?", (group_id,)).fetchone():
             raise HTTPException(404, "This group is gone.")
-        conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value) VALUES (?, ?, ?)",
-                     (group_id, body.match_type, value))
+        for each in (value, *_others(conn, body.match_type, value)):
+            conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value) VALUES (?, ?, ?)",
+                         (group_id, body.match_type, each))
 
 
 @router.delete("/groups/{group_id}/members", status_code=204)
 def remove_member(group_id: int, body: Member, slug: Slug) -> None:
     with writer(slug) as conn:
-        conn.execute("DELETE FROM group_members WHERE group_id = ? AND match_type = ? AND value = ?",
-                     (group_id, body.match_type, body.value.strip().lower()))
+        value = body.value.strip().lower()
+        for each in (value, *_others(conn, body.match_type, value)):
+            conn.execute("DELETE FROM group_members WHERE group_id = ? AND match_type = ? AND value = ?",
+                         (group_id, body.match_type, each))
 
 
 @router.get("/fix-list")

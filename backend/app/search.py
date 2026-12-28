@@ -21,11 +21,16 @@ _MEMBERS = ("SELECT m.value FROM group_members m JOIN people_groups g ON g.id = 
 IN_GROUP = f"(+p.email_address IN ({_MEMBERS}'email') OR +p.domain IN ({_MEMBERS}'domain'))"
 OWNER_IN_GROUP = (f"(f.owner_email IN ({_MEMBERS}'email')"
                   f" OR substr(f.owner_email, instr(f.owner_email, '@') + 1) IN ({_MEMBERS}'domain'))")
+# Several addresses can belong to one person, who is then known by one of them.
+PERSON = ("COALESCE((SELECT l.main FROM linked_addresses l WHERE l.email = p.email_address), p.email_address)")
+LINKED = "SELECT b.email FROM linked_addresses a JOIN linked_addresses b ON b.main = a.main WHERE "
+LINKED_LIKE = LINKED + "instr(a.email, ?) > 0 OR instr(fold(a.name), ?) > 0"
+SAME_PERSON = f"SELECT ? UNION {LINKED}a.email = ?"
 EXTERNAL = f"EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND {EXTERNAL_PERMISSION})"
 WRITERS = " AND p.role IN ('writer', 'fileOrganizer', 'organizer')"
 
 # People and groups named on a file, its owner included. Closed accounts stay listed on a file but can't open it.
-PEOPLE = ("(SELECT COUNT(DISTINCT p.email_address) FROM permissions p WHERE p.file_id = f.id"
+PEOPLE = ("(SELECT COUNT(DISTINCT " + PERSON + ") FROM permissions p WHERE p.file_id = f.id"
           " AND +p.type IN ('user', 'group'){extra})")
 OPEN_TO = PEOPLE.format(extra=" AND p.deleted = 0")
 PEOPLE_AT = PEOPLE.format(extra=" AND +p.domain = ?")
@@ -65,7 +70,10 @@ KIND = "CASE " + " ".join(
     for name, kinds in TYPES.items()) + " ELSE 'other' END"
 ALIASES = {"doc": "document", "docs": "document", "sheet": "spreadsheet", "sheets": "spreadsheet",
            "slides": "presentation", "photo": "image"}
-KEYS = "owner|with|to|several|group|type|is|in"
+OWNER_LIKE = ("instr(fold(f.owner_email), ?) > 0 OR instr(fold(f.owner_display_name), ?) > 0"
+              f" OR f.owner_email IN ({LINKED_LIKE})")
+ADDRESS = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+KEYS = "word|owner|with|to|several|group|type|is|in"
 TOKEN = re.compile(rf'(-?)(?:({KEYS}):\s*)?(?:"([^"]*)"|(\S+))', re.IGNORECASE)
 # A whole filter in quotation marks, as people copy it from a sentence: "with:sam@example.com".
 QUOTED_FILTER = re.compile(rf"""(?<!\S)(["'])(-?(?:{KEYS}):[^"']+)\1(?!\S)""", re.IGNORECASE)
@@ -80,6 +88,22 @@ class SearchError(ValueError):
 def fold(value: str | None) -> str:
     """Compare text without caring about case or how accents are stored."""
     return unicodedata.normalize("NFKC", value or "").casefold()
+
+
+def involves(entry: str) -> tuple[str, list[object]]:
+    """Files a person is on or owns. A whole address means that person only, with their other addresses."""
+    entry = entry.strip().lower()
+    if not ADDRESS.fullmatch(entry):
+        return _condition("with", entry)
+    return (f"(f.owned_by_me = 0 AND f.owner_email IN ({SAME_PERSON})) OR EXISTS (SELECT 1 FROM permissions p"
+            f" WHERE p.file_id = f.id AND p.role != 'owner' AND +p.email_address IN ({SAME_PERSON}))"), [entry] * 4
+
+
+def has_word(name: str | None, word: str) -> bool:
+    """Whether a name has a word on its own, so `orca` is in "Orca_2012" and "OrcaNotes" but not in "Orcadian"."""
+    spaced = re.sub(r"(?<=[^\W\d_A-Z])(?=[A-Z])", " ", name or "")
+    letter = r"[^\W\d_]"
+    return any(re.search(rf"(?<!{letter}){re.escape(word)}(?!{letter})", fold(text)) for text in (name, spaced))
 
 
 def tokens(text: str) -> list[tuple[str, str, str]]:
@@ -128,18 +152,21 @@ def _condition(key: str, term: str) -> tuple[str, list[object]]:
     text = fold(term)
     if key == "":
         return "instr(fold(f.name), ?) > 0", [text]
+    if key == "word":
+        return "instr(fold(f.name), ?) > 0 AND has_word(f.name, ?)", [text, text]
     if key == "in":
         return "instr(fold(f.full_path), ?) > 0", [text]
     if key == "owner":
         if text == "me":
             return "f.owned_by_me = 1", []
-        return "instr(fold(f.owner_email), ?) > 0 OR instr(fold(f.owner_display_name), ?) > 0", [text, text]
+        return OWNER_LIKE, [text] * 4
     if key in ("with", "to"):
         # Anyone on the file, including a closed account or another owner. Your own files don't all match your name.
-        return ("(f.owned_by_me = 0 AND (instr(fold(f.owner_email), ?) > 0 OR instr(fold(f.owner_display_name), ?) > 0))"
+        return (f"(f.owned_by_me = 0 AND ({OWNER_LIKE}))"
                 " OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner'"
                 " AND (instr(fold(p.email_address), ?) > 0 OR instr(fold(p.display_name), ?) > 0"
-                " OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text] * 5
+                f" OR +p.email_address IN ({LINKED_LIKE})"
+                " OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text] * 9
     if key == "group":
         return (f"(f.owned_by_me = 0 AND {OWNER_IN_GROUP}) OR EXISTS (SELECT 1 FROM permissions p"
                 f" WHERE p.file_id = f.id AND p.role != 'owner' AND {IN_GROUP})"), [term.strip()] * 4

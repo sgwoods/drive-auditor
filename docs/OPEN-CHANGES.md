@@ -28,6 +28,8 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
 | Trust | One mark with a label (`family`, `work`) | `trusted_identities.level`: trusted, mostly or uncertain. Mostly trusted editors add 10 points instead of 20 | The owner wants shades of trust. |
 | Groups | Not covered | `people_groups` and `group_members`, with `/api/groups` and the `group:` filter | Who someone is and how far to trust them are separate questions, and Phase 3 actions can start from a group. |
+| Collections | Not covered | `collections` and `collection_files`, with `/api/collections` and a `collection` filter on `/api/files` | Old related items can be reviewed together. A collection is a saved list of searches plus choices made by hand, so it changes nothing in Drive. |
+| Several addresses | Not covered | `linked_addresses`, with `/api/people/links`. Trust and groups are saved for each address | One person can have several accounts. Likely matches are suggested, and only the owner links them. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
 
 ## Known limits

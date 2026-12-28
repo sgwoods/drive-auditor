@@ -198,12 +198,13 @@ def test_the_browser_always_checks_for_a_newer_build(api):
 
 
 def test_the_service_offers_no_way_to_change_drive(api):
-    changing = {(route.path, method) for module in (main.files, main.people, main.profiles)
+    changing = {(route.path, method) for module in (main.collections, main.files, main.people, main.profiles)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
-        "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
-        "/api/fix-list", "/api/fix-list/{item_id}"}
+        "/api/people/links", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
+        "/api/fix-list", "/api/fix-list/{item_id}",
+        "/api/collections", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}
 
 
 # Views
@@ -402,6 +403,130 @@ def test_groups(api, drive):
     assert response.status_code == 422 and "Family" in response.json()["detail"]
 
 
+def test_collections(api, drive):
+    drive.files += [item("club", "Orca club", folder=True), item("minutes", "Minutes", parent="club"),
+                    item("photos", "Photos", folder=True, parent="club"), item("teampic", "Team.jpg", parent="photos", size="10", mimeType="image/jpeg"),
+                    item("cadet", "Orcadian trip"), item("camel", "OrcaRoster"), item("snake", "orca_2012.xls"),
+                    item("roster", "League roster")]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+
+    def inside(**params):
+        return set(names(api.get("/api/files", params={"collection": made, **params})))
+
+    def by_hand(state, *ids):
+        assert api.post(f"/api/collections/{made}/items", json={"ids": ids, "state": state}).status_code == 204
+
+    assert found(api, "word:orca") == {"Orca club", "OrcaRoster", "orca_2012.xls"}
+    assert found(api, "orca") == {"Orca club", "OrcaRoster", "orca_2012.xls", "Orcadian trip"}
+    body = {"name": " Sea  club ", "terms": ["word:orca", " league roster ", "", "word:orca"]}
+    made = api.post("/api/collections", json=body).json()["id"]
+    everything = {"Orca club", "Minutes", "Photos", "Team.jpg", "OrcaRoster", "orca_2012.xls", "League roster"}
+    assert inside() == everything
+    assert inside(search="type:image") == {"Team.jpg"}
+    row, = api.get("/api/collections").json()
+    assert (row["name"], row["item_count"], row["size"], row["error"]) == ("Sea club", 7, 10, None)
+    assert [(m["term"], m["count"]) for m in api.get(f"/api/collections/{made}").json()["matches"]] == [
+        ("word:orca", 3), ("league roster", 1)]
+
+    by_hand("removed", "photos")  # and what was only here because of it
+    assert inside() == everything - {"Photos", "Team.jpg"}
+    by_hand("added", "teampic", "diary")
+    assert inside() == everything - {"Photos"} | {"Diary"}
+    tasks.run_sync("me", "full")  # keeps choices made by hand
+    detail = api.get(f"/api/collections/{made}").json()
+    assert [i["name"] for i in detail["removed"]] == ["Photos"] and {i["name"] for i in detail["added"]} == {"Diary", "Team.jpg"}
+    by_hand("automatic", "photos", "teampic", "diary")
+    assert inside() == everything
+    assert api.put(f"/api/collections/{made}", json={**body, "include_inside": False}).status_code == 204
+    assert inside() == everything - {"Minutes", "Photos", "Team.jpg"}
+    assert api.put(f"/api/collections/{made}", json={"name": "Sea club", "terms": []}).status_code == 204
+    assert inside() == set()
+
+    assert api.post("/api/collections", json={"name": "SEA club"}).status_code == 409
+    for bad in ("is:nonsense", '""', "group:nobody"):
+        assert api.post("/api/collections", json={"name": "Bad", "terms": [bad]}).status_code == 422, bad
+    assert api.delete(f"/api/collections/{made}").status_code == 204
+    assert api.get("/api/files", params={"collection": made}).status_code == 404
+
+
+def test_collections_can_use_people_with_or_without_searches(api, drive):
+    old, new = user("pat.long@old.example"), user("pat.long@new.example", "writer")
+    drive.files += [item("a", "Orca plan", permissions=(OWNER, old)), item("b", "Orca notes", permissions=(OWNER, new)),
+                    item("c", "Orca alone"), item("d", "Lunch", permissions=(OWNER, new)),
+                    item("e", "Lookalike", permissions=(OWNER, user("xpat.long@new.example")))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    body = {"name": "Pat", "terms": ["orca"], "people": ["Pat.Long@new.example"]}
+    made = api.post("/api/collections", json=body).json()["id"]
+
+    def inside(**changes):
+        assert api.put(f"/api/collections/{made}", json={**body, **changes}).status_code == 204
+        return set(names(api.get("/api/files", params={"collection": made})))
+
+    assert inside() == {"Orca notes"}
+    assert inside(match="either") == {"Orca plan", "Orca notes", "Orca alone", "Lunch"}
+    assert inside(terms=[]) == {"Orca notes", "Lunch"}
+    assert inside(terms=[], people=["pat.long"]) == {"Orca plan", "Orca notes", "Lunch", "Lookalike"}
+    assert inside(terms=[], people=["lee@other.example"]) == {"Theirs"}  # files they own count
+    link = {"email": "pat.long@old.example", "other": "pat.long@new.example"}
+    assert api.post("/api/people/links", json=link).status_code == 204
+    assert inside() == {"Orca plan", "Orca notes"}
+    matches = api.get(f"/api/collections/{made}").json()["matches"]
+    assert [(m["kind"], m["count"]) for m in matches] == [("search", 3), ("person", 3)]
+
+
+def test_several_addresses_can_be_one_person(api, drive):
+    home, work, other = "pat@home.example", "pat@work.example", "patricia@else.example"
+    named = lambda email: {**user(email, "writer"), "displayName": "Pat Long"}  # noqa: E731
+    drive.files += [item("a", "At home", permissions=(OWNER, named(home))), item("b", "At work", permissions=(OWNER, named(work))),
+                    item("both", "Both", permissions=(OWNER, named(home), named(work), user(other)))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    group = api.get("/api/groups").json()[0]["id"]
+    member = {"match_type": "email", "value": work}
+
+    def rows(**params):
+        return {row["value"]: row for row in api.get("/api/people", params=params).json()["items"]}
+
+    def link(email, to):
+        return api.post("/api/people/links", json={"email": to, "other": email}).status_code
+
+    assert rows()[home]["suggested"] == [work] and rows()["kim@friend.example"]["suggested"] == []
+    api.put(f"/api/groups/{group}/members", json=member)
+    api.put("/api/trusted", json={"match_type": "email", "value": home, "level": "mostly"})
+    assert link(work, home) == 204 and link(work, home) == 409 and link(other, home) == 204
+    person = rows()[home]
+    assert (person["file_count"], person["addresses"], person["suggested"]) == (3, [home, work, other], [])
+    assert person["trust"]["level"] == "mostly" and [g["id"] for g in person["groups"]] == [group]
+    assert work not in rows() and rows(search="patricia")[home]["file_count"] == 3
+    everything = {"At home", "At work", "Both"}
+    assert found(api, f"with:{work}") == found(api, "", email=other) == found(api, "group:family") == everything
+    assert api.get("/api/files/b").json()["risk"] == 10  # trust applies to every address
+    assert "Both" not in found(api, "several:work.example")
+    assert {p["person"] for p in api.get("/api/files/both").json()["permissions"]} == {ME, home}
+    tasks.run_sync("me", "full")
+    assert rows()[home]["addresses"] == [home, work, other]
+    api.request("DELETE", f"/api/groups/{group}/members", json=member)
+    assert found(api, "group:family") == set()
+    api.delete(f"/api/trusted/{rows()[home]['trust']['id']}")
+    assert api.get("/api/files/b").json()["risk"] == 20
+
+    assert api.delete("/api/people/links", params={"email": home}).status_code == 204  # the others stay together
+    assert rows()[home]["addresses"] == [home] and rows()[work]["addresses"] == [work, other]
+    assert api.delete("/api/people/links", params={"email": work}).status_code == 204
+    assert set(rows()) >= {home, work, other}
+    assert api.delete("/api/people/links", params={"email": work}).status_code == 404
+    assert link(ME, home) == 409 and link("nobody@nowhere.example", home) == 404 and link(home, home) == 409
+
+
+def test_a_collection_that_uses_a_deleted_group_says_so(api):
+    group = api.post("/api/groups", json={"name": "Crew"}).json()["id"]
+    api.post("/api/collections", json={"name": "Crew files", "terms": ["group:crew"]})
+    api.post("/api/collections", json={"name": "Other", "terms": ["diary"]})
+    api.delete(f"/api/groups/{group}")
+    broken, fine = api.get("/api/collections").json()
+    assert "crew" in broken["error"] and fine["item_count"] == 1
+    assert api.get(f"/api/collections/{broken['id']}").json()["matches"] == []
+
+
 def test_family_and_work_labels_become_groups(tmp_path):
     path = tmp_path / "drive.db"
     old = sqlite3.connect(path)
@@ -564,7 +689,8 @@ def test_views_stay_quick_with_many_files(api, drive):
     drive.files = [item(f"d{n}", folder=True, permissions=(OWNER, ANYONE)) for n in range(100)]
     drive.files += [item(f"f{n}", parent=f"d{n % 100}", permissions=(OWNER, ANYONE, SAM)) for n in range(12000)]
     tasks.run_sync("me", "full")
-    for url in ("/api/dashboard", "/api/folders/tree?parent_id=root", "/api/files?search=is:public",
+    api.post("/api/collections", json={"name": "Big", "terms": ["f1", "word:d", "is:public f2"]})
+    for url in ("/api/collections", "/api/collections/1", "/api/files?collection=1", "/api/dashboard", "/api/folders/tree?parent_id=root", "/api/files?search=is:public",
                 "/api/files?email=sam@partner.example", "/api/files?source_id=d1&permission_id=anyoneWithLink",
                 "/api/links", "/api/people", "/api/shares"):
         started = time.monotonic()

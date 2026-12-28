@@ -48,6 +48,7 @@ def reader(slug: Slug) -> Iterator[sqlite3.Connection]:
     _prepare(slug)
     conn = db.connect_readonly(config.db_path(slug))
     conn.create_function("fold", 1, search.fold, deterministic=True)
+    conn.create_function("has_word", 2, search.has_word, deterministic=True)
     try:
         yield conn
     finally:

@@ -21,6 +21,7 @@ const COMMANDS: [string, string][] = [
   ["several:example.com", "Two or more people from one domain"], ["owner:lee", "Owned by someone"],
   ["group:family", "Shared with or owned by anyone in one of your groups"],
   ['in:"folder name"', "In a folder, or anywhere below it"], ["type:image", "One type of file"],
+  ["word:art", "A whole word in the name, so not party"],
   ["is:public", "Open to anyone with the link"], ["is:unknown", "Google doesn't show the sharing"],
   ["-is:mine", "A minus sign leaves something out"],
 ];

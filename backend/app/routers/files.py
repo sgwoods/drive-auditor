@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
-from .. import queries
+from .. import collections, queries
 from ..deps import Reader
 
 router = APIRouter(prefix="/api")
@@ -41,13 +41,20 @@ def files(conn: Reader, parent_id: str | None = None, under: str | None = None,
           search: Annotated[str, Query(max_length=500)] = "",
           risk_min: Annotated[int, Query(ge=0, le=100)] = 0, anyone_only: bool = False, owned_only: bool = False,
           external_only: bool = False, email: str | None = None, domain: str | None = None,
-          source_id: str | None = None, permission_id: str | None = None,
+          source_id: str | None = None, permission_id: str | None = None, collection: int | None = None,
           sort: Literal["name", "risk", "modified", "path", "size", "owner", "people"] = "risk", descending: bool = True,
           limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
-    return queries.files(conn, parent_id=parent_id, under=under, text=search, risk_min=risk_min,
-                         anyone_only=anyone_only, owned_only=owned_only, external_only=external_only,
-                         email=email, domain=domain, source_id=source_id, permission_id=permission_id,
-                         sort=sort, descending=descending, limit=limit, offset=offset)
+    filters = dict(parent_id=parent_id, under=under, text=search, risk_min=risk_min,
+                   anyone_only=anyone_only, owned_only=owned_only, external_only=external_only,
+                   email=email, domain=domain, source_id=source_id, permission_id=permission_id,
+                   sort=sort, descending=descending, limit=limit, offset=offset)
+    if collection is None:
+        return queries.files(conn, **filters)
+    row = collections.get(conn, collection)
+    if row is None:
+        raise HTTPException(404, "This collection is gone.")
+    with collections.LOCK:
+        return queries.files(conn, only=collections.members(conn, row), **filters)
 
 
 @router.get("/files/{file_id}")

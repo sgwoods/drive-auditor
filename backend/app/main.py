@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, config, db, search, secret_store, sync, tasks
-from .routers import files, people, profiles
+from .routers import collections, files, people, profiles
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -77,7 +77,7 @@ def create_app() -> FastAPI:
         app.add_exception_handler(kind, plain_error)
     app.add_exception_handler(sqlite3.OperationalError, locked)
 
-    for module in (profiles, files, people):
+    for module in (profiles, files, people, collections):
         app.include_router(module.router)
     if (STATIC / "index.html").exists():
         app.mount("/", StaticFiles(directory=STATIC, html=True))

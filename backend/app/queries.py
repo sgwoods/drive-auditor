@@ -99,8 +99,8 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
           text: str = "", risk_min: int = 0, anyone_only: bool = False, owned_only: bool = False,
           external_only: bool = False, email: str | None = None, domain: str | None = None,
           source_id: str | None = None, permission_id: str | None = None,
-          sort: str = "risk", descending: bool = True, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-    _check_groups(conn, text)
+          only: tuple[str, list[object]] | None = None, sort: str = "risk", descending: bool = True, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    check_groups(conn, text)
     conditions, values = search.parse(text)
     prefix, prefix_values = "", []
     if parent_id:
@@ -113,6 +113,9 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
         else:
             prefix, prefix_values = BELOW.format(start="SELECT ?"), [under]
         conditions.append("f.id IN (SELECT id FROM below)")
+    if only:
+        conditions.append(f"f.id IN ({only[0]})")
+        values.extend(only[1])
     if risk_min:
         conditions.append("f.risk_score >= ?")
         values.append(risk_min)
@@ -123,11 +126,14 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
     if owned_only:
         conditions.append(search.STATES["mine"])
     access = []
-    for column, value in (("email_address", email), ("domain", domain),
+    if email:
+        access.append(f"+p.email_address IN ({search.SAME_PERSON})")
+        values += [email.lower()] * 2
+    for column, value in (("domain", domain),
                           ("source_file_id", source_id), ("permission_id", permission_id)):
         if value:
             access.append(f"+p.{column} = ?")  # See search.ANYONE for the +.
-            values.append(value.lower() if column in ("email_address", "domain") else value)
+            values.append(value.lower() if column == "domain" else value)
     if access:
         conditions.append("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id"
                           f" AND p.role != 'owner' AND {' AND '.join(access)})")
@@ -165,7 +171,7 @@ def _difference(folder: dict[str, Any], item: dict[str, Any]) -> dict[str, Any] 
     return {"extra": extra, "missing": missing} if extra or missing else None
 
 
-def _check_groups(conn: sqlite3.Connection, text: str) -> None:
+def check_groups(conn: sqlite3.Connection, text: str) -> None:
     wanted = {term.strip().lower() for _, key, term in search.tokens(text) if key == "group"}
     if wanted:
         names = [row["name"] for row in groups(conn)]
@@ -235,13 +241,13 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
     ids = [row["id"] for row in rows]
     access: dict[str, list[dict[str, Any]]] = {file_id: [] for file_id in ids}
     for p in conn.execute(
-            f"SELECT p.*, s.name AS source_name, s.full_path AS source_path, ({search.EXTERNAL_PERMISSION}) AS external"
-            f" FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
+            f"SELECT p.*, s.name AS source_name, s.full_path AS source_path, ({search.EXTERNAL_PERMISSION}) AS external,"
+            f" {search.PERSON} AS person FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
             f" WHERE p.file_id IN ({marks}) ORDER BY p.deleted, p.type != 'anyone', {ROLE_RANK} DESC,"
             " p.email_address", ids):
         access[p["file_id"]].append({
             "permission_id": p["permission_id"], "type": p["type"], "role": p["role"],
-            "email": p["email_address"], "domain": p["domain"], "name": p["display_name"],
+            "email": p["email_address"], "domain": p["domain"], "name": p["display_name"], "person": p["person"],
             "findable": bool(p["allow_file_discovery"]), "expires": p["expiration_time"],
             "external": bool(p["external"]), "closed": bool(p["deleted"]), "source_id": p["source_file_id"],
             "source_name": p["source_name"], "source_path": p["source_path"],
@@ -269,7 +275,10 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
     """Shares grouped by where they start, so one shared folder is one row."""
     conditions = ["p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
     values: list[Any] = list(types)
-    for column, value in (("role", role), ("email_address", email), ("domain", domain)):
+    if email:
+        conditions.append(f"p.email_address IN ({search.SAME_PERSON})")
+        values += [email.lower()] * 2
+    for column, value in (("role", role), ("domain", domain)):
         if value:
             conditions.append(f"p.{column} = ?")
             values.append(value if column == "role" else value.lower())
@@ -301,7 +310,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
 
 def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only: bool = False,
            text: str = "", group: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-    key = "p.email_address" if group_by == "email" else "p.domain"
+    key = search.PERSON if group_by == "email" else "p.domain"
     kinds = "('user', 'group')" if group_by == "email" else "('user', 'group', 'domain')"
     # Your own address has the label 'self' and is never a collaborator.
     conditions = [f"p.type IN {kinds}", "p.role != 'owner'", f"{key} IS NOT NULL",
@@ -309,7 +318,9 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
                   " AND t.value = p.email_address)"]
     values: list[Any] = []
     if text:
-        conditions.append(f"(instr(fold({key}), ?) > 0 OR instr(fold(p.display_name), ?) > 0)")
+        address = "p.email_address" if group_by == "email" else "p.domain"
+        conditions.append(f"{key} IN (SELECT {key} FROM permissions p WHERE instr(fold({address}), ?) > 0"
+                          " OR instr(fold(p.display_name), ?) > 0)")
         values += [search.fold(search.person(text))] * 2
     if untrusted_only:
         conditions.append(search.EXTERNAL_PERMISSION)
@@ -320,9 +331,9 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     total = scalar(conn, f"SELECT COUNT(*) FROM (SELECT 1{body})", tuple(values))
     rows = conn.execute(
         f"SELECT {key} AS value, MAX(p.display_name) AS name, COUNT(DISTINCT p.file_id) AS file_count,"
-        " COUNT(DISTINCT p.source_file_id) AS source_count, COUNT(DISTINCT p.email_address) AS people_count,"
+        f" COUNT(DISTINCT p.source_file_id) AS source_count, COUNT(DISTINCT {search.PERSON}) AS people_count,"
         f" MAX({ROLE_RANK}) AS rank, MAX(f.risk_score) AS max_risk, MAX(p.type = 'group') AS is_group, MIN(p.deleted) AS closed,"
-        f" MIN(p.domain) AS domain{body}"
+        f" COUNT(*) AS share_count{body}"
         " ORDER BY file_count DESC, value LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
     labels = {(row["match_type"], row["value"]): dict(row) for row in conn.execute("SELECT * FROM trusted_identities")}
     memberships: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -330,19 +341,48 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
                             " JOIN people_groups g ON g.id = m.group_id ORDER BY fold(g.name)"):
         memberships.setdefault((row["match_type"], row["value"]), []).append({"id": row["id"], "name": row["name"]})
     marked = {row[0] for row in conn.execute("SELECT value FROM fix_list WHERE kind = ?", (group_by,))}
+    linked: dict[str, list[str]] = {}
+    for row in conn.execute("SELECT email, main FROM linked_addresses ORDER BY email != main, email"):
+        linked.setdefault(row["main"], []).append(row["email"])
     items = []
     for row in rows:
-        trust = labels.get((group_by, row["value"])) or labels.get(("domain", row["domain"]))
+        domain = row["value"].rpartition("@")[2]
+        trust = labels.get((group_by, row["value"])) or labels.get(("domain", domain))
         items.append({
-            "value": row["value"], "kind": group_by, "domain": row["domain"],
+            "value": row["value"], "kind": group_by, "domain": domain,
             "name": row["name"] if group_by == "email" else None,
             "file_count": row["file_count"], "source_count": row["source_count"], "people_count": row["people_count"],
             "highest_role": ROLES[row["rank"]], "max_risk": row["max_risk"], "is_group": bool(row["is_group"]), "closed": bool(row["closed"]),
             "trust": {"id": trust["id"], "level": trust["level"], "match_type": trust["match_type"]} if trust else None,
             "groups": memberships.get((group_by, row["value"]), []),
-            "on_fix_list": row["value"] in marked,
+            "on_fix_list": row["value"] in marked, "addresses": linked.get(row["value"], [row["value"]]),
+            "suggested": [],
         })
+    if group_by == "email":
+        _suggest_links(conn, items)
     return {"total": total, "items": items}
+
+
+SHARED_NAMES = {"info", "admin", "office", "contact", "support", "accounts", "billing", "hello", "sales", "team"}
+
+
+def _suggest_links(conn: sqlite3.Connection, items: list[dict[str, Any]]) -> None:
+    """Other addresses that look like the same person: the same full name, or the same long name before the @."""
+    alike: dict[str, set[str]] = {}
+    keys: dict[str, set[str]] = {}
+    for row in conn.execute("SELECT DISTINCT p.email_address AS email, p.display_name AS name FROM permissions p"
+                            " WHERE p.type = 'user' AND p.role != 'owner' AND p.email_address IS NOT NULL"
+                            " AND p.email_address NOT IN (SELECT value FROM trusted_identities WHERE label = 'self')"):
+        name, local = " ".join(search.fold(row["name"]).split()), row["email"].partition("@")[0]
+        found = {f"name {name}"} if " " in name and "@" not in name else set()
+        if len(local) >= 6 and local not in SHARED_NAMES:
+            found.add(f"local {local}")
+        keys.setdefault(row["email"], set()).update(found)
+        for key in found:
+            alike.setdefault(key, set()).add(row["email"])
+    for item in items:
+        own = set(item["addresses"])
+        item["suggested"] = sorted({other for address in own for key in keys.get(address, ()) for other in alike[key]} - own)[:5]
 
 
 def fix_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:

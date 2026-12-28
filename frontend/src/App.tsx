@@ -1,4 +1,4 @@
-import { FileSearch, Shapes, FolderTree as FoldersIcon, Gauge, Link2, Users, Wrench } from "lucide-react";
+import { FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, Link2, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
@@ -7,6 +7,7 @@ import { FileDrawer } from "./components/FileDrawer";
 import { Message } from "./components/ui";
 import { SharedContext } from "./lib/data";
 import { href, useRoute } from "./lib/route";
+import { Collections } from "./pages/Collections";
 import { Files } from "./pages/Files";
 import { FixList } from "./pages/FixList";
 import { Folders } from "./pages/Folders";
@@ -20,6 +21,7 @@ const PAGES = {
   folders: { title: "Folders", icon: FoldersIcon, view: Folders },
   files: { title: "Files", icon: FileSearch, view: Files },
   types: { title: "Types", icon: Shapes, view: Types },
+  collections: { title: "Collections", icon: Library, view: Collections },
   people: { title: "People", icon: Users, view: People },
   links: { title: "Links", icon: Link2, view: Links },
   fix: { title: "Fix list", icon: Wrench, view: FixList },
