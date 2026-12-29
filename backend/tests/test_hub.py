@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import ssl
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -237,3 +238,19 @@ def test_live_checks_look_at_what_is_served(project, github):
     assert any("moved on" in line for line in hub.verify(files.__getitem__, github))
     with pytest.raises(hub.HubError, match="chart"):
         hub.verify({**files, "index.html": ""}.__getitem__, github)
+
+
+def test_certificates_are_always_checked(monkeypatch, tmp_path):
+    system = ssl.get_default_verify_paths().cafile or "/etc/ssl/cert.pem"
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "none.pem"))  # Like a new Python from python.org.
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path))
+    monkeypatch.setattr(hub, "MAC_CERTIFICATES", Path(system))
+    context = hub.certificates()
+    assert context.cert_store_stats()["x509_ca"] > 0
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+
+    def refuse(*args, **kwargs):
+        raise OSError("[SSL: CERTIFICATE_VERIFY_FAILED]")
+    monkeypatch.setattr(hub.urllib.request, "urlopen", refuse)
+    with pytest.raises(hub.HubError, match="Install Certificates"):
+        hub.fetch("index.html")

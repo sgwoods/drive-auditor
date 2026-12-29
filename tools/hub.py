@@ -15,6 +15,7 @@ import argparse
 import html
 import json
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,7 @@ PROJECT = "drive-auditor"
 REPO, REPO_ID = "sgwoods/drive-auditor", 1515700523  # The id stays the same if the name is ever reused.
 HUB = "https://github.com/sgwoods/public"
 SITE = "https://sgwoods.github.io/public"
+MAC_CERTIFICATES = Path("/etc/ssl/cert.pem")  # Kept up to date by macOS.
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST, PAGE, ACTIVITY = f"data/projects/{PROJECT}.json", f"{PROJECT}.html", f"data/activity/{PROJECT}.json"
 MAY_WRITE = {"release": {MANIFEST, PAGE}, "activity": {ACTIVITY}}
@@ -275,12 +277,23 @@ def publish(kind: str, files: dict[str, str], *, root: Path = ROOT, hub_url: str
     raise AssertionError("unreachable")
 
 
+def certificates() -> ssl.SSLContext:
+    """Python from python.org starts with no root certificates on a Mac, so use the system's. Checks always stay on."""
+    context = ssl.create_default_context()
+    if not context.cert_store_stats()["x509_ca"] and MAC_CERTIFICATES.exists():
+        context.load_verify_locations(MAC_CERTIFICATES)
+    return context
+
+
 def fetch(path: str) -> str:
     request = urllib.request.Request(f"{SITE}/{path}?fresh={int(time.time())}", headers={"User-Agent": "hub-check"})
     try:
-        with urllib.request.urlopen(request, timeout=30) as answer:
+        with urllib.request.urlopen(request, timeout=30, context=certificates()) as answer:
             return str(answer.read().decode())
     except OSError as exc:
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            raise HubError("This Python can't check the site's certificate. If it came from python.org, run Install Certificates.command"
+                           " in its folder under Applications, then try again.") from None
         raise HubError(f"{SITE}/{path} couldn't be opened ({exc}).") from None
 
 
