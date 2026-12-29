@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import auth, config, db, deps, main, search, sync, tasks
+from app.access import COOKIE, Access
 from app.drive_client import ReauthRequired
 from test_sync import (ANYONE, ME, NOW, OWNER, FakeCredentials, FakeDrive, change, home, item,  # noqa: F401
                        keychain, user)
@@ -48,9 +49,17 @@ def api(home, keychain, drive, monkeypatch):  # noqa: F811
     monkeypatch.setattr(auth, "DriveClient", lambda credentials: FakeDrive())
     auth.sign_in("me")
     tasks.run_sync("me", "full")
-    client = TestClient(main.create_app(), base_url="http://127.0.0.1:8765", headers={"X-Profile-Slug": "me"})
+    client = connected("me")
     with client:
         yield client
+
+
+def connected(slug=None):
+    access = Access()
+    client = TestClient(main.create_app(access), base_url="http://127.0.0.1:8765",
+                        headers={"X-Profile-Slug": slug} if slug else {})
+    client.cookies.set(COOKIE, access.session)
+    return client
 
 
 def names(response):
@@ -197,13 +206,15 @@ def test_the_browser_always_checks_for_a_newer_build(api):
     assert api.get("/").headers["cache-control"] == "no-cache"
 
 
-def test_the_service_offers_no_way_to_change_drive(api):
-    changing = {(route.path, method) for module in (main.collections, main.files, main.people, main.profiles)
+def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
+    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.people, main.profiles)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
         "/api/fix-list", "/api/fix-list/{item_id}",
+        "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
+        "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}
 
 
@@ -669,7 +680,7 @@ def test_phase_1_database_is_upgraded_without_a_new_sync(home, keychain, monkeyp
     monkeypatch.setenv("DRIVE_AUDITOR_HOME", str(home))
     monkeypatch.setattr(deps, "_prepared", set())
     config.write_private_json(config.meta_path("old"), {"slug": "old", "email": ME, "label": "Old", "created_at": NOW})
-    client = TestClient(main.create_app(), base_url="http://127.0.0.1:8765")
+    client = connected()
     rows = client.get("/api/links", params={"profile": "old"}).json()["items"]
     assert [(row["name"], row["item_count"]) for row in rows] == [("top", 2)]
 

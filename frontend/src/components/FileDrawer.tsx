@@ -5,7 +5,7 @@ import { useChange, useData, useShared } from "../lib/data";
 import { date, folderOf, kindOf, reasonText, roleText, who } from "../lib/format";
 import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
-import { Planned } from "./Planned";
+import { ActionButton, Planned } from "./Actions";
 import { Preview } from "./Preview";
 import { Button, Loaded, RiskBadge } from "./ui";
 
@@ -43,9 +43,10 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
           <p className="mt-1.5 text-xs text-soft">Shown by Google with your browser's sign-in. If it's blank or asks for access,
             use Open in Drive.</p></div>}
 
-        <h3 className="mb-2 mt-6 font-semibold">Coming actions</h3>
+        <h3 className="mb-2 mt-6 font-semibold">Actions</h3>
         <div className="flex flex-wrap gap-2">
-          {file.can_share && file.permissions.some((p) => p.type === "anyone") && <Planned action="stopLink" />}
+          {file.owned_by_me && file.permissions.some((p) => p.type === "anyone")
+            && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [file.id] }} />}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
             : <><Planned action="leave" />{!file.is_folder && <Planned action="ownCopy" />}</>}
@@ -65,8 +66,11 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
               : <span className="font-medium">{who(p)}</span>}
             <span className="flex shrink-0 items-center gap-2">
               <span className={p.type === "anyone" ? "text-mid" : "text-soft"}>{p.closed ? "account closed" : roleText[p.role]}</span>
-              {file.can_share && p.role !== "owner" && <>{!p.closed && <Planned action="changeRole" iconOnly />}
-                <Planned action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly /></>}</span>
+              {file.owned_by_me && file.can_share && p.role !== "owner" && <>
+                {!p.closed && p.role !== "reader" && <ActionButton action="changeRole" iconOnly request={{ action: "change_role",
+                  new_role: "reader", file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} />}
+                <ActionButton action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly request={{ action: "remove",
+                  file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} /></>}</span>
           </div>
           <p className="text-xs text-soft">
             {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}

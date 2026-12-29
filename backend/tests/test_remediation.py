@@ -1,0 +1,520 @@
+"""Phase 3 tests: planning, changing sharing, backups and the page key. Google and the Keychain are replaced throughout."""
+
+import stat
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import auth, backup, cli, config, db, deps, main, remediation, secret_store, sync, tasks
+from app.access import COOKIE, Access
+from app.drive_client import DriveChanger, DriveError
+from app.remediation import JobError, Request
+from fake_drive import SharingDrive
+from test_api import connected
+from test_sync import ANYONE, ME, FakeCredentials, conn, full, home, keychain, user  # noqa: F401
+
+LINK_EDIT = {**ANYONE, "role": "writer"}
+SAM = user("sam@partner.example", "writer")
+KIM = user("kim@friend.example")
+LEE = "lee@other.example"
+
+
+@pytest.fixture
+def drive():
+    fake = SharingDrive()
+    fake.add("trip", ANYONE, SAM, folder=True)
+    fake.add("photos", parent="trip", folder=True)
+    fake.add("beach", parent="photos")
+    fake.add("ticket", LINK_EDIT, parent="trip")   # Also shared by itself, for editing.
+    fake.add("map", ANYONE, parent="trip")         # Shared by itself, but looks the same as the folder's link.
+    fake.add("lees", parent="trip", owner=LEE)     # Someone else's file inside the folder.
+    fake.add("letter", KIM, SAM)
+    fake.add("shared", ANYONE, SAM, parent=None, owner=LEE, folder=True)
+    fake.add("mine-inside", parent="shared")
+    return fake
+
+
+@pytest.fixture
+def synced(conn, drive):  # noqa: F811
+    full(conn, client=drive)
+    return conn
+
+
+def items(conn, job_id):  # noqa: F811
+    return {row["file_id"]: row for row in conn.execute("SELECT * FROM job_items WHERE job_id = ?", (job_id,))}
+
+
+def run(conn, drive, job_id, stop=lambda: None):  # noqa: F811
+    return remediation.execute(conn, drive, job_id, config.Settings(), stop, sleep=lambda seconds: None)
+
+
+def statuses(conn, job_id):  # noqa: F811
+    return {file_id: row["status"] for file_id, row in items(conn, job_id).items()}
+
+
+def link_off(*file_ids):
+    return Request("remove", link=True, file_ids=list(file_ids))
+
+
+def has(drive, file_id, permission):
+    return permission["id"] in {entry["id"] for entry in drive.access(file_id)}
+
+
+# Planning
+
+def test_a_plan_changes_nothing_and_covers_what_follows(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    found = items(synced, job_id)
+    assert {file_id: row["action"] for file_id, row in found.items()} == {
+        "trip": "delete_permission", "photos": "check", "beach": "check", "map": "check", "lees": "check",
+        "ticket": "delete_permission"}
+    assert drive.changed == []
+    shown = remediation.describe(synced, remediation.get_job(synced, job_id))
+    assert (shown["status"], shown["total"], shown["place_count"]) == ("dry_run", 6, 2)
+    assert [(place["file_id"], place["below"]) for place in shown["places"]] == [("trip", 4), ("ticket", 0)]
+
+
+def test_choosing_an_item_goes_up_to_where_the_sharing_starts(synced):
+    found = items(synced, remediation.plan(synced, link_off("beach")))
+    assert found["trip"]["action"] == "delete_permission"
+    assert "ticket" not in found  # Its own separate link was not chosen and does not follow from the folder.
+
+
+def test_what_others_own_is_left_alone_with_a_reason(synced):
+    job_id = remediation.plan(synced, Request("remove", emails=["SAM@partner.example"]))
+    found = items(synced, job_id)
+    assert (found["shared"]["action"], found["shared"]["skip_reason"], found["shared"]["status"]) == ("skip", "not_owner", "skipped")
+    assert found["mine-inside"]["skip_reason"] == "from_other_folder"
+    assert found["letter"]["action"] == "delete_permission"
+    job = remediation.get_job(synced, job_id)
+    assert (job["total_items"], job["skipped_items"], job["actionable_items"]) == (len(found), 2, len(found) - 2)
+
+
+def test_lowering_access_leaves_out_people_who_are_already_there(synced):
+    found = items(synced, remediation.plan(synced, Request("change_role", new_role="reader", link=True, file_ids=["trip"])))
+    assert set(found) == {"ticket"} and found["ticket"]["action"] == "update_permission"
+    with pytest.raises(JobError, match="nothing to change"):
+        remediation.plan(synced, Request("change_role", new_role="reader", emails=[KIM["emailAddress"]]))
+
+
+@pytest.mark.parametrize("request_", [
+    Request("remove"), Request("remove", link=True), Request("remove", emails=["a@b.example"], domain="b.example"),
+    Request("remove", link=True, file_ids=[]), Request("change_role", emails=["a@b.example"]),
+    Request("remove", new_role="reader", emails=["a@b.example"]), Request("erase", emails=["a@b.example"]),
+    Request("change_role", new_role="owner", emails=["a@b.example"]), Request("remove", permission_id="p"),
+])
+def test_unclear_requests_are_refused(synced, request_):
+    with pytest.raises(JobError):
+        remediation.plan(synced, request_)
+
+
+def test_owners_are_never_part_of_a_plan(synced):
+    with pytest.raises(JobError):
+        remediation.plan(synced, Request("remove", emails=[ME]))
+    found = items(synced, remediation.plan(synced, Request("remove", domain="partner.example")))
+    assert all(row["old_role"] != "owner" for row in found.values())
+
+
+# Changing
+
+def test_link_sharing_ends_everywhere_it_was_shown_to(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    assert run(synced, drive, job_id) == "completed"
+    assert statuses(synced, job_id) == {
+        "trip": "succeeded", "photos": "removed_via_parent", "beach": "removed_via_parent", "lees": "removed_via_parent",
+        "ticket": "succeeded", "map": "succeeded"}
+    assert drive.changed[0] == ("delete", "trip", "anyoneWithLink")
+    for file_id in ("trip", "photos", "beach", "ticket", "map", "lees"):
+        assert not has(drive, file_id, ANYONE)
+    assert has(drive, "beach", SAM) and has(drive, "shared", ANYONE)
+    left = {row[0] for row in synced.execute("SELECT file_id FROM permissions WHERE type = 'anyone'")}
+    assert left == {"shared", "mine-inside"}
+    log = synced.execute("SELECT file_id, old_role, status FROM audit_log ORDER BY id").fetchall()
+    assert len(log) == 6 and tuple(log[0]) == ("trip", "reader", "succeeded")
+    assert synced.execute("SELECT succeeded_items FROM jobs").fetchone()[0] == 6
+
+
+def test_scores_and_sharing_follow_the_change(synced, drive):
+    before = synced.execute("SELECT risk_score, shared FROM files WHERE id = 'letter'").fetchone()
+    for person in (SAM, KIM):
+        run(synced, drive, remediation.plan(synced, Request("remove", emails=[person["emailAddress"]], file_ids=["letter"])))
+    after = synced.execute("SELECT risk_score, shared FROM files WHERE id = 'letter'").fetchone()
+    assert (before["risk_score"], before["shared"]) == (20, 1) and (after["risk_score"], after["shared"]) == (0, 0)
+
+
+def test_lowering_a_person_applies_below(synced, drive):
+    job_id = remediation.plan(synced, Request("change_role", new_role="reader", emails=[SAM["emailAddress"]]))
+    assert run(synced, drive, job_id) == "completed"
+    assert set(drive.changed) == {("reader", "trip", SAM["id"]), ("reader", "letter", SAM["id"])}
+    assert statuses(synced, job_id)["beach"] == "changed_via_parent"
+    roles = dict(synced.execute("SELECT file_id, role FROM permissions WHERE permission_id = ?", (SAM["id"],)).fetchall())
+    assert roles["beach"] == "reader" and roles["shared"] == "writer"
+
+
+def test_drive_is_read_again_before_each_change(synced, drive):
+    job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["letter"]))
+    del drive.direct["letter"][SAM["id"]]
+    run(synced, drive, job_id)
+    assert drive.changed == [] and statuses(synced, job_id) == {"letter": "skipped"}
+
+
+def test_an_item_that_changed_hands_is_left_alone(synced, drive):
+    job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["letter"]))
+    drive.items["letter"]["owner"] = LEE
+    run(synced, drive, job_id)
+    assert drive.changed == [] and statuses(synced, job_id) == {"letter": "skipped"}
+    assert synced.execute("SELECT COUNT(*) FROM permissions WHERE file_id = 'letter' AND permission_id = ?", (SAM["id"],)).fetchone()[0]
+
+
+def test_a_missing_item_is_not_recorded_as_fixed(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    del drive.items["map"]
+    run(synced, drive, job_id)
+    assert statuses(synced, job_id)["map"] == "skipped"
+
+
+def test_not_found_on_a_change_is_checked_before_it_counts(synced, drive):
+    job_id = remediation.plan(synced, link_off("ticket"))
+    drive.errors["delete", "ticket"] = DriveError("not found", 404)
+    run(synced, drive, job_id)
+    assert statuses(synced, job_id)["ticket"] == "failed" and has(drive, "ticket", ANYONE)
+    assert synced.execute("SELECT COUNT(*) FROM permissions WHERE file_id = 'ticket' AND type = 'anyone'").fetchone()[0] == 1
+
+
+def test_it_waits_for_drive_to_catch_up(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    drive.freeze("beach", 2)
+    assert run(synced, drive, job_id) == "completed"
+    assert statuses(synced, job_id)["beach"] == "removed_via_parent"
+
+
+def test_access_that_never_goes_away_is_reported(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    drive.freeze("beach", 99)
+    assert run(synced, drive, job_id) == "completed"
+    shown = remediation.describe(synced, remediation.get_job(synced, job_id))
+    assert shown["failed"] == 1 and shown["problems"][0]["file_id"] == "beach"
+
+
+def test_one_refusal_does_not_stop_the_rest(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    drive.errors["delete", "ticket"] = DriveError("refused", 403, {"insufficientFilePermissions"})
+    assert run(synced, drive, job_id) == "completed"
+    assert statuses(synced, job_id)["ticket"] == "failed" and statuses(synced, job_id)["map"] == "succeeded"
+
+
+@pytest.mark.parametrize("error", [DriveError("offline"), DriveError("slow", 403, {"sharingRateLimitExceeded"}), DriveError("down", 503)])
+def test_trouble_reaching_google_pauses_and_can_continue(synced, drive, error):
+    job_id = remediation.plan(synced, link_off("trip"))
+    drive.errors["delete", "ticket"] = [error]
+    assert run(synced, drive, job_id) == "paused"
+    job = remediation.get_job(synced, job_id)
+    assert job["status"] == "paused" and job["message"]
+    assert run(synced, drive, job_id) == "completed"
+    assert len(drive.changed) == len(set(drive.changed)) == 3
+    assert remediation.get_job(synced, job_id)["succeeded_items"] == 6
+
+
+def test_pause_and_cancel_stop_between_items(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    assert run(synced, drive, job_id, lambda: "paused" if drive.changed else None) == "paused"
+    assert len(drive.changed) == 1
+    assert run(synced, drive, job_id, lambda: "cancelled") == "cancelled"
+    assert len(drive.changed) == 1 and remediation.get_job(synced, job_id)["completed_at"]
+
+
+def test_a_crash_after_drive_changed_is_found_out(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    remediation.set_status(synced, job_id, "running")
+
+    def crash(*change):
+        raise KeyboardInterrupt
+    drive.after = crash
+    with pytest.raises(KeyboardInterrupt):
+        run(synced, drive, job_id)
+    drive.after = None
+    assert remediation.get_job(synced, job_id)["status"] == "paused"
+    synced.execute("UPDATE jobs SET status = 'running'")  # As it would be if the Mac had lost power.
+    assert statuses(synced, job_id)["trip"] == "started"
+    remediation.recover(synced, config.Settings())
+    assert remediation.get_job(synced, job_id)["status"] == "paused"
+    assert run(synced, drive, job_id) == "completed"
+    assert statuses(synced, job_id)["trip"] == "succeeded"
+    assert drive.changed.count(("delete", "trip", "anyoneWithLink")) == 1
+    assert synced.execute("SELECT COUNT(*) FROM audit_log WHERE file_id = 'trip'").fetchone()[0] == 1
+
+
+def test_the_changer_sends_only_the_change(monkeypatch):
+    sent = []
+
+    class Call:
+        def __init__(self, name, **kwargs):
+            sent.append((name, kwargs))
+
+        def execute(self):
+            return {"ownedByMe": True, "permissions": [ANYONE]}
+
+    class Service:
+        def permissions(self):
+            return type("P", (), {"delete": lambda s, **k: Call("delete", **k), "update": lambda s, **k: Call("update", **k)})()
+
+        def files(self):
+            return type("F", (), {"get": lambda s, **k: Call("get", **k)})()
+    client = DriveChanger(None, 1000, 1000, service=Service())
+    assert client.current_access("a") == (True, [ANYONE])
+    client.delete_permission("a", "p")
+    client.update_role("a", "p", "reader")
+    assert "alt" not in sent[0][1] and "ownedByMe" in sent[0][1]["fields"]
+    assert sent[1] == ("delete", {"fileId": "a", "permissionId": "p", "supportsAllDrives": True})
+    assert sent[2][1]["body"] == {"role": "reader"}
+
+
+# Backups
+
+@pytest.fixture
+def saved(synced, keychain, tmp_path):  # noqa: F811
+    config.ensure_home()
+    config.write_private_json(config.meta_path("test"), {"slug": "test", "email": ME, "label": "Test", "created_at": "x"})
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    config.save_setting("backup_folder", str(folder))
+    secret_store.set_backup_code(backup.new_code())
+    return folder
+
+
+def test_a_backup_is_encrypted_private_and_restores(saved, synced, drive, keychain):  # noqa: F811
+    run(synced, drive, remediation.plan(synced, link_off("trip")))
+    path = backup.create("test")
+    assert path.parent == saved and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert ME.encode() not in path.read_bytes() and b"SQLite" not in path.read_bytes()
+    code = secret_store.get_backup_code()
+    found = backup.inspect(path, code.lower().replace("-", " "))
+    assert (found["files"], found["changes"]) == (9, 6)
+
+    synced.execute("DELETE FROM files")
+    synced.execute("DELETE FROM audit_log")
+    backup.restore(path, code)
+    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+    assert synced.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0] == 6
+    assert synced.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0] == 1
+    assert list((config.profile_dir("test") / "snapshots").glob("*before_restore.db"))
+    assert config.permission_problems() == []
+
+
+def test_a_backup_restores_on_an_empty_mac(saved, synced, monkeypatch, tmp_path):
+    path, code = backup.create("test"), secret_store.get_backup_code()
+    monkeypatch.setenv("DRIVE_AUDITOR_HOME", str(tmp_path / "new-mac"))
+    backup.restore(path, code)
+    assert auth.get_profile("test")["email"] == ME
+    with db.connect_readonly(config.db_path("test")) as copy:
+        assert copy.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+    assert config.permission_problems() == []
+
+
+def test_wrong_codes_damage_and_other_accounts_are_refused(saved, synced):
+    path, code = backup.create("test"), secret_store.get_backup_code()
+    for wrong in (backup.new_code(), code[:-5], ""):
+        with pytest.raises(backup.BackupError):
+            backup.restore(path, wrong)
+    blob = bytearray(path.read_bytes())
+    blob[-40] ^= 1
+    bad = path.with_name("bad.dabackup")
+    bad.write_bytes(blob)
+    with pytest.raises(backup.BackupError, match="damaged"):
+        backup.restore(bad, code)
+    config.write_private_json(config.meta_path("test"), {"slug": "test", "email": "someone@else.example"})
+    with pytest.raises(backup.BackupError, match="another account"):
+        backup.restore(path, code)
+    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+
+
+def test_a_damaged_database_is_set_aside_on_restore(saved, synced):
+    path, code = backup.create("test"), secret_store.get_backup_code()
+    synced.close()
+    for part in config.profile_dir("test").glob("drive.db*"):
+        part.write_bytes(b"not a database" * 400)
+    backup.restore(path, code)
+    with db.connect_readonly(config.db_path("test")) as copy:
+        assert copy.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+    assert list((config.profile_dir("test") / "snapshots").glob("*_damaged.db"))
+
+
+def test_backup_folders(saved, home, tmp_path):  # noqa: F811
+    with pytest.raises(backup.BackupError):
+        backup.check_folder(home / "inside")
+    with pytest.raises(backup.BackupError):
+        backup.check_folder(tmp_path / "missing" / "folder")
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    with pytest.raises(backup.BackupError):
+        backup.check_folder(tmp_path / "repo" / "b")
+    saved.rename(tmp_path / "unplugged")
+    with pytest.raises(backup.BackupError, match="isn't available"):
+        backup.create("test")
+
+
+def test_only_old_backups_of_this_account_are_removed(saved, monkeypatch):
+    monkeypatch.setattr(backup, "KEEP_BACKUPS", 2)
+    other = saved / "drive-auditor-test-two-20200101T000000Z.dabackup"
+    other.write_text("keep")
+    (saved / "notes.txt").write_text("keep")
+    made = [backup.create("test") for _ in range(3)]
+    assert sorted(path.name for path in saved.iterdir()) == sorted([other.name, "notes.txt", made[1].name, made[2].name])
+
+
+def test_backup_commands(synced, keychain, monkeypatch, tmp_path, capsys):  # noqa: F811
+    config.write_private_json(config.meta_path("test"), {"slug": "test", "email": ME, "label": "T", "created_at": "x"})
+    monkeypatch.setattr(backup, "new_code", lambda: "-".join(["ABCD"] * 7 + ["WXYZ"]))
+    monkeypatch.setattr("builtins.input", lambda text: "nope")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert cli.main(["backup", "setup"]) == 1 and "iCloud Drive isn't turned on" in capsys.readouterr().err
+    (tmp_path / "Library/Mobile Documents/com~apple~CloudDocs").mkdir(parents=True)
+    folder = str(tmp_path / "safe")
+    assert cli.main(["backup", "setup", folder]) == 1 and secret_store.get_backup_code() is None
+    monkeypatch.setattr("builtins.input", lambda text: "wxyz")
+    assert cli.main(["backup", "setup", folder]) == 0 and "own disk" in capsys.readouterr().out
+    assert cli.main(["backup", "setup"]) == 0  # The same code goes on working in a new place.
+    assert "own disk" not in capsys.readouterr().out
+    assert backup.newest("test").parent.name == "Drive Auditor Backups"
+    assert cli.main(["backup", "check"]) == 0 and "restores correctly" in capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda text: "no")
+    path = str(backup.newest("test"))
+    assert cli.main(["backup", "restore", path]) == 1
+    monkeypatch.setattr("builtins.input", lambda text: "yes")
+    monkeypatch.setattr(cli.getpass, "getpass", lambda text: "ABCD" * 7 + "WXYZ")
+    assert cli.main(["backup", "restore", path, "--type-code"]) == 0
+
+
+# The page
+
+def test_the_page_needs_its_key(home, keychain):  # noqa: F811
+    links = []
+    access = Access(links.append)
+    client = TestClient(main.create_app(access), base_url="http://127.0.0.1:8765", follow_redirects=False)
+    assert client.get("/api/profiles").status_code == 401
+    assert client.get("/open", params={"key": "guess"}).status_code == 403
+    first = access.link_key
+    opened = client.get("/open", params={"key": first})
+    assert opened.status_code == 303 and opened.headers["location"] == "/"
+    cookie = opened.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert client.get("/api/profiles").status_code == 200
+    other = TestClient(main.create_app(access), base_url="http://127.0.0.1:8765")
+    assert other.get("/open", params={"key": first}).status_code == 403  # Each link works once.
+    assert links == [access.link_key] and links[0] != first
+    other.cookies.set(COOKIE, "guess")
+    assert other.get("/api/profiles").status_code == 401
+
+
+@pytest.fixture
+def api(home, keychain, drive, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(deps, "_prepared", set())
+    monkeypatch.setattr(auth, "_run_browser_flow", FakeCredentials)
+    monkeypatch.setattr(auth, "DriveClient", lambda credentials: drive)
+    monkeypatch.setattr(auth.Credentials, "from_authorized_user_info", lambda info: FakeCredentials(info["scopes"][0]))
+    monkeypatch.setattr(tasks, "DriveClient", lambda credentials, rate: drive)
+    monkeypatch.setattr(tasks, "DriveChanger", lambda credentials, rate, changes: drive)
+    auth.sign_in("me")
+    tasks.run_sync("me", "full")
+    with connected("me") as client:
+        client.folder = tmp_path / "safe"
+        yield client
+
+
+def ready(client):
+    client.folder.mkdir()
+    config.save_setting("backup_folder", str(client.folder))
+    secret_store.set_backup_code(backup.new_code())
+    auth.sign_in("me", changes=True)
+
+
+def finish(client, started):
+    assert started.status_code == 202, started.text
+    task = client.app.state.tasks.get(started.json()["task_id"])
+    for _ in range(500):
+        if task.status != "running":
+            return task
+        time.sleep(0.01)
+    raise AssertionError("still running")
+
+
+def test_changes_need_a_wider_sign_in_and_a_backup_first(api, drive):
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["trip"]}).json()
+    path, confirm = f"/api/jobs/{shown['id']}/execute", {"total": shown["total"]}
+    assert "Allow changes" in api.post(path, json=confirm).json()["detail"]
+    auth.sign_in("me", changes=True)
+    assert "backups" in api.post(path, json=confirm).json()["detail"]
+    profile = api.get("/api/profiles").json()[0]
+    assert (profile["can_change"], profile["backup"]["ready"]) == (True, False)
+    assert drive.changed == []
+
+
+def test_confirming_backs_up_changes_and_records(api, drive):
+    ready(api)
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["trip"]}).json()
+    assert api.post(f"/api/jobs/{shown['id']}/execute", json={"total": 1}).status_code == 409
+    assert api.get("/api/jobs").json() == [] and drive.changed == []
+    task = finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}))
+    assert (task.status, task.result, task.count) == ("completed", {"status": "completed"}, 6)
+    assert len(list(api.folder.iterdir())) == 1
+    assert list((config.profile_dir("me") / "snapshots").glob(f"*pre_{shown['id']}.db"))
+    history = api.get("/api/jobs").json()
+    assert [(job["type"], job["status"], job["succeeded"]) for job in history] == [("revoke_anyone", "completed", 6)]
+    assert api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}).status_code == 409
+    log = api.get("/api/audit-log").json()
+    assert log["total"] == 6 and log["items"][-1]["file_id"] == "trip"
+
+
+def test_nothing_changes_when_the_backup_fails(api, drive):
+    ready(api)
+    api.folder.rmdir()
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["trip"]}).json()
+    task = finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}))
+    assert task.status == "failed" and "isn't available" in task.message
+    assert drive.changed == [] and api.get(f"/api/jobs/{shown['id']}").json()["status"] == "dry_run"
+
+
+def test_pause_resume_and_cancel(api, drive):
+    ready(api)
+    runner = api.app.state.tasks
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["trip"]}).json()
+    drive.after = lambda *change: runner.stop_job("me", shown["id"], "paused")
+    task = finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}))
+    assert task.result == {"status": "paused"} and len(drive.changed) == 1
+    assert api.get("/api/profiles").json()[0]["paused_job"] == shown["id"]
+    assert api.post(f"/api/jobs/{shown['id']}/pause").status_code == 409
+    finish(api, api.post(f"/api/jobs/{shown['id']}/resume"))
+    assert len(drive.changed) == 2
+    assert api.post(f"/api/jobs/{shown['id']}/cancel").status_code == 204
+    assert api.get("/api/jobs").json()[0]["status"] == "cancelled"
+    assert api.post(f"/api/jobs/{shown['id']}/resume").status_code == 409
+
+
+def test_the_page_can_only_lower_access(api):
+    for body in ({"action": "change_role", "new_role": "writer", "emails": ["kim@friend.example"]},
+                 {"action": "remove", "link": True}, {"action": "remove"}):
+        assert api.post("/api/jobs/plan", json=body).status_code in (409, 422)
+
+
+def test_a_newer_preview_replaces_the_old_one(api):
+    body = {"action": "remove", "emails": ["sam@partner.example"]}
+    first, second = (api.post("/api/jobs/plan", json=body).json()["id"] for _ in range(2))
+    assert api.get(f"/api/jobs/{first}").status_code == 404 and api.get(f"/api/jobs/{second}").status_code == 200
+
+
+def test_the_history_exports_safely(api, drive):
+    ready(api)
+    drive.add("sum", ANYONE, name="=HYPERLINK(1)")
+    tasks.run_sync("me", "full")
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["sum"]}).json()
+    finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": 1}))
+    export = api.get("/api/audit-log", params={"format": "csv"})
+    assert "attachment" in export.headers["content-disposition"] and "'=HYPERLINK(1)" in export.text
+
+
+def test_renewing_a_sign_in_keeps_what_was_allowed(api):
+    auth.sign_in("me", changes=True)
+    auth.sign_in("me")
+    assert auth.allows_changes("me")
+    auth.sign_in("me", changes=False)
+    assert not auth.allows_changes("me")

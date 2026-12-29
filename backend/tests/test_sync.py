@@ -339,7 +339,8 @@ def test_secrets_are_refused_without_the_keychain(monkeypatch):
 # Sign-in
 
 class FakeCredentials:
-    def __init__(self, token="t", valid=True, error=None):
+    def __init__(self, scope=auth.READ_SCOPE, token="t", valid=True, error=None):
+        self.scope = scope
         self.token, self.valid, self.error, self.refresh_token = token, valid, error, "r"
 
     def refresh(self, request):
@@ -348,7 +349,7 @@ class FakeCredentials:
         self.token, self.valid = "renewed", True
 
     def to_json(self):
-        return json.dumps({"token": self.token, "scopes": auth.SCOPES})
+        return json.dumps({"token": self.token, "scopes": [self.scope]})
 
 
 @pytest.fixture
@@ -400,12 +401,12 @@ def test_only_desktop_clients_are_imported(tmp_path, keychain):
 
 
 def test_sign_in_asks_for_metadata_only_on_loopback(keychain, monkeypatch):
-    assert auth.SCOPES == ["https://www.googleapis.com/auth/drive.metadata.readonly"]
+    assert auth.READ_SCOPE == "https://www.googleapis.com/auth/drive.metadata.readonly"
     secret_store.set_client({"installed": {"client_id": "x", "client_secret": "y"}})
     seen = {}
     flow = SimpleNamespace(run_local_server=lambda **options: seen.update(options))
     monkeypatch.setattr(auth.InstalledAppFlow, "from_client_config", lambda client, scopes: flow)
-    auth._run_browser_flow()
+    auth._run_browser_flow(auth.READ_SCOPE)
     assert (seen["host"], seen["port"]) == ("127.0.0.1", 0)
 
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, type Params } from "../api/client";
+import { api, type ChangeRequest, type Params } from "../api/client";
 
 interface Shared {
   profile: string;
@@ -11,6 +11,9 @@ interface Shared {
   refresh: () => void;
   notify: (message: string, isError?: boolean) => void;
   openFile: (id: string) => void;
+  /** Preview a change to sharing. Nothing happens in Drive until it is confirmed. */
+  propose: (request: ChangeRequest) => void;
+  openJob: (id: string) => void;
 }
 export const SharedContext = createContext<Shared | null>(null);
 

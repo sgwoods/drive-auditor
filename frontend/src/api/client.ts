@@ -7,8 +7,11 @@ export interface Task {
   status: "running" | "completed" | "failed";
   stage: string;
   count: number;
+  total: number;
+  job_id: string | null;
   message: string;
   needs_sign_in: boolean;
+  result?: { status?: string } | null;
 }
 export interface Profile {
   slug: string;
@@ -17,6 +20,62 @@ export interface Profile {
   auth_status: "signed_in" | "sign_in_needed" | "keychain_unavailable";
   last_sync_at: string | null;
   task: Task | null;
+  /** The Google sign-in may change sharing. */
+  can_change: boolean;
+  backup: { ready: boolean; folder: string; last_at: string | null };
+  paused_job: string | null;
+}
+/** Whose access to change, and where. No files means everywhere. */
+export interface ChangeRequest {
+  action: "remove" | "change_role";
+  new_role?: "reader" | "commenter";
+  link?: boolean;
+  emails?: string[];
+  domain?: string;
+  permission_id?: string;
+  file_ids?: string[];
+}
+export interface JobSummary {
+  id: string;
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role";
+  status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
+  message: string;
+  action: "remove" | "change_role";
+  new_role: Role | null;
+  link: boolean;
+  who: string[];
+  everywhere: boolean;
+  total: number;
+  skipped_count: number;
+  succeeded: number;
+  failed: number;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+export interface JobPlace {
+  id: number;
+  file_id: string;
+  name: string;
+  path: string;
+  mime_type: string | null;
+  is_folder: boolean;
+  type: AccessType;
+  who: string | null;
+  old_role: Role;
+  new_role: Role | null;
+  status: string;
+  message: string | null;
+  /** Items inside that lose or change this access with it. */
+  below: number;
+}
+export interface Job extends JobSummary {
+  places: JobPlace[];
+  place_count: number;
+  skipped: { reason: "not_owner" | "shared_drive" | "from_other_folder"; owner: string; count: number; example: string }[];
+  results: Record<string, number>;
+  problems: { file_id: string; name: string; path: string; status: string; message: string | null }[];
+  last_sync_at: string | null;
 }
 export interface Dashboard {
   last_full_sync_at: string | null;

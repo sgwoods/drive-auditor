@@ -1,8 +1,9 @@
-import { FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, Link2, Users, Wrench } from "lucide-react";
+import { FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Profile } from "./api/client";
+import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
 import { BuildInfo } from "./components/BuildInfo";
+import { ChangeDialog } from "./components/ChangeDialog";
 import { FileDrawer } from "./components/FileDrawer";
 import { Message } from "./components/ui";
 import { SharedContext } from "./lib/data";
@@ -11,6 +12,7 @@ import { Collections } from "./pages/Collections";
 import { Files } from "./pages/Files";
 import { FixList } from "./pages/FixList";
 import { Folders } from "./pages/Folders";
+import { History } from "./pages/History";
 import { Links } from "./pages/Links";
 import { Overview } from "./pages/Overview";
 import { Types } from "./pages/Types";
@@ -25,6 +27,7 @@ const PAGES = {
   people: { title: "People", icon: Users, view: People },
   links: { title: "Links", icon: Link2, view: Links },
   fix: { title: "Fix list", icon: Wrench, view: FixList },
+  history: { title: "History", icon: HistoryIcon, view: History },
 };
 
 export function App() {
@@ -54,6 +57,9 @@ export function App() {
     setHover(on);
   }, []);
   const openFile = useCallback((file: string) => update({ file }), [update]);
+  const [changing, setChanging] = useState<{ request?: ChangeRequest; job?: string }>();
+  const propose = useCallback((request: ChangeRequest) => setChanging({ request }), []);
+  const openJob = useCallback((job: string) => setChanging({ job }), []);
   const choose = (next: string) => {
     localStorage.setItem("account", next);
     setSlug(next);
@@ -63,7 +69,15 @@ export function App() {
 
   const profile = profiles?.find((item) => item.slug === slug) ?? profiles?.[0];
   const shared = useMemo(() => ({ profile: profile?.slug ?? "", account: profile?.email ?? "", version, refresh, notify, openFile,
-    hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, hoverPreview, setHoverPreview]);
+    propose, openJob, hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, propose, openJob, hoverPreview, setHoverPreview]);
+  const signIn = async (changes: boolean) => {
+    try {
+      await api("/profiles/auth", { method: "POST", body: { slug: profile!.slug, changes } });
+      await load();
+    } catch (error) {
+      notify((error as Error).message, true);
+    }
+  };
   const current = PAGES[page as keyof typeof PAGES] ?? PAGES.overview;
   useEffect(() => { document.title = `${current.title} · Drive Auditor`; }, [current.title]);
   const View = current.view;
@@ -90,13 +104,19 @@ export function App() {
         <div className="space-y-4 border-t border-line pt-4">
           <ProfileSwitcher profiles={profiles} current={profile} onChange={choose} onAdd={() => setAdding(true)} />
           <SyncControl key={profile.slug} profile={profile} notify={notify} onDone={() => { void load(); refresh(); }} />
-          <p className="text-xs text-soft">Read-only. This version can't change anything in Drive.</p>
+          {profile.paused_job && !profile.task && <p className="rounded-md bg-mid-bg p-2 text-xs text-mid">A change to Drive is paused.{" "}
+            <button type="button" className="font-medium underline" onClick={() => openJob(profile.paused_job!)}>Review it</button></p>}
+          <p className="text-xs text-soft">{profile.can_change ? <>Changes are allowed, and each one asks first.{" "}
+            <button type="button" className="text-accent hover:underline" onClick={() => void signIn(false)}>Go back to read-only</button></>
+            : "Read-only. Google won't let this sign-in change anything."}</p>
         </div>
         <div className="mt-4 md:mt-auto md:pt-6"><BuildInfo /></div>
       </aside>
       <main className="min-w-0 max-w-7xl p-4 md:p-6"><View key={`${profile.slug} ${current.title}`} /></main>
     </div>
     {params.file && <FileDrawer key={params.file} id={params.file} onClose={() => update({ file: undefined })} />}
+    {changing && <ChangeDialog key={JSON.stringify(changing)} {...changing} profile={profile} onAllow={() => signIn(true)}
+      onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} />}
     {toast}
   </SharedContext.Provider>;
 }

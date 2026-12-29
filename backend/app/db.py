@@ -191,7 +191,14 @@ CREATE TABLE linked_addresses (
 );
 CREATE INDEX linked_by_main ON linked_addresses (main);
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4]
+# origin_id is the item where the access starts, so a preview can show one row for a folder and everything in it.
+SCHEMA_V5 = """
+ALTER TABLE job_items ADD COLUMN origin_id TEXT;
+ALTER TABLE jobs ADD COLUMN message TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_job_items_origin ON job_items(job_id, origin_id);
+CREATE INDEX idx_audit_job ON audit_log(job_id);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5]
 
 
 class DatabaseError(Exception):

@@ -1,6 +1,7 @@
-"""Thin, read-only wrapper over the Drive v3 API. Tests replace this class.
+"""Thin wrapper over the Drive v3 API. Tests replace these classes.
 
-It has no method that downloads file contents or changes anything in Drive.
+DriveClient only reads. DriveChanger adds the two calls that change sharing, and only remediation.py may use it.
+Neither can download file contents.
 """
 
 from __future__ import annotations
@@ -31,9 +32,10 @@ RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 class DriveError(Exception):
     """Drive refused or failed a request."""
 
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(self, message: str, status: int | None = None, reasons: set[str] | None = None):
         super().__init__(message)
         self.status = status
+        self.reasons = reasons or set()
 
 
 class ReauthRequired(Exception):
@@ -85,9 +87,10 @@ class DriveClient:
         except RefreshError as exc:
             raise ReauthRequired("The Google sign-in has expired.") from exc
         except HttpError as exc:
-            reasons = ", ".join(sorted(error_reasons(exc))) or "no reason given"
+            reasons = error_reasons(exc)
             status = int(exc.resp.status)
-            raise DriveError(f"Drive returned HTTP {status} ({reasons}).", status) from exc
+            listed = ", ".join(sorted(reasons)) or "no reason given"
+            raise DriveError(f"Drive returned HTTP {status} ({listed}).", status, reasons) from exc
         except (TransportError, httplib2.HttpLib2Error, OSError) as exc:
             raise DriveError(f"Drive could not be reached ({type(exc).__name__}).") from exc
 
@@ -143,3 +146,33 @@ class DriveClient:
                 token = page["nextPageToken"]
             else:
                 return changes, page["newStartPageToken"]
+
+
+class DriveChanger(DriveClient):
+    """Changes who can open an item. Needs the wider sign-in, and must be called for one item at a time."""
+
+    def __init__(self, credentials: Any, requests_per_second: float = 10.0, changes_per_second: float = 5.0,
+                 service: Any = None):
+        super().__init__(credentials, requests_per_second, service)
+        self._change_interval = 1.0 / changes_per_second
+
+    def current_access(self, file_id: str) -> tuple[bool, list[dict[str, Any]]]:
+        """Whether this account owns the item right now, and who can open it."""
+        item = self._execute(self._service.files().get(
+            fileId=file_id, supportsAllDrives=True, fields=f"ownedByMe,permissions({PERMISSION_FIELDS})"))
+        permissions = item.get("permissions")
+        if permissions is None or len(permissions) >= 100:  # Drive shortens long lists here.
+            permissions = self.list_permissions(file_id)
+        return bool(item.get("ownedByMe")), permissions
+
+    def delete_permission(self, file_id: str, permission_id: str) -> None:
+        self._change(self._service.permissions().delete(
+            fileId=file_id, permissionId=permission_id, supportsAllDrives=True))
+
+    def update_role(self, file_id: str, permission_id: str, role: str) -> None:
+        self._change(self._service.permissions().update(
+            fileId=file_id, permissionId=permission_id, supportsAllDrives=True, body={"role": role}, fields="id,role"))
+
+    def _change(self, request: Any) -> None:
+        self._execute(request)
+        self._next_at = max(self._next_at, time.monotonic() + self._change_interval)

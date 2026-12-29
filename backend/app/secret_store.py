@@ -10,6 +10,7 @@ from keyring.errors import KeyringError
 
 SERVICE = "drive-auditor"
 OAUTH_CLIENT = "oauth-client"
+BACKUP_CODE = "backup-code"
 
 
 class SecretStoreError(Exception):
@@ -58,3 +59,11 @@ def get_token(slug: str) -> dict[str, Any] | None:
 
 def set_token(slug: str, value: dict[str, Any]) -> None:
     _write(_token_name(slug), value)
+
+
+def get_backup_code() -> str | None:
+    return (_read(BACKUP_CODE) or {}).get("code")
+
+
+def set_backup_code(code: str) -> None:
+    _write(BACKUP_CODE, {"code": code})

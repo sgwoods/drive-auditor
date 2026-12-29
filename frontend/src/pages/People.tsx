@@ -5,7 +5,7 @@ import { ShareList } from "../components/ShareList";
 import { Addresses } from "../components/Addresses";
 import { GroupPicker } from "../components/GroupPicker";
 import { PeopleFinder } from "../components/PeopleFinder";
-import { Planned } from "../components/Planned";
+import { ActionButton } from "../components/Actions";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, RiskBadge, SearchBox, Tabs, Toggle } from "../components/ui";
 import { useChange, useData } from "../lib/data";
 import { plural, roleText } from "../lib/format";
@@ -17,6 +17,7 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
   const change = useChange();
   const [offset, setOffset] = useState(0);
   const { trust, kind, value } = person;
+  const target = kind === "email" ? { emails: person.addresses.length ? person.addresses : [value] } : { domain: value };
   return <li className="border-b border-line last:border-0">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 flex-1 basis-64 items-center gap-2 text-left">
@@ -46,7 +47,9 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
     </div>
     {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses person={person} />}<div className="mb-2 flex flex-wrap items-center
       justify-between gap-2"><p className="text-soft">Where this access starts</p><span className="flex gap-2">
-        {!person.closed && <Planned action="changeRole" />}<Planned action="removeEverywhere" /></span></div>
+        {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
+          request={{ action: "change_role", new_role: "reader", ...target }} />}
+        <ActionButton action="removeEverywhere" request={{ action: "remove", ...target }} /></span></div>
       <ShareList path="/shares" query={{ [kind]: value }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
         empty="No shares found." /></div>}
   </li>;

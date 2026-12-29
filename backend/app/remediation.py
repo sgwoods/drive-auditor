@@ -1,0 +1,385 @@
+"""Plan, carry out and record changes to sharing. This is the only module that changes Google Drive.
+
+A plan is worked out from the last sync and saved as a dry run. Nothing reaches Drive until the owner confirms that plan.
+Each item is read again from Drive just before it is changed, so an old sync can't cause a wrong change.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from . import sync
+from .config import Settings
+from .drive_client import DriveError
+
+RANK = {"reader": 0, "commenter": 1, "writer": 2}
+ACTIVE = ("delete_permission", "update_permission", "check")
+DONE = ("succeeded", "removed_via_parent", "changed_via_parent")
+RECHECK_AFTER = (2, 5, 15, 30)
+STOPS_THE_JOB = {"rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded"}
+
+
+class JobError(Exception):
+    """A change can't be planned or started."""
+
+
+class JobNotFound(JobError):
+    """There is no such job."""
+
+
+class Paused(Exception):
+    """The job stopped early and can be continued."""
+
+
+@dataclass
+class Request:
+    """Whose access to change, and where. One of link, emails, domain or permission_id says whose."""
+    action: str  # remove | change_role
+    new_role: str | None = None
+    link: bool = False
+    emails: list[str] = field(default_factory=list)
+    domain: str | None = None
+    permission_id: str | None = None
+    file_ids: list[str] | None = None  # None means everywhere.
+
+    def job_type(self) -> str:
+        if self.action == "change_role":
+            return "change_role"
+        return "revoke_anyone" if self.link else "remove_domain" if self.domain else "remove_user"
+
+
+def _check(request: Request) -> None:
+    if request.action not in ("remove", "change_role"):
+        raise JobError("Choose what to change.")
+    if (request.action == "change_role") != (request.new_role in RANK):
+        raise JobError("Choose what they should still be able to do.")
+    if sum(map(bool, (request.link, request.emails, request.domain, request.permission_id))) != 1:
+        raise JobError("Choose whose access to change.")
+    if request.file_ids is not None and not request.file_ids:
+        raise JobError("Choose at least one file or folder.")
+    if request.file_ids is None and (request.link or request.permission_id):
+        raise JobError("Choose which files or folders to change.")
+
+
+def _matching(conn: sqlite3.Connection, request: Request) -> dict[str, dict[str, sqlite3.Row]]:
+    """Every permission that gives this person or link access, except an owner's: file, then permission."""
+    if request.link:
+        where, values = "p.type = 'anyone'", []
+    elif request.permission_id:
+        where, values = "p.permission_id = ?", [request.permission_id]
+    elif request.domain:
+        where, values = "p.domain = ?", [request.domain.strip().lower()]
+    else:
+        emails = sorted({email.strip().lower() for email in request.emails})
+        where, values = f"p.email_address IN ({', '.join('?' * len(emails))})", emails
+    found: dict[str, dict[str, sqlite3.Row]] = defaultdict(dict)
+    for row in conn.execute(
+            "SELECT p.*, f.name, f.full_path, f.depth, f.owned_by_me, f.can_share, f.drive_id FROM permissions p"
+            f" JOIN files f ON f.id = p.file_id WHERE p.role != 'owner' AND {where}", values):
+        found[row["file_id"]][row["permission_id"]] = row
+    return found
+
+
+def _links(conn: sqlite3.Connection) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    parents: dict[str, list[str]] = defaultdict(list)
+    children: dict[str, list[str]] = defaultdict(list)
+    for file_id, parent_id in conn.execute("SELECT file_id, parent_id FROM file_parents"):
+        parents[file_id].append(parent_id)
+        children[parent_id].append(file_id)
+    return parents, children
+
+
+def _walk(start: Iterable[str], links: dict[str, list[str]], follow: Callable[[str], bool]) -> set[str]:
+    seen = set(start)
+    queue = list(seen)
+    while queue:
+        for other in links.get(queue.pop(), ()):
+            if other not in seen and follow(other):
+                seen.add(other)
+                queue.append(other)
+    return seen
+
+
+def _selected(conn: sqlite3.Connection, request: Request, found: dict[str, dict[str, sqlite3.Row]]) -> list[sqlite3.Row]:
+    if request.file_ids is None:
+        return [row for rows in found.values() for row in rows.values()]
+    parents, children = _links(conn)
+    # Access that comes from a folder can only be changed there, so go up for as long as the folders carry it.
+    above = _walk(request.file_ids, parents, lambda folder: folder in found)
+    origins = {(row["source_file_id"], row["permission_id"]) for item in above for row in found.get(item, {}).values()}
+    inside = _walk(request.file_ids, children, lambda item: True)
+    return [row for file_id, rows in found.items() for row in rows.values()
+            if file_id in inside or (row["source_file_id"], row["permission_id"]) in origins]
+
+
+def _action(row: sqlite3.Row, request: Request, origin: sqlite3.Row | None) -> tuple[str, str | None]:
+    """What to do with one permission, and why not when it has to be left alone."""
+    if row["source_file_id"] != row["file_id"]:
+        if origin is None or not (origin["owned_by_me"] and origin["can_share"]):
+            return "skip", "from_other_folder"
+        return "check", None
+    if row["drive_id"]:
+        return "skip", "shared_drive"
+    if not (row["owned_by_me"] and row["can_share"]):
+        return "skip", "not_owner"
+    return ("update_permission" if request.new_role else "delete_permission"), None
+
+
+def plan(conn: sqlite3.Connection, request: Request) -> str:
+    """Save a dry run and return its id. It replaces any earlier dry run that was never confirmed."""
+    _check(request)
+    found = _matching(conn, request)
+    rows = _selected(conn, request, found)
+    if request.new_role:
+        rows = [row for row in rows if RANK.get(row["role"], 9) > RANK[request.new_role]]
+    if not rows:
+        raise JobError("There's nothing to change. This access isn't there any more, or it's already that limited.")
+    job_id = str(uuid.uuid4())
+    who = request.emails or [request.domain or rows[0]["email_address"] or rows[0]["domain"]]
+    items, active = [], 0
+    for row in sorted(rows, key=lambda row: (row["depth"], row["full_path"] or "")):
+        origin = found.get(row["source_file_id"], {}).get(row["permission_id"])
+        action, reason = _action(row, request, origin)
+        active += action != "skip"
+        items.append((job_id, row["file_id"], row["name"], row["full_path"], row["depth"], row["permission_id"], row["type"],
+                      row["email_address"] or row["domain"], row["role"], None if action == "skip" else request.new_role,
+                      action, reason, "skipped" if action == "skip" else "pending", row["source_file_id"]))
+    with sync.exclusive(conn):
+        conn.execute("DELETE FROM jobs WHERE status = 'dry_run'")
+        conn.execute("INSERT INTO jobs (id, job_type, status, parameters_json, total_items, actionable_items, skipped_items,"
+                     " created_at) VALUES (?, ?, 'dry_run', ?, ?, ?, ?, ?)",
+                     (job_id, request.job_type(), json.dumps({**asdict(request), "who": who}), len(items), active, len(items) - active, sync._now()))
+        conn.executemany(
+            "INSERT INTO job_items (job_id, file_id, file_name, file_path, depth, permission_id, target_type, target_email,"
+            " old_role, new_role, action, skip_reason, status, origin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", items)
+    return job_id
+
+
+# Carrying it out
+
+def get_job(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if row is None:
+        raise JobNotFound("This preview has been replaced by a newer one. Open it again.")
+    return row
+
+
+def set_status(conn: sqlite3.Connection, job_id: str, status: str, message: str = "") -> None:
+    ended = sync._now() if status in ("completed", "cancelled") else None
+    conn.execute("UPDATE jobs SET status = ?, message = ?, completed_at = ?, started_at = CASE WHEN ? = 'running'"
+                 " THEN COALESCE(started_at, ?) ELSE started_at END WHERE id = ?",
+                 (status, message, ended, status, sync._now(), job_id))
+
+
+def recover(conn: sqlite3.Connection, settings: Settings) -> None:
+    """After a crash, leave interrupted work paused so the owner decides whether to go on."""
+    if conn.execute("SELECT 1 FROM jobs WHERE status = 'running'").fetchone():
+        with sync.exclusive(conn):
+            conn.execute("UPDATE jobs SET status = 'paused', message = 'Drive Auditor closed before this finished.'"
+                         " WHERE status = 'running'")
+            _tidy(conn, settings)
+
+
+def _tidy(conn: sqlite3.Connection, settings: Settings) -> None:
+    sync.rebuild_sources(conn)
+    sync.rescore(conn, settings)
+
+
+def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: str | None, live: dict[str, Any] | None) -> None:
+    """Record one result everywhere at once: the job, the history and the local copy of Drive."""
+    now = sync._now()
+    with sync.exclusive(conn):
+        conn.execute("UPDATE job_items SET status = ?, error_message = ?, executed_at = ? WHERE id = ?",
+                     (status, message, now, item["id"]))
+        column = "succeeded_items" if status in DONE else "failed_items" if status == "failed" else "skipped_items"
+        conn.execute(f"UPDATE jobs SET {column} = {column} + 1 WHERE id = ?", (item["job_id"],))
+        conn.execute(
+            "INSERT INTO audit_log (job_id, timestamp, action, file_id, file_name, file_path, permission_id, target_type,"
+            " target_email, old_role, new_role, status, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (item["job_id"], now, item["action"], item["file_id"], item["file_name"], item["file_path"], item["permission_id"],
+             item["target_type"], item["target_email"], item["old_role"], item["new_role"], status, message))
+        key = (item["file_id"], item["permission_id"])
+        if live is None:
+            conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id = ?", key)
+            conn.execute("UPDATE files SET shared = EXISTS (SELECT 1 FROM permissions WHERE file_id = files.id"
+                         " AND role != 'owner') WHERE id = ? AND owned_by_me = 1", key[:1])
+        elif live.get("role"):
+            conn.execute("UPDATE permissions SET role = ? WHERE file_id = ? AND permission_id = ?", (live["role"], *key))
+
+
+def _find(permissions: list[dict[str, Any]], permission_id: str) -> dict[str, Any] | None:
+    return next((entry for entry in permissions if entry["id"] == permission_id), None)
+
+
+def _only_inherited(permission: dict[str, Any]) -> bool:
+    details = permission.get("permissionDetails") or []
+    return bool(details) and all(entry.get("inherited") for entry in details)
+
+
+UNKNOWN: dict[str, Any] = {}  # Leaves the local copy as it is.
+
+
+def _apply(client: Any, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
+    """Change one item if it still needs it. `wait` means Drive hasn't caught up with a change to the folder above."""
+    file_id, permission_id, wanted = item["file_id"], item["permission_id"], item["new_role"]
+    below = item["action"] == "check"
+
+    def settled(permission: dict[str, Any] | None) -> bool:
+        return permission is None or (wanted is not None and RANK.get(permission["role"], 9) <= RANK[wanted])
+
+    try:
+        owned, permissions = client.current_access(file_id)
+    except DriveError as exc:
+        if exc.status == 404:
+            return "skipped", "This item is gone, or you can no longer open it.", UNKNOWN
+        raise
+    live = _find(permissions, permission_id)
+    if settled(live):
+        if item["status"] == "started":
+            return "succeeded", "Confirmed after an interruption.", live
+        if below:
+            return ("changed_via_parent" if wanted else "removed_via_parent"), None, live
+        return "skipped", "Already done before this ran.", live
+    assert live is not None
+    if live["role"] == "owner":
+        return "skipped", "This person now owns the item.", live
+    if _only_inherited(live):
+        return "wait", None, live
+    if not owned:
+        return "skipped", "Someone else owns this and shared it directly.", live
+    before_change()
+    try:
+        if wanted:
+            client.update_role(file_id, permission_id, wanted)
+            return "succeeded", None, {**live, "role": wanted}
+        client.delete_permission(file_id, permission_id)
+        return "succeeded", None, None
+    except DriveError as exc:
+        if exc.status == 404:  # Gone, or no longer reachable? Only a fresh look can tell.
+            try:
+                live = _find(client.current_access(file_id)[1], permission_id)
+            except DriveError as again:
+                if again.status == 404:
+                    return "skipped", "This item is gone, or you can no longer open it.", UNKNOWN
+                raise
+            if settled(live):
+                return ("changed_via_parent" if wanted else "removed_via_parent") if below else "succeeded", None, live
+        elif exc.status == 403 and below and not exc.reasons & STOPS_THE_JOB:
+            return "wait", None, live
+        raise
+
+
+def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settings, stop: Callable[[], str | None],
+            progress: Callable[[int, int], None] = lambda done, total: None, sleep: Callable[[float], None] = time.sleep) -> str:
+    """Run or continue a confirmed job, one item at a time. Returns how it ended."""
+    job = get_job(conn, job_id)
+    total = job["actionable_items"]
+
+    def pending() -> list[sqlite3.Row]:
+        return conn.execute("SELECT * FROM job_items WHERE job_id = ? AND status IN ('pending', 'started')"
+                            " ORDER BY depth, action = 'check', id", (job_id,)).fetchall()
+
+    def one(item: sqlite3.Row, last: bool) -> bool:
+        if stop():
+            raise Paused
+
+        def started() -> None:
+            # Saved before Drive is asked to change anything, so a crash can't leave a change that nobody knows about.
+            conn.execute("UPDATE job_items SET status = 'started' WHERE id = ?", (item["id"],))
+
+        try:
+            status, message, live = _apply(client, item, started)
+        except DriveError as exc:
+            if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & STOPS_THE_JOB:
+                raise
+            status, message, live = "failed", str(exc), UNKNOWN
+        if status == "wait":
+            if not last:
+                conn.execute("UPDATE job_items SET status = 'pending' WHERE id = ?", (item["id"],))
+                return False
+            status, message = "failed", "Google still shows this access, which comes from a folder above. Run Update, then check it."
+        _finish(conn, item, status, message, live)
+        return True
+
+    status, message = "completed", ""
+    try:
+        done = total - len(pending())
+        progress(done, total)
+        for attempt in range(len(RECHECK_AFTER) + 1):
+            items = pending()
+            if not items:
+                break
+            if attempt:
+                for _ in range(RECHECK_AFTER[attempt - 1]):
+                    if stop():
+                        raise Paused
+                    sleep(1)
+            for item in items:
+                done += one(item, last=attempt == len(RECHECK_AFTER))
+                progress(done, total)
+    except Paused:
+        status = stop() or "paused"
+    except DriveError as exc:
+        status = "paused"
+        message = ("Google is limiting how fast sharing can change. Wait a while, then continue."
+                   if exc.status == 429 or exc.reasons & STOPS_THE_JOB else f"{exc} Continue when it's working again.")
+    except BaseException:
+        status, message = "paused", "This stopped early. Items already changed are in the history."
+        raise
+    finally:
+        with sync.exclusive(conn):
+            set_status(conn, job_id, status, message)
+            _tidy(conn, settings)
+    return status
+
+
+# Showing it
+
+PLACES = "action IN ('delete_permission', 'update_permission')"
+
+
+def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
+    """A job as one row for each place it changes, with a count of everything below that follows."""
+    job_id = job["id"]
+    places = [dict(row) for row in conn.execute(
+        "SELECT i.id, i.file_id, i.file_name AS name, i.file_path AS path, i.permission_id, i.target_type AS type,"
+        " i.target_email AS who, i.old_role, i.new_role, i.status, i.error_message AS message, f.mime_type,"
+        " COALESCE(f.is_folder, 0) AS is_folder,"
+        " (SELECT COUNT(*) FROM job_items b WHERE b.job_id = i.job_id AND b.origin_id = i.file_id"
+        "  AND b.permission_id = i.permission_id AND b.action = 'check') AS below"
+        f" FROM job_items i LEFT JOIN files f ON f.id = i.file_id WHERE i.job_id = ? AND i.{PLACES}"
+        " ORDER BY below DESC, i.depth, i.file_path LIMIT 500", (job_id,))]
+    skipped = [dict(row) for row in conn.execute(
+        "SELECT i.skip_reason AS reason, COALESCE(f.owner_email, '') AS owner, COUNT(*) AS count, MIN(i.file_name) AS example"
+        " FROM job_items i LEFT JOIN files f ON f.id = i.origin_id WHERE i.job_id = ? AND i.action = 'skip'"
+        " GROUP BY 1, 2 ORDER BY 3 DESC", (job_id,))]
+    results = dict(conn.execute("SELECT status, COUNT(*) FROM job_items WHERE job_id = ? AND action != 'skip' GROUP BY status",
+                                (job_id,)).fetchall())
+    problems = [dict(row) for row in conn.execute(
+        "SELECT file_id, file_name AS name, file_path AS path, status, error_message AS message FROM job_items"
+        " WHERE job_id = ? AND action != 'skip' AND status IN ('failed', 'skipped', 'started') ORDER BY status, depth LIMIT 200", (job_id,))]
+    synced = conn.execute("SELECT MAX(COALESCE(last_full_sync_at, ''), COALESCE(last_incremental_sync_at, '')) FROM sync_state")
+    return {
+        **summary(job), "places": places,
+        "place_count": conn.execute(f"SELECT COUNT(*) FROM job_items WHERE job_id = ? AND {PLACES}", (job_id,)).fetchone()[0],
+        "skipped": skipped, "results": results, "problems": problems, "last_sync_at": synced.fetchone()[0] or None,
+    }
+
+
+def summary(job: sqlite3.Row) -> dict[str, Any]:
+    request = json.loads(job["parameters_json"])
+    return {
+        "id": job["id"], "type": job["job_type"], "status": job["status"], "message": job["message"],
+        "action": request["action"], "new_role": request["new_role"], "link": request["link"],
+        "who": [name for name in request["who"] if name] if not request["link"] else [],
+        "everywhere": request["file_ids"] is None, "total": job["actionable_items"], "skipped_count": job["total_items"] - job["actionable_items"],
+        "succeeded": job["succeeded_items"], "failed": job["failed_items"],
+        "created_at": job["created_at"], "started_at": job["started_at"], "completed_at": job["completed_at"],
+    }

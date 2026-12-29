@@ -9,11 +9,11 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import auth, config, db, secret_store, sync
-from .drive_client import DriveClient, DriveError, ReauthRequired
+from . import auth, backup, config, db, remediation, secret_store, sync
+from .drive_client import DriveChanger, DriveClient, DriveError, ReauthRequired
 
 log = logging.getLogger(__name__)
-EXPECTED = (auth.AuthError, config.ConfigError, db.DatabaseError, DriveError, ReauthRequired,
+EXPECTED = (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError, ReauthRequired, remediation.JobError,
             secret_store.SecretStoreError, sync.SyncError)
 
 
@@ -29,6 +29,9 @@ class Task:
     status: str = "running"  # running | completed | failed
     stage: str = ""
     count: int = 0
+    total: int = 0
+    job_id: str | None = None
+    stop: str | None = None  # paused | cancelled, once the owner asks
     message: str = ""
     needs_sign_in: bool = False
     result: dict[str, Any] | None = None
@@ -44,6 +47,32 @@ def run_sync(slug: str, mode: str, progress: sync.Progress = lambda stage, count
         if mode == "full":
             return sync.full_sync(conn, client, settings, progress)
         return sync.incremental_sync(conn, client, settings)
+    finally:
+        conn.close()
+        if credentials.token != token_before:
+            auth.save_credentials(slug, credentials)
+
+
+def run_job(slug: str, job_id: str, task: Task) -> dict[str, Any]:
+    """Back up, then carry out a confirmed job. If the backup fails, nothing in Drive is changed."""
+    settings = config.load_settings()
+    credentials = auth.load_credentials(slug, changes=True)
+    token_before = credentials.token
+    client = DriveChanger(credentials, settings.read_requests_per_second, settings.write_requests_per_second)
+    conn = db.connect(config.db_path(slug))
+
+    def progress(done: int, total: int) -> None:
+        task.count, task.total = done, total
+    try:
+        task.stage = "Backing up first"
+        backup.snapshot(slug, f"pre_{job_id}")
+        backup.create(slug)
+        if task.stop:
+            remediation.set_status(conn, job_id, task.stop)
+            return {"status": task.stop}
+        remediation.set_status(conn, job_id, "running")
+        task.stage = "Changing Drive"
+        return {"status": remediation.execute(conn, client, job_id, settings, lambda: task.stop, progress)}
     finally:
         conn.close()
         if credentials.token != token_before:
@@ -69,17 +98,29 @@ class TaskRunner:
             return asdict(run_sync(profile, mode, progress))
         return self._start(f"sync_{mode}", profile, work)
 
-    def start_sign_in(self, profile: str, label: str | None) -> Task:
-        return self._start("sign_in", profile, lambda task: {"email": auth.sign_in(profile, label)["email"]})
+    def start_sign_in(self, profile: str, label: str | None, changes: bool | None = None) -> Task:
+        return self._start("sign_in", profile, lambda task: {"email": auth.sign_in(profile, label, changes)["email"]})
 
-    def _start(self, kind: str, profile: str, work: Callable[[Task], dict[str, Any]]) -> Task:
+    def start_job(self, profile: str, job_id: str) -> Task:
+        return self._start("job", profile, lambda task: run_job(profile, job_id, task), job_id)
+
+    def stop_job(self, profile: str, job_id: str, how: str) -> bool:
+        """Ask a running job to stop after the item it is on. False when it isn't running."""
+        task = self.latest(profile)
+        if not task or task.job_id != job_id or task.status != "running":
+            return False
+        task.stop = how
+        return True
+
+    def _start(self, kind: str, profile: str, work: Callable[[Task], dict[str, Any]],
+               job_id: str | None = None) -> Task:
         with self._lock:
             current = self.latest(profile)
             if current and current.status == "running":
-                raise Busy("This account is already syncing or signing in.")
+                raise Busy("This account is already busy with a sync, a sign-in or a change. Try again when it ends.")
             if current:
                 del self._tasks[current.id]
-            task = Task(kind, profile)
+            task = Task(kind, profile, job_id=job_id)
             self._tasks[task.id] = task
             self._latest[profile] = task.id
         threading.Thread(target=self._run, args=(task, work), daemon=True).start()

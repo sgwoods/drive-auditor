@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, watchTask, type Profile, type Task } from "../api/client";
+import { useShared } from "../lib/data";
 import { ago, count } from "../lib/format";
 import { Button } from "./ui";
 
@@ -32,7 +33,7 @@ export function useTask(onDone: (task: Task) => void) {
       if (next.status !== "running") done.current(next);
     }, () => {
       setTask(null);
-      done.current({ id, kind: "", status: "failed", stage: "", count: 0, needs_sign_in: false,
+      done.current({ id, kind: "", status: "failed", stage: "", count: 0, total: 0, job_id: null, needs_sign_in: false,
         message: "The connection to Drive Auditor was lost. Reload the page to see the current state." });
     });
   }
@@ -44,7 +45,7 @@ export function SyncControl({ profile, onDone, notify }: {
 }) {
   const { task, follow } = useTask((ended) => {
     if (ended.status === "failed") notify(ended.message, true);
-    else notify(ended.kind === "sign_in" ? "Signed in." : "Sync finished.");
+    else notify(ended.kind === "sign_in" ? "Signed in." : ended.kind === "job" ? ended.result?.status === "completed" ? "The change is finished." : ended.result?.status === "paused" ? "The change is paused." : "The change was stopped." : "Sync finished.");
     onDone();
   });
   const runningId = profile.task?.id;
@@ -57,7 +58,11 @@ export function SyncControl({ profile, onDone, notify }: {
       notify((error as Error).message, true);
     }
   }
+  const { openJob } = useShared();
   const running = task ?? profile.task;
+  if (running?.kind === "job") return <div role="status"><p className="flex items-center gap-2 text-soft">
+    <RefreshCw size={14} className="animate-spin" />{running.total ? `${count(running.count)} of ${count(running.total)} changed or checked` : running.stage}</p>
+    {running.job_id && <Button kind="quiet" className="mt-1 !px-0" onClick={() => openJob(running.job_id!)}>Show or pause</Button>}</div>;
   if (running) return <p role="status" className="flex items-center gap-2 text-soft">
     <RefreshCw size={14} className="animate-spin" />
     {running.kind === "sign_in" ? "Finish signing in, in the browser tab that opened"

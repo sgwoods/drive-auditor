@@ -8,7 +8,7 @@ import { AccessSummary } from "./AccessSummary";
 import { FileIcon } from "./FileIcon";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
-import { Planned } from "./Planned";
+import { ActionButton, Planned } from "./Actions";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 export interface Sort { by: string; descending: boolean }
@@ -90,7 +90,8 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
       {chosen.length ? <>
         <span className="font-medium">{count(chosen.length)} selected</span>
         <span className="flex flex-wrap justify-end gap-2">
-          <Planned action="stopLink" /><Planned action="removePerson" /><Planned action="move" />
+          <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: chosen }} />
+          <Planned action="removePerson" /><Planned action="move" />
           <Button kind="quiet" onClick={() => setSelected({})}>Clear</Button>
           {collection ? <Button onClick={() => collect(collection, "removed")}>Take out of collection</Button>
             : collections.length > 0 && <select aria-label="Add to a collection" value="" className="rounded-md border border-line bg-card px-2 py-1.5"

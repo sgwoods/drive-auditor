@@ -1,7 +1,8 @@
-import { Copy, CopyX, FolderInput, FolderSync, Link2Off, ListChecks, LogOut, UserCog, UserMinus, type LucideIcon } from "lucide-react";
+import type { ChangeRequest } from "../api/client";
+import { useShared } from "../lib/data";
+import { Copy, CopyX, FolderInput, FolderSync, Link2Off, LogOut, UserCog, UserMinus, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type SyntheticEvent } from "react";
 
-/** Changes that aren't built yet. The buttons are a sketch: they have no action behind them. */
 const ACTIONS = {
   stopLink: { icon: Link2Off, label: "Stop link sharing",
     text: "Turns off access for anyone who only has the link. People added by name keep theirs." },
@@ -21,12 +22,14 @@ const ACTIONS = {
     text: "Removes your own access to something another person owns. They keep the file." },
   ownCopy: { icon: Copy, label: "Make my own copy",
     text: "Saves a private copy in your Drive. The owner's original and its sharing stay as they are." },
-  review: { icon: ListChecks, label: "Review changes",
-    text: "Goes through this list, lets you choose a fix for each entry, and shows everything that would change." },
 } satisfies Record<string, { icon: LucideIcon; label: string; text: string }>;
 export type Action = keyof typeof ACTIONS;
 
-export function Planned({ action, label, iconOnly = false }: { action: Action; label?: string; iconOnly?: boolean }) {
+/** Starts a change by opening its preview. Without a request it's a sketch of something not built yet. */
+export function ActionButton({ action, label, iconOnly = false, request }: {
+  action: Action; label?: string; iconOnly?: boolean; request?: ChangeRequest;
+}) {
+  const { propose } = useShared();
   const { icon: Icon, label: usual, text } = ACTIONS[action];
   const name = label ?? usual;
   const tip = useRef<HTMLSpanElement>(null);
@@ -41,15 +44,18 @@ export function Planned({ action, label, iconOnly = false }: { action: Action; l
   };
   const hide = () => { if (tip.current?.matches(":popover-open")) tip.current.hidePopover(); };
   return <>
-    <button type="button" aria-disabled="true" aria-label={iconOnly ? name : undefined} aria-describedby={id}
+    <button type="button" aria-disabled={request ? undefined : "true"} aria-label={iconOnly ? name : undefined} aria-describedby={id}
       onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}
-      onClick={(event) => { event.stopPropagation(); show(event); }}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-dashed border-line py-1.5
-        font-medium text-soft !cursor-help ${iconOnly ? "px-1.5" : "px-2.5"}`}>
+      onClick={(event) => { event.stopPropagation(); if (request) { hide(); propose(request); } else show(event); }}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border py-1.5 font-medium
+        ${request ? "border-line bg-card hover:bg-hover" : "border-dashed border-line text-soft !cursor-help"} ${iconOnly ? "px-1.5" : "px-2.5"}`}>
       <Icon size={14} aria-hidden />{!iconOnly && name}</button>
     <span ref={tip} id={id} role="tooltip" {...{ popover: "manual" }} style={{ ...at, right: "auto", bottom: "auto" }}
       className="fixed m-0 w-72 rounded-md border border-line bg-card p-3 text-left text-xs text-ink shadow-xl">
       <strong className="block">{name}</strong>{text}
-      <span className="mt-1.5 block text-soft">Not available yet. It will show a preview and ask before changing Drive.</span></span>
+      <span className="mt-1.5 block text-soft">{request ? "You'll see everything it would change, and nothing happens until you confirm."
+        : "Not available yet."}</span></span>
   </>;
 }
+
+export const Planned = (props: { action: Action; label?: string; iconOnly?: boolean }) => <ActionButton {...props} />;

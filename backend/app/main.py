@@ -1,4 +1,4 @@
-"""The local web service. It listens on 127.0.0.1 only and cannot change Google Drive."""
+"""The local web service. It listens on 127.0.0.1 only and needs a key made fresh for each run."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, config, db, search, secret_store, sync, tasks
-from .routers import collections, files, people, profiles
+from . import auth, backup, config, db, remediation, search, secret_store, sync, tasks
+from .access import COOKIE, Access
+from .routers import collections, files, jobs, people, profiles
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -26,7 +27,7 @@ HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 STATUS = {
-    auth.ProfileNotFound: 404, auth.AuthError: 400, config.ConfigError: 400, search.SearchError: 422,
+    remediation.JobNotFound: 404, remediation.JobError: 409, backup.BackupError: 409, auth.ProfileNotFound: 404, auth.AuthError: 400, config.ConfigError: 400, search.SearchError: 422,
     db.DatabaseError: 409, sync.SyncError: 409, tasks.Busy: 409, secret_store.SecretStoreError: 503,
 }
 
@@ -50,7 +51,7 @@ def is_local_request(request: Request) -> bool:
         request.method == "GET" and not request.url.path.startswith("/api/"))
 
 
-def create_app() -> FastAPI:
+def create_app(access: Access) -> FastAPI:
     app = FastAPI(title="Drive Auditor", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.tasks = tasks.TaskRunner()
 
@@ -58,6 +59,9 @@ def create_app() -> FastAPI:
     async def protect(request: Request, call_next) -> Response:
         if not is_local_request(request):
             return PlainTextResponse("Open Drive Auditor at http://127.0.0.1:8765", status_code=403)
+        if request.url.path.startswith("/api/") and not access.allows(request.cookies.get(COOKIE)):
+            return JSONResponse({"detail": "This browser isn't connected to Drive Auditor yet. Open the link shown in the"
+                                           " terminal window where it's running."}, status_code=401)
         response = await call_next(request)
         response.headers.update(HEADERS)
         if request.url.path.startswith("/api/"):
@@ -77,7 +81,16 @@ def create_app() -> FastAPI:
         app.add_exception_handler(kind, plain_error)
     app.add_exception_handler(sqlite3.OperationalError, locked)
 
-    for module in (profiles, files, people, collections):
+    @app.get("/open")
+    def open_page(key: str = "") -> Response:
+        if not access.redeem(key):
+            return PlainTextResponse("This link has been used or is from an earlier run. Open the newest link shown in the"
+                                     " terminal window where Drive Auditor is running.", status_code=403)
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(COOKIE, access.session, httponly=True, samesite="strict")
+        return response
+
+    for module in (profiles, files, people, collections, jobs):
         app.include_router(module.router)
     if (STATIC / "index.html").exists():
         app.mount("/", StaticFiles(directory=STATIC, html=True))

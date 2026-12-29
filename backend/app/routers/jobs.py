@@ -1,0 +1,116 @@
+"""Changes to sharing: plan, confirm, follow, and look back.
+
+Planning only reads the local database. Drive is changed by /execute and /resume, and only for a plan the owner has seen.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from .. import auth, backup, remediation
+from ..deps import Reader, Slug, writer
+from ..remediation import JobError
+
+router = APIRouter(prefix="/api")
+LOG_COLUMNS = ("timestamp", "action", "status", "file_name", "file_path", "target_type", "target_email", "old_role", "new_role",
+               "error_message", "file_id", "permission_id", "job_id")
+
+
+class Plan(BaseModel):
+    action: Literal["remove", "change_role"]
+    new_role: Literal["reader", "commenter"] | None = None
+    link: bool = False
+    emails: list[str] = Field(default=[], max_length=50)
+    domain: str | None = None
+    permission_id: str | None = None
+    file_ids: list[str] | None = Field(default=None, max_length=500)
+
+
+class Confirm(BaseModel):
+    total: int  # The number of items on the preview, so only what was shown can be confirmed.
+
+
+@router.post("/jobs/plan", status_code=201)
+def plan(body: Plan, slug: Slug) -> dict[str, Any]:
+    with writer(slug, locked=False) as conn:
+        job_id = remediation.plan(conn, remediation.Request(**body.model_dump()))
+        return remediation.describe(conn, remediation.get_job(conn, job_id))
+
+
+@router.get("/jobs")
+def jobs(conn: Reader) -> list[dict[str, Any]]:
+    return [remediation.summary(row) for row in conn.execute(
+        "SELECT * FROM jobs WHERE status != 'dry_run' ORDER BY created_at DESC LIMIT 200")]
+
+
+@router.get("/jobs/{job_id}")
+def job(job_id: str, conn: Reader) -> dict[str, Any]:
+    return remediation.describe(conn, remediation.get_job(conn, job_id))
+
+
+def _start(request: Request, slug: str, job_id: str) -> dict[str, str]:
+    if not auth.allows_changes(slug):
+        raise JobError("Allow changes for this account first.")
+    if not backup.status(slug)["ready"]:
+        raise JobError("Set up backups first.")
+    return {"task_id": request.app.state.tasks.start_job(slug, job_id).id}
+
+
+@router.post("/jobs/{job_id}/execute", status_code=202)
+def execute(job_id: str, body: Confirm, slug: Slug, conn: Reader, request: Request) -> dict[str, str]:
+    found = remediation.get_job(conn, job_id)
+    if found["status"] != "dry_run":
+        raise JobError("This has already been started. See History.")
+    if body.total != found["actionable_items"] or not body.total:
+        raise JobError("The preview doesn't match what would change. Open it again.")
+    return _start(request, slug, job_id)
+
+
+@router.post("/jobs/{job_id}/resume", status_code=202)
+def resume(job_id: str, slug: Slug, conn: Reader, request: Request) -> dict[str, str]:
+    if remediation.get_job(conn, job_id)["status"] != "paused":
+        raise JobError("Only a paused change can be continued.")
+    return _start(request, slug, job_id)
+
+
+@router.post("/jobs/{job_id}/pause", status_code=204)
+def pause(job_id: str, slug: Slug, request: Request) -> None:
+    if not request.app.state.tasks.stop_job(slug, job_id, "paused"):
+        raise JobError("This isn't running.")
+
+
+@router.post("/jobs/{job_id}/cancel", status_code=204)
+def cancel(job_id: str, slug: Slug, request: Request) -> None:
+    if request.app.state.tasks.stop_job(slug, job_id, "cancelled"):
+        return
+    with writer(slug) as conn:
+        if remediation.get_job(conn, job_id)["status"] != "paused":
+            raise JobError("Only a running or paused change can be stopped.")
+        remediation.set_status(conn, job_id, "cancelled")
+
+
+def _cell(value: Any) -> Any:
+    # A spreadsheet would run a file name that starts like a formula.
+    return f"'{value}" if isinstance(value, str) and value.startswith(tuple("=+-@\t\r")) else value
+
+
+@router.get("/audit-log")
+def audit_log(conn: Reader, format: Literal["json", "csv"] = "json", job_id: str | None = None,
+              limit: Annotated[int, Query(ge=1, le=1000)] = 100, offset: Annotated[int, Query(ge=0)] = 0) -> Any:
+    where, values = ("WHERE job_id = ?", [job_id]) if job_id else ("", [])
+    rows = f"SELECT {', '.join(LOG_COLUMNS)} FROM audit_log {where} ORDER BY id DESC"
+    if format == "csv":
+        text = io.StringIO()
+        out = csv.writer(text)
+        out.writerow(LOG_COLUMNS)
+        out.writerows([_cell(value) for value in row] for row in conn.execute(rows, values))
+        return Response("\ufeff" + text.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="drive-auditor-history.csv"'})
+    total = conn.execute(f"SELECT COUNT(*) FROM audit_log {where}", values).fetchone()[0]
+    return {"total": total, "items": [dict(row) for row in conn.execute(f"{rows} LIMIT ? OFFSET ?", (*values, limit, offset))]}

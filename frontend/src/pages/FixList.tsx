@@ -3,20 +3,20 @@ import { useState } from "react";
 import type { FixEntry } from "../api/client";
 import { AccessSummary } from "../components/AccessSummary";
 import { FolderContents, ItemName } from "../components/FolderContents";
-import { Planned } from "../components/Planned";
+import { ActionButton } from "../components/Actions";
 import { Button, Card, Heading, Loaded, Message, RiskBadge } from "../components/ui";
-import { useChange, useData } from "../lib/data";
+import { useChange, useData, useShared } from "../lib/data";
 import { folderOf, plural } from "../lib/format";
 import { href } from "../lib/route";
 
 export function FixList() {
   const [open, setOpen] = useState<number>();
   const change = useChange();
+  const { openFile } = useShared();
   const state = useData<FixEntry[]>("/fix-list");
   return <>
-    <Heading title="Fix list">Folders, files and people you want to deal with. This list stays on your Mac. This version can't
-      change Drive, so nothing here has been fixed yet.</Heading>
-    {Boolean(state.data?.length) && <div className="mb-3"><Planned action="review" /></div>}
+    <Heading title="Fix list">Folders, files and people you want to deal with. This list stays on your Mac. Open an item to
+      change one person's access.</Heading>
     <Card className="overflow-hidden"><Loaded state={state}>
       {!state.data?.length ? <Message title="Your fix list is empty">Choose "Add to fix list" beside a file, folder, link or
         person.</Message> : <ul>{state.data.map((entry) => <li key={entry.id}
@@ -32,6 +32,11 @@ export function FixList() {
         </div>
         {entry.file && <><RiskBadge value={entry.file.risk} /><div className="basis-52"><AccessSummary file={entry.file} />
           {!entry.file.can_share && <p className="text-xs text-soft">You can't change this sharing</p>}</div></>}
+        {entry.kind !== "file" ? <ActionButton action="removeEverywhere" request={{ action: "remove",
+            ...(entry.kind === "email" ? { emails: [entry.value] } : { domain: entry.value }) }} />
+          : entry.file && <>{entry.file.owned_by_me && entry.file.permissions.some((p) => p.type === "anyone")
+            && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [entry.value] }} />}
+            <Button onClick={() => openFile(entry.value)}>Open</Button></>}
         <input defaultValue={entry.note} placeholder="Add a note" aria-label="Note" maxLength={500}
           onBlur={(event) => event.target.value !== entry.note
             && change(`/fix-list/${entry.id}`, "PATCH", { note: event.target.value }, "Note saved.")}

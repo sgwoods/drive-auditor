@@ -29,6 +29,7 @@ class Settings:
     read_requests_per_second: float = 10.0
     write_requests_per_second: float = 5.0
     gemini_model: str = "gemini-2.5-flash"
+    backup_folder: str = ""
 
 
 def home() -> Path:
@@ -103,6 +104,13 @@ def load_settings() -> Settings:
     if settings.read_requests_per_second <= 0 or settings.write_requests_per_second <= 0:
         raise ConfigError(f"{path}: request rates must be above zero.")
     return settings
+
+
+def save_setting(name: str, value: object) -> None:
+    load_settings()  # Never build on a file that is already broken.
+    path = ensure_home() / "config.json"
+    raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    write_private_json(path, {**raw, name: value})
 
 
 def permission_problems() -> list[str]:

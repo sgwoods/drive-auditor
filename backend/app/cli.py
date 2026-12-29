@@ -1,15 +1,16 @@
-"""Command line for sign-in and sync. It never changes anything in Google Drive."""
+"""Command line for sign-in and sync. Changes to Drive are only made from the web page."""
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import sys
 import threading
 import webbrowser
 from pathlib import Path
 
-from . import auth, config, db, secret_store, sync, tasks
+from . import auth, backup, config, db, secret_store, sync, tasks
 from .drive_client import DriveError, ReauthRequired
 
 
@@ -22,7 +23,7 @@ def _client_import(args: argparse.Namespace) -> int:
 
 def _auth_add(args: argparse.Namespace) -> int:
     print("Your browser will open so you can sign in to Google.")
-    meta = auth.sign_in(args.profile, args.label)
+    meta = auth.sign_in(args.profile, args.label, args.changes)
     print(f"Signed in. Profile '{meta['slug']}' is {meta['email']}.")
     return 0
 
@@ -114,16 +115,80 @@ def _check(args: argparse.Namespace) -> int:
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from .access import Access
     from .main import HOST, PORT, create_app
     config.ensure_home()
     address = f"http://{HOST}:{PORT}"
-    print(f"Drive Auditor is at {address}. Press Control-C to stop.")
+
+    def link(key: str) -> str:
+        return f"{address}/open?key={key}"
+
+    access = Access(lambda key: print(f"To use another browser, open this link there:\n  {link(key)}", flush=True))
+    print(f"Drive Auditor is running. Press Control-C to stop.\nIf your browser doesn't open, use this link once:"
+          f"\n  {link(access.link_key)}", flush=True)
     if not args.no_browser:
-        timer = threading.Timer(1.0, webbrowser.open, [address])
+        timer = threading.Timer(1.0, webbrowser.open, [link(access.link_key)])
         timer.daemon = True
         timer.start()
-    uvicorn.run(create_app(), host=HOST, port=PORT, log_level="warning", access_log=False,
+    uvicorn.run(create_app(access), host=HOST, port=PORT, log_level="warning", access_log=False,
                 server_header=False, timeout_graceful_shutdown=2)
+    return 0
+
+
+def _saved_code(typed: bool) -> str:
+    code = None if typed else secret_store.get_backup_code()
+    return code or getpass.getpass("Recovery code (it won't show as you type): ")
+
+
+def _backup_setup(args: argparse.Namespace) -> int:
+    folder = backup.check_folder(args.folder or backup.icloud_folder())
+    code = secret_store.get_backup_code()
+    if code is None:
+        code = backup.new_code()
+        print("This recovery code is the only way to open your backups if you lose this Mac.")
+        print("Save it in your password manager now. Don't paste it into a chat, a document or a screenshot.\n")
+        print(f"  {code}\n")
+        if input("Once it's saved, type its last four characters: ").strip().upper() != code[-4:]:
+            print("Those don't match, so nothing was set up. Run this again for a new code.", file=sys.stderr)
+            return 1
+        secret_store.set_backup_code(code)
+    config.save_setting("backup_folder", str(folder))
+    print(f"Backups will go to {folder}")
+    if not backup.leaves_this_mac(folder):
+        print("This folder seems to be on this Mac's own disk. Choose cloud storage or another disk to survive losing the Mac.")
+    return _backup_now(args)
+
+
+def _backup_now(args: argparse.Namespace) -> int:
+    for meta in auth.list_profiles():
+        path = backup.create(meta["slug"])
+        print(f"Backed up '{meta['slug']}' and read it back: {path.name}")
+    return 0
+
+
+def _describe_backup(found: dict) -> str:
+    return (f"{found['meta']['email']}, made {found['created_at']}: {found['files']} files, {found['changes']} recorded changes,"
+            f" {found['collections']} collections, {found['fix_list']} on the fix list")
+
+
+def _backup_check(args: argparse.Namespace) -> int:
+    paths = [args.file] if args.file else [backup.newest(meta["slug"]) for meta in auth.list_profiles()]
+    for path in paths:
+        print(f"{path.name} restores correctly.\n  {_describe_backup(backup.inspect(path, _saved_code(args.type_code)))}")
+    return 0
+
+
+def _backup_restore(args: argparse.Namespace) -> int:
+    code = _saved_code(args.type_code)
+    print(_describe_backup(backup.inspect(args.file, code)))
+    if input("Replace what's on this Mac with this backup? Type yes: ").strip().lower() != "yes":
+        print("Nothing was changed.")
+        return 1
+    slug = backup.restore(args.file, code)["meta"]["slug"]
+    if secret_store.get_backup_code() is None:
+        secret_store.set_backup_code(code)
+    print(f"Restored. What it replaced is in ~/.drive-auditor/profiles/{slug}/snapshots/.")
+    print(f"Now run a full sync: drive-auditor sync full {slug}")
     return 0
 
 
@@ -135,7 +200,7 @@ def _positive(value: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="drive-auditor", description="Audit Google Drive sharing, read-only.")
+    parser = argparse.ArgumentParser(prog="drive-auditor", description="Audit Google Drive sharing.")
     commands = parser.add_subparsers(dest="command", required=True)
 
     client = commands.add_parser("client", help="manage the Google OAuth client")
@@ -149,6 +214,10 @@ def build_parser() -> argparse.ArgumentParser:
     add = account_commands.add_parser("add", help="sign in a new account, or renew an existing one")
     add.add_argument("profile")
     add.add_argument("--label")
+    allow = add.add_mutually_exclusive_group()
+    allow.add_argument("--allow-changes", dest="changes", action="store_true", default=None,
+                       help="ask Google for access that can change sharing")
+    allow.add_argument("--read-only", dest="changes", action="store_false", help="ask for names, details and sharing only")
     add.set_defaults(run=_auth_add)
     account_commands.add_parser("status", help="check every sign-in").set_defaults(run=_auth_status)
 
@@ -166,6 +235,19 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--no-browser", action="store_true", help="do not open the browser")
     serve.set_defaults(run=_serve)
 
+    saved = commands.add_parser("backup", help="encrypted backups")
+    saved_commands = saved.add_subparsers(dest="action", required=True)
+    setup = saved_commands.add_parser("setup", help="get a recovery code and make the first backup, in iCloud Drive unless you name a folder")
+    setup.add_argument("folder", type=Path, nargs="?", help="iCloud Drive if left out")
+    setup.set_defaults(run=_backup_setup)
+    saved_commands.add_parser("now", help="back up every account").set_defaults(run=_backup_now)
+    for name, needed, text, run in (("check", "?", "restore into a temporary folder, to prove it works", _backup_check),
+                                    ("restore", None, "replace an account's database with a backup", _backup_restore)):
+        command = saved_commands.add_parser(name, help=text)
+        command.add_argument("file", type=Path, nargs=needed)
+        command.add_argument("--type-code", action="store_true", help="type the recovery code instead of using the Keychain")
+        command.set_defaults(run=run)
+
     commands.add_parser("check", help="check file permissions and Keychain entries").set_defaults(run=_check)
     return parser
 
@@ -178,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     except ReauthRequired as exc:
         name = getattr(args, "profile", "<profile>")
         print(f"{exc} Sign in again with: drive-auditor auth add {name}", file=sys.stderr)
-    except (auth.AuthError, config.ConfigError, db.DatabaseError, DriveError,
+    except (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError,
             secret_store.SecretStoreError, sync.SyncError) as exc:
         print(exc, file=sys.stderr)
     except KeyboardInterrupt:

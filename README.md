@@ -3,8 +3,9 @@
 A local tool that reads who can open your Google Drive files and scores the risky ones.
 Everything it reads stays on your Mac. It is being built in phases (see `docs/DESIGN.md`).
 
-**Phases 1 and 2 are built:** sign-in, sync, risk scores, and a private web page for browsing it all. This version can only
-read file names, details and sharing. It can't open file contents or change anything in Drive.
+**Phases 1 and 2 are built:** sign-in, sync, risk scores, and a private web page for browsing it all. **The first part of
+Phase 3 is built too:** turning off link sharing, and removing or lowering a person's access, on items you own. It starts
+read-only, and Google won't let it change anything until you allow that.
 
 ## Set up
 
@@ -14,7 +15,7 @@ You need macOS, Python 3.12 or newer (`python3 --version`) and Node 20.19 or new
 make setup    # install what it needs, inside this folder
 make build    # build the web page
 make test
-make run      # open http://127.0.0.1:8765
+make run      # opens the page in your browser
 ```
 
 Run `make setup` and `make build` again after each update. If `python3` is too old, use `make setup PYTHON=python3.12`.
@@ -39,12 +40,14 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Collections | Related items gathered from several searches, wherever they are, so you can review them together |
 | People | Everyone given access, by person or domain, how far you trust them, and your own groups such as Family |
 | Links | Public and organization-wide links, grouped by where the sharing starts |
-| Fix list | What you want to deal with once this tool can make changes |
+| Fix list | What you want to deal with |
+| History | Every change made to sharing, with a download for spreadsheets |
 
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a whole word in the name), `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
 `is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
 
-Only this computer can open the page, and only while `make run` is running.
+Only this computer can open the page, and only while `make run` is running. Each run makes a new key, and `make run` opens your
+browser with it. To use another browser, open the link shown in the terminal. Each link works once.
 
 A collection can use words, people or both. Type part of a name or address to find people, even if the spelling is off, and add all of their addresses at once. As you add people, it suggests others who are on the same files. Nothing needs a typed command, though the ones above work there too.
 
@@ -61,6 +64,23 @@ until you tick **Preview files on hover**. A browser that blocks third-party coo
 message instead.
 
 Dashed buttons are a sketch of changes this tool will offer later. They do nothing yet.
+
+## Changing who can open things
+
+Do these once, before the first change:
+
+1. **Set up backups.** From `backend/`, run `.venv/bin/drive-auditor backup setup`. It uses iCloud Drive, or a folder you name.
+   Save the recovery code it shows in your password manager. Without it, a backup can't be opened on another Mac.
+2. **Allow changes.** Start any change on the page and choose **Allow changes with Google**. Google has no permission for sharing
+   alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
+   access, after you confirm. **Go back to read-only** is in the left menu.
+
+Every change shows a preview first: where the access starts, how many items follow, and what is left alone because someone else
+owns it. Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
+than the item you chose. After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
+needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
+
+There is no undo button. History keeps who had what access, so you can share again in Drive.
 
 The version and build time are at the bottom of the left menu. The last part of the version is the number of commits, and an old
 tab says when a newer build has replaced it.
@@ -80,16 +100,22 @@ Run these from `backend/`.
 | --- | --- |
 | `sync incremental <profile>` | Reads only what changed since the last sync |
 | `auth status` | Checks every sign-in |
+| `auth add <profile> --allow-changes` or `--read-only` | Signs in again with or without permission to change sharing |
+| `backup setup [folder]` | Creates the recovery code and makes the first backup |
+| `backup now` | Backs up every account |
+| `backup check [file]` | Restores the newest backup into a temporary folder, to prove it works |
+| `backup restore <file>` | Replaces an account's database with a backup. Add `--type-code` to type the recovery code |
 | `check` | Checks file permissions and that secrets are in the Keychain |
 
 ## Where things are kept
 
-- **macOS Keychain**, service `drive-auditor`: the OAuth client and one sign-in per account.
-- **`~/.drive-auditor/`**: one database per account, your trust levels, groups, collections and fix list, and settings. Only your user can open it. It is not backed up by this tool yet.
+- **macOS Keychain**, service `drive-auditor`: the OAuth client, one sign-in per account, and the backup recovery code.
+- **`~/.drive-auditor/`**: one database per account, your trust levels, groups, collections and fix list, and settings. Only your user can open it.
+- **Your backup folder**: one encrypted file per backup, the newest 30 for each account. They hold file names, people's addresses and your notes, but no file contents or sign-ins.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 
 Settings are optional, in `~/.drive-auditor/config.json` (make it private with `chmod 600`): `sensitive_words`,
-`read_requests_per_second`, `write_requests_per_second`, `gemini_model`.
+`read_requests_per_second`, `write_requests_per_second`, `gemini_model`, `backup_folder`.
 
 ## Safety standard
 

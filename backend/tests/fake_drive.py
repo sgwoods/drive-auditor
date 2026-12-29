@@ -1,0 +1,91 @@
+"""A stand-in for Google Drive that passes sharing down from folders, as the real one does. All data is made up."""
+
+from app.drive_client import DriveError
+from test_sync import ME, OWNER, FakeDrive, item
+
+RANK = {"reader": 0, "commenter": 1, "writer": 2, "owner": 3}
+
+
+class SharingDrive(FakeDrive):
+    """`direct` holds what was granted on each item itself. Everything else comes from the folders above."""
+
+    def __init__(self, email=ME):
+        super().__init__(email=email)
+        self.items, self.direct = {}, {}
+        self.changed, self.errors, self.after = [], {}, None
+        self.lag = {}  # How many more reads of an item still show its old access.
+        self.stale = {}
+
+    def add(self, file_id, *grants, parent="root", owner=None, folder=False, **extra):
+        self.items[file_id] = {"parent": parent, "folder": folder, "owner": owner, "extra": extra}
+        self.direct[file_id] = {grant["id"]: dict(grant) for grant in grants}
+
+    def access(self, file_id):
+        found, place, direct = {}, file_id, True
+        while place in self.items:
+            for grant in self.direct[place].values():
+                known = found.setdefault(grant["id"], {**grant, "permissionDetails": []})
+                known["permissionDetails"].append({"role": grant["role"], "inherited": not direct})
+                if RANK[grant["role"]] > RANK[known["role"]]:
+                    known["role"] = grant["role"]
+            place, direct = self.items[place]["parent"], False
+        owner = self.items[file_id]["owner"]
+        first = OWNER if owner is None else {"id": f"p-{owner}", "type": "user", "role": "owner", "emailAddress": owner}
+        found[first["id"]] = first
+        return list(found.values())
+
+    @property
+    def files(self):
+        listed = []
+        for file_id, entry in self.items.items():
+            permissions = [{k: v for k, v in grant.items() if k != "permissionDetails"} for grant in self.access(file_id)]
+            owner = entry["owner"]
+            mine = owner is None
+            listed.append(item(file_id, parent=entry["parent"], folder=entry["folder"], permissions=permissions, **{
+                **({} if mine else {"ownedByMe": False, "owners": [{"emailAddress": owner}]}), **entry["extra"]}))
+        return listed
+
+    @files.setter
+    def files(self, value):
+        pass
+
+    def _fail(self, call):
+        error = self.errors.get(call)
+        if isinstance(error, list):
+            error = error.pop(0) if error else None
+        if error:
+            raise error
+
+    def current_access(self, file_id):
+        self._fail(("read", file_id))
+        if file_id not in self.items:
+            raise DriveError("gone", 404)
+        if self.lag.get(file_id):
+            self.lag[file_id] -= 1
+            return self.items[file_id]["owner"] is None, self.stale[file_id]
+        return self.items[file_id]["owner"] is None, self.access(file_id)
+
+    def freeze(self, file_id, reads):
+        self.lag[file_id], self.stale[file_id] = reads, self.access(file_id)
+
+    def _change(self, name, file_id, permission_id):
+        self._fail((name, file_id))
+        if permission_id not in {grant["id"] for grant in self.access(file_id)}:
+            raise DriveError("not found", 404)
+        if permission_id not in self.direct[file_id]:
+            raise DriveError("inherited", 403, {"cannotModifyInheritedPermission"})
+
+    def delete_permission(self, file_id, permission_id):
+        self._change("delete", file_id, permission_id)
+        del self.direct[file_id][permission_id]
+        self._done("delete", file_id, permission_id)
+
+    def update_role(self, file_id, permission_id, role):
+        self._change("update", file_id, permission_id)
+        self.direct[file_id][permission_id]["role"] = role
+        self._done(role, file_id, permission_id)
+
+    def _done(self, *change):
+        self.changed.append(change)
+        if self.after:
+            self.after(*change)

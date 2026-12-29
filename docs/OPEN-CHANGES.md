@@ -33,18 +33,32 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Several addresses | Not covered | `linked_addresses`, with `/api/people/links`. Trust and groups are saved for each address | One person can have several accounts. Likely matches are suggested, and only the owner links them. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
 
+## How Phase 3 differs from DESIGN.md
+
+The first part covers turning off link sharing, and removing or lowering a person's or domain's access, on items the account owns.
+
+| Area | Design | Phase 3 build | Why |
+| --- | --- | --- | --- |
+| Wider access | `drive` scope from the start | Asked for separately, after an explanation, and can be given up again | Google has no narrower scope that can change sharing. |
+| Page key | Not covered | `make run` opens a link that works once and sets a cookie for that run | The page can now change Drive, so being on this Mac isn't enough. |
+| Backup | Local snapshot | Also an encrypted copy in the owner's backup folder, read back before the job starts. No backup, no change | The database holds the only history. |
+| Items below a folder | Delete each one | One change where the access starts. Every item below is read again, and changed only if it was also shared by itself | Drive can't remove inherited access from an item, and an old sync can't tell the two apart. |
+| 404 | `removed_via_parent` | Recorded only after reading the item again | 404 also means lost access or a deleted file. |
+| Drive lagging behind | Not covered | Items that still show the old access are read again for about a minute, then reported | Changes to a folder take time to reach everything inside. |
+| Trouble reaching Google | Retry | After the retries, the job pauses and can be continued | Better than marking everything after it as failed. |
+| Crash | Not covered | An item is marked `started` before Drive is asked. Unfinished jobs open as paused and check that item first | A change can't go unrecorded. |
+| Who | Owned or shareable items | Owned items only. Others are listed with their owner | The safest first step. |
+| `change_role` | Any role | Can only lower access | Raising access isn't a fix. |
+| Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
+| Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a share, own copies | |
+
 ## Known limits
 
-- Any program or person using this Mac while Drive Auditor runs can open its page. Phase 3 should add a sign-in key before it can change Drive.
 
 - The file listing uses Drive's default search. Shared drive files the account has never opened may be missing.
 - Only the account's own address is trusted at first, so every other person counts as external until they are marked as trusted on the People page.
 
 ## Open design questions
 
-1. Phase 3 writes to `drive.db`, which holds the only audit log. An encrypted backup and restore command should come first.
-2. Phase 3, HTTP 404 on delete: re-read the permissions before recording `removed_via_parent`, since 404 also means lost access or a deleted file.
-3. Phase 3 has pause and cancel endpoints but no resume endpoint.
-4. Phase 3 safety: record an item as started before calling Drive, so a crash can't leave a change unlogged.
-5. Files shared with the owner by other people: whether to offer leaving the share or making an own copy. A copy reads file contents on Google's side, so check it against invariant 1.
-6. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.
+1. Files shared with the owner by other people: whether to offer leaving the share or making an own copy. A copy reads file contents on Google's side, so check it against invariant 1.
+2. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.

@@ -1,7 +1,7 @@
 import type { FileDetail } from "../api/client";
 import { FileTable } from "../components/FileTable";
 import { FolderTree } from "../components/FolderTree";
-import { Planned } from "../components/Planned";
+import { Planned } from "../components/Actions";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { useRoute } from "../lib/route";
