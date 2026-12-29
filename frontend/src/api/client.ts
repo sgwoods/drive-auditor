@@ -68,11 +68,18 @@ export interface JobPlace {
   message: string | null;
   /** Items inside that lose or change this access with it. */
   below: number;
+  below_others: number;
+  reach: "chosen" | "inside" | "above";
+  owner: string | null;
+  owned_by_me: number;
 }
 export interface Job extends JobSummary {
   places: JobPlace[];
   place_count: number;
-  skipped: { reason: "not_owner" | "shared_drive" | "from_other_folder"; owner: string; count: number; example: string }[];
+  /** One for each place that can't be changed, with how many items it covers. */
+  skipped: { reason: string; file_id: string; name: string; owner: string | null; owned_by_me: number; count: number }[];
+  /** Items that would change but belong to someone else. */
+  others: { owner: string; count: number }[];
   results: Record<string, number>;
   problems: { file_id: string; name: string; path: string; status: string; message: string | null }[];
   last_sync_at: string | null;

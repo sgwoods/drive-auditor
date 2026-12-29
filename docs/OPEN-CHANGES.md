@@ -35,7 +35,7 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 
 ## How Phase 3 differs from DESIGN.md
 
-The first part covers turning off link sharing, and removing or lowering a person's or domain's access, on items the account owns.
+The first part covers turning off link sharing, and removing or lowering a person's or domain's access.
 
 | Area | Design | Phase 3 build | Why |
 | --- | --- | --- | --- |
@@ -47,7 +47,8 @@ The first part covers turning off link sharing, and removing or lowering a perso
 | Drive lagging behind | Not covered | Items that still show the old access are read again for about a minute, then reported | Changes to a folder take time to reach everything inside. |
 | Trouble reaching Google | Retry | After the retries, the job pauses and can be continued | Better than marking everything after it as failed. |
 | Crash | Not covered | An item is marked `started` before Drive is asked. Unfinished jobs open as paused and check that item first | A change can't go unrecorded. |
-| Who | Owned or shareable items | Owned items only. Others are listed with their owner | The safest first step. |
+| Files others own | Changed if shareable | Changed if shareable, with the owners named in the preview. The rest are listed with who to ask | The owner asked for this after trying owned items only. |
+| Own access | Not covered | On someone else's file, a link, group or domain is left alone if this account isn't also named itself | Turning it off could lock the account out. |
 | `change_role` | Any role | Can only lower access | Raising access isn't a fix. |
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
 | Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a share, own copies | |

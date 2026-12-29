@@ -4,7 +4,7 @@ A local tool that reads who can open your Google Drive files and scores the risk
 Everything it reads stays on your Mac. It is being built in phases (see `docs/DESIGN.md`).
 
 **Phases 1 and 2 are built:** sign-in, sync, risk scores, and a private web page for browsing it all. **The first part of
-Phase 3 is built too:** turning off link sharing, and removing or lowering a person's access, on items you own. It starts
+Phase 3 is built too:** turning off link sharing, and removing or lowering a person's access. It starts
 read-only, and Google won't let it change anything until you allow that.
 
 ## Set up
@@ -75,8 +75,9 @@ Do these once, before the first change:
    alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
    access, after you confirm. **Go back to read-only** is in the left menu.
 
-Every change shows a preview first: where the access starts, how many items follow, and what is left alone because someone else
-owns it. Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
+Every change shows a preview first: where the access starts, how many items follow, and whose files they are, and what can't
+be changed and who to ask. Sharing on files other people own can change wherever Google lets your account manage it, unless your own
+access depends on it. Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
 than the item you chose. After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 

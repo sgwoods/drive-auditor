@@ -62,8 +62,11 @@ class SharingDrive(FakeDrive):
             raise DriveError("gone", 404)
         if self.lag.get(file_id):
             self.lag[file_id] -= 1
-            return self.items[file_id]["owner"] is None, self.stale[file_id]
-        return self.items[file_id]["owner"] is None, self.access(file_id)
+            return self.items[file_id]["owner"] is None, self.can_share(file_id), self.stale[file_id]
+        return self.items[file_id]["owner"] is None, self.can_share(file_id), self.access(file_id)
+
+    def can_share(self, file_id):
+        return self.items[file_id]["extra"].get("capabilities", {"canShare": True})["canShare"]
 
     def freeze(self, file_id, reads):
         self.lag[file_id], self.stale[file_id] = reads, self.access(file_id)
@@ -72,6 +75,8 @@ class SharingDrive(FakeDrive):
         self._fail((name, file_id))
         if permission_id not in {grant["id"] for grant in self.access(file_id)}:
             raise DriveError("not found", 404)
+        if not self.can_share(file_id):
+            raise DriveError("refused", 403, {"insufficientFilePermissions"})
         if permission_id not in self.direct[file_id]:
             raise DriveError("inherited", 403, {"cannotModifyInheritedPermission"})
 

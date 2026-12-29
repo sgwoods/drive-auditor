@@ -34,7 +34,7 @@ export function FixList() {
           {!entry.file.can_share && <p className="text-xs text-soft">You can't change this sharing</p>}</div></>}
         {entry.kind !== "file" ? <ActionButton action="removeEverywhere" request={{ action: "remove",
             ...(entry.kind === "email" ? { emails: [entry.value] } : { domain: entry.value }) }} />
-          : entry.file && <>{entry.file.owned_by_me && entry.file.permissions.some((p) => p.type === "anyone")
+          : entry.file && <>{entry.file.can_share && entry.file.permissions.some((p) => p.type === "anyone")
             && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [entry.value] }} />}
             <Button onClick={() => openFile(entry.value)}>Open</Button></>}
         <input defaultValue={entry.note} placeholder="Add a note" aria-label="Note" maxLength={500}

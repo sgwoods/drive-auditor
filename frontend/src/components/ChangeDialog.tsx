@@ -12,23 +12,27 @@ export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | 
   return job.link ? "Stop link sharing" : `Remove access for ${who}`;
 }
 
-const SKIPPED = {
-  not_owner: (owner: string) => `owned by ${owner || "someone else"}`,
-  shared_drive: () => "in a shared drive",
-  from_other_folder: (owner: string) => `shared through a folder owned by ${owner || "someone else"}`,
-};
+type Skipped = Job["skipped"][number];
+function whyNot({ reason, owner, owned_by_me }: Skipped): string {
+  if (reason === "own_access") return "Your own access depends on this, so changing it could lock you out.";
+  if (reason === "shared_drive") return "This comes from a shared drive. Its managers can change it.";
+  if (owned_by_me) return "Google won't let you change this.";
+  return owner ? `Ask ${owner}, who owns it.` : "Only its owner can change it.";
+}
 const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed",
   removed_via_parent: "Done", changed_via_parent: "Done" };
 
-function Place({ place, chosen, preview }: { place: JobPlace; chosen: boolean; preview: boolean }) {
+function Place({ place, preview }: { place: JobPlace; preview: boolean }) {
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
     <div className="min-w-0 flex-1">
       <p className="font-medium [overflow-wrap:anywhere]">{place.name}</p>
       <p className="text-xs text-soft [overflow-wrap:anywhere]">{folderOf(place.path)}</p>
+      {!place.owned_by_me && <p className="text-xs text-mid [overflow-wrap:anywhere]">Owned by {place.owner ?? "a shared drive"}</p>}
       {place.below > 0 && <p className="mt-0.5 flex items-center gap-1 text-xs"><CornerDownRight size={12} aria-hidden />
-        Also applies to {plural(place.below, "item")} inside</p>}
-      {!chosen && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
+        Also applies to {plural(place.below, "item")} inside{place.below_others > 0 && `, ${count(place.below_others)} owned by other people`}</p>}
+      {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
+      {preview && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
       {!preview && place.message && <p className="mt-0.5 text-xs text-mid">{place.message}</p>}
     </div>
     <p className="basis-40 text-right text-xs text-soft [overflow-wrap:anywhere]">{place.type === "anyone" ? "Anyone with the link" : place.who ?? "No visible address"}
@@ -118,7 +122,6 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
-  const chosen = new Set(request?.file_ids);
   return <dialog ref={panel} aria-label="Change sharing" onCancel={(event) => { event.preventDefault(); onClose(); }}
     className="m-auto max-h-[90dvh] w-full max-w-2xl rounded-lg border border-line bg-card text-ink shadow-xl backdrop:bg-black/40">
     <div className="p-5">
@@ -140,16 +143,20 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             : "There's nothing here that Drive Auditor can change."} <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : <p className="mt-3">{job.status === "completed" ? "Finished. " : job.status === "cancelled" ? "Stopped. " : "Paused. "}
             {plural(job.succeeded, "item")} done of {count(job.total)}{job.failed ? `, ${count(job.failed)} not changed` : ""}. {job.message}</p>}
+        {preview && job.others.length > 0 && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid [overflow-wrap:anywhere]">
+          {plural(job.others.reduce((sum, item) => sum + item.count, 0), "item")} here {job.others.length === 1 && job.others[0]!.count === 1 ? "belongs" : "belong"} to other
+          people: {job.others.slice(0, 4).map((item) => `${item.owner || "a shared drive"} (${count(item.count)})`).join(", ")}{job.others.length > 4
+            && ` and ${plural(job.others.length - 4, "other owner")}`}. Google lets you change their sharing, and the owners can turn it back on.</p>}
         {job.places.length > 0 && <ul className="mt-3 max-h-72 overflow-y-auto rounded-md border border-line">
-          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} chosen={!preview || !chosen.size || chosen.has(place.file_id)} />)}
+          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{job.problems.map((item, at) => <li key={at} className="[overflow-wrap:anywhere]">
             <strong>{item.name}</strong> {item.message ?? RESULT[item.status]}</li>)}</ul></div>}
-        {job.skipped.length > 0 && <div className="mt-3 text-soft"><p className="font-medium text-ink">Left alone</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{job.skipped.slice(0, 8).map((group, at) => <li key={at} className="[overflow-wrap:anywhere]">
-            {plural(group.count, "item")} {SKIPPED[group.reason](group.owner)}, such as {group.example}</li>)}
-            {job.skipped.length > 8 && <li>and more from {plural(job.skipped.length - 8, "other owner")}</li>}</ul></div>}
+        {job.skipped.length > 0 && <div className="mt-3"><p className="font-medium">You can't change {count(job.skipped.length)} of these</p>
+          <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{job.skipped.map((item) => <li key={`${item.file_id} ${item.reason}`}
+            className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
+            <span className="block text-soft">{whyNot(item)}</span></li>)}</ul></div>}
         {preview && job.total > 0 && !ready && <Setup profile={profile} onAllow={onAllow} />}
         {preview && job.total > 0 && ready && <p className="mt-3 text-xs text-soft">There's no undo button. History records who had what access, so
           you can share again in Drive if you need to. An encrypted backup is saved first.</p>}

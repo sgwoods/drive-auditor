@@ -42,7 +42,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
               href={href("files", { source_id: share.source_id, permission_id: share.permission_id, source_name: share.name })}>
               {plural(share.item_count, "item")}<ChevronRight size={14} /></a> : <span className="text-soft">Only this</span>}
           </div>
-          <span className="w-8">{share.can_share && share.owned_by_me && <ActionButton iconOnly
+          <span className="w-8">{share.can_share && <ActionButton iconOnly
             action={share.type === "anyone" ? "stopLink" : "removePerson"} request={{ action: "remove", file_ids: [share.source_id],
               ...(share.type === "anyone" ? { link: true } : { permission_id: share.permission_id }) }} />}</span>
           <Button kind={share.on_fix_list ? "quiet" : "plain"} disabled={share.on_fix_list}

@@ -156,14 +156,14 @@ class DriveChanger(DriveClient):
         super().__init__(credentials, requests_per_second, service)
         self._change_interval = 1.0 / changes_per_second
 
-    def current_access(self, file_id: str) -> tuple[bool, list[dict[str, Any]]]:
-        """Whether this account owns the item right now, and who can open it."""
+    def current_access(self, file_id: str) -> tuple[bool, bool, list[dict[str, Any]]]:
+        """Whether this account owns the item right now, whether it may change its sharing, and who can open it."""
         item = self._execute(self._service.files().get(
-            fileId=file_id, supportsAllDrives=True, fields=f"ownedByMe,permissions({PERMISSION_FIELDS})"))
+            fileId=file_id, supportsAllDrives=True, fields=f"ownedByMe,capabilities(canShare),permissions({PERMISSION_FIELDS})"))
         permissions = item.get("permissions")
         if permissions is None or len(permissions) >= 100:  # Drive shortens long lists here.
             permissions = self.list_permissions(file_id)
-        return bool(item.get("ownedByMe")), permissions
+        return bool(item.get("ownedByMe")), bool((item.get("capabilities") or {}).get("canShare")), permissions
 
     def delete_permission(self, file_id: str, permission_id: str) -> None:
         self._change(self._service.permissions().delete(

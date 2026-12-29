@@ -18,6 +18,8 @@ LINK_EDIT = {**ANYONE, "role": "writer"}
 SAM = user("sam@partner.example", "writer")
 KIM = user("kim@friend.example")
 LEE = "lee@other.example"
+MYSELF = {**user(ME, "writer"), "id": "p-me-too"}
+LOCKED = {"capabilities": {"canShare": False}}
 
 
 @pytest.fixture
@@ -30,8 +32,9 @@ def drive():
     fake.add("map", ANYONE, parent="trip")         # Shared by itself, but looks the same as the folder's link.
     fake.add("lees", parent="trip", owner=LEE)     # Someone else's file inside the folder.
     fake.add("letter", KIM, SAM)
-    fake.add("shared", ANYONE, SAM, parent=None, owner=LEE, folder=True)
+    fake.add("shared", ANYONE, SAM, parent=None, owner=LEE, folder=True, **LOCKED)
     fake.add("mine-inside", parent="shared")
+    fake.add("open-theirs", ANYONE, SAM, MYSELF, parent=None, owner=LEE)  # Lee lets editors manage sharing.
     return fake
 
 
@@ -73,19 +76,22 @@ def test_a_plan_changes_nothing_and_covers_what_follows(synced, drive):
     shown = remediation.describe(synced, remediation.get_job(synced, job_id))
     assert (shown["status"], shown["total"], shown["place_count"]) == ("dry_run", 6, 2)
     assert [(place["file_id"], place["below"]) for place in shown["places"]] == [("trip", 4), ("ticket", 0)]
+    assert [place["reach"] for place in shown["places"]] == ["chosen", "inside"]
 
 
 def test_choosing_an_item_goes_up_to_where_the_sharing_starts(synced):
     found = items(synced, remediation.plan(synced, link_off("beach")))
     assert found["trip"]["action"] == "delete_permission"
+    job = synced.execute("SELECT * FROM jobs").fetchone()
+    assert [place["reach"] for place in remediation.describe(synced, job)["places"]] == ["above"]
     assert "ticket" not in found  # Its own separate link was not chosen and does not follow from the folder.
 
 
-def test_what_others_own_is_left_alone_with_a_reason(synced):
+def test_what_google_wont_let_you_change_is_left_alone_with_a_reason(synced):
     job_id = remediation.plan(synced, Request("remove", emails=["SAM@partner.example"]))
     found = items(synced, job_id)
-    assert (found["shared"]["action"], found["shared"]["skip_reason"], found["shared"]["status"]) == ("skip", "not_owner", "skipped")
-    assert found["mine-inside"]["skip_reason"] == "from_other_folder"
+    assert (found["shared"]["action"], found["shared"]["skip_reason"], found["shared"]["status"]) == ("skip", "not_allowed", "skipped")
+    assert found["mine-inside"]["skip_reason"] == "not_allowed"
     assert found["letter"]["action"] == "delete_permission"
     job = remediation.get_job(synced, job_id)
     assert (job["total_items"], job["skipped_items"], job["actionable_items"]) == (len(found), 2, len(found) - 2)
@@ -110,8 +116,8 @@ def test_unclear_requests_are_refused(synced, request_):
 
 
 def test_owners_are_never_part_of_a_plan(synced):
-    with pytest.raises(JobError):
-        remediation.plan(synced, Request("remove", emails=[ME]))
+    found = items(synced, remediation.plan(synced, Request("remove", emails=[ME])))
+    assert {file_id: row["action"] for file_id, row in found.items()} == {"open-theirs": "skip"}
     found = items(synced, remediation.plan(synced, Request("remove", domain="partner.example")))
     assert all(row["old_role"] != "owner" for row in found.values())
 
@@ -129,7 +135,7 @@ def test_link_sharing_ends_everywhere_it_was_shown_to(synced, drive):
         assert not has(drive, file_id, ANYONE)
     assert has(drive, "beach", SAM) and has(drive, "shared", ANYONE)
     left = {row[0] for row in synced.execute("SELECT file_id FROM permissions WHERE type = 'anyone'")}
-    assert left == {"shared", "mine-inside"}
+    assert left == {"shared", "mine-inside", "open-theirs"}
     log = synced.execute("SELECT file_id, old_role, status FROM audit_log ORDER BY id").fetchall()
     assert len(log) == 6 and tuple(log[0]) == ("trip", "reader", "succeeded")
     assert synced.execute("SELECT succeeded_items FROM jobs").fetchone()[0] == 6
@@ -146,7 +152,7 @@ def test_scores_and_sharing_follow_the_change(synced, drive):
 def test_lowering_a_person_applies_below(synced, drive):
     job_id = remediation.plan(synced, Request("change_role", new_role="reader", emails=[SAM["emailAddress"]]))
     assert run(synced, drive, job_id) == "completed"
-    assert set(drive.changed) == {("reader", "trip", SAM["id"]), ("reader", "letter", SAM["id"])}
+    assert set(drive.changed) == {("reader", "trip", SAM["id"]), ("reader", "letter", SAM["id"]), ("reader", "open-theirs", SAM["id"])}
     assert statuses(synced, job_id)["beach"] == "changed_via_parent"
     roles = dict(synced.execute("SELECT file_id, role FROM permissions WHERE permission_id = ?", (SAM["id"],)).fetchall())
     assert roles["beach"] == "reader" and roles["shared"] == "writer"
@@ -159,9 +165,44 @@ def test_drive_is_read_again_before_each_change(synced, drive):
     assert drive.changed == [] and statuses(synced, job_id) == {"letter": "skipped"}
 
 
+def test_sharing_on_other_peoples_files_changes_where_google_allows_it(synced, drive):
+    drive.add("lees-own-link", ANYONE, MYSELF, parent="trip", owner=LEE)
+    full(synced, client=drive)
+    job_id = remediation.plan(synced, link_off("trip", "open-theirs", "shared"))
+    shown = remediation.describe(synced, remediation.get_job(synced, job_id))
+    assert shown["others"] == [{"owner": LEE, "count": 3}]
+    places = {place["file_id"]: place for place in shown["places"]}
+    assert (places["open-theirs"]["owner"], places["open-theirs"]["owned_by_me"]) == (LEE, 0)
+    assert (places["trip"]["below"], places["trip"]["below_others"]) == (5, 2)
+    assert [(entry["name"], entry["owner"], entry["reason"], entry["count"]) for entry in shown["skipped"]] == [
+        ("shared", LEE, "not_allowed", 2)]
+    assert run(synced, drive, job_id) == "completed"
+    assert not has(drive, "open-theirs", ANYONE) and not has(drive, "lees-own-link", ANYONE) and has(drive, "shared", ANYONE)
+
+
+def test_your_own_way_in_is_never_removed(synced, drive):
+    drive.add("only-by-link", LINK_EDIT, parent=None, owner=LEE)
+    full(synced, client=drive)
+    found = items(synced, remediation.plan(synced, link_off("only-by-link")))
+    assert found["only-by-link"]["skip_reason"] == "own_access"
+    found = items(synced, remediation.plan(synced, Request("remove", permission_id="p-me-too", file_ids=["open-theirs"])))
+    assert found["open-theirs"]["skip_reason"] == "own_access"
+    job_id = remediation.plan(synced, link_off("open-theirs"))
+    del drive.direct["open-theirs"]["p-me-too"]  # Lee took it away after the preview.
+    run(synced, drive, job_id)
+    assert drive.changed == [] and statuses(synced, job_id) == {"open-theirs": "skipped"}
+
+
+def test_an_item_google_wont_show_is_not_called_a_failure(synced, drive):
+    job_id = remediation.plan(synced, link_off("trip"))
+    drive.errors["read", "lees"] = DriveError("refused", 403, {"insufficientFilePermissions"})
+    assert run(synced, drive, job_id) == "completed"
+    assert statuses(synced, job_id)["lees"] == "skipped" and remediation.get_job(synced, job_id)["failed_items"] == 0
+
+
 def test_an_item_that_changed_hands_is_left_alone(synced, drive):
     job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["letter"]))
-    drive.items["letter"]["owner"] = LEE
+    drive.items["letter"].update(owner=LEE, extra=LOCKED)
     run(synced, drive, job_id)
     assert drive.changed == [] and statuses(synced, job_id) == {"letter": "skipped"}
     assert synced.execute("SELECT COUNT(*) FROM permissions WHERE file_id = 'letter' AND permission_id = ?", (SAM["id"],)).fetchone()[0]
@@ -253,7 +294,7 @@ def test_the_changer_sends_only_the_change(monkeypatch):
             sent.append((name, kwargs))
 
         def execute(self):
-            return {"ownedByMe": True, "permissions": [ANYONE]}
+            return {"ownedByMe": True, "capabilities": {"canShare": True}, "permissions": [ANYONE]}
 
     class Service:
         def permissions(self):
@@ -262,7 +303,7 @@ def test_the_changer_sends_only_the_change(monkeypatch):
         def files(self):
             return type("F", (), {"get": lambda s, **k: Call("get", **k)})()
     client = DriveChanger(None, 1000, 1000, service=Service())
-    assert client.current_access("a") == (True, [ANYONE])
+    assert client.current_access("a") == (True, True, [ANYONE])
     client.delete_permission("a", "p")
     client.update_role("a", "p", "reader")
     assert "alt" not in sent[0][1] and "ownedByMe" in sent[0][1]["fields"]
@@ -290,12 +331,12 @@ def test_a_backup_is_encrypted_private_and_restores(saved, synced, drive, keycha
     assert ME.encode() not in path.read_bytes() and b"SQLite" not in path.read_bytes()
     code = secret_store.get_backup_code()
     found = backup.inspect(path, code.lower().replace("-", " "))
-    assert (found["files"], found["changes"]) == (9, 6)
+    assert (found["files"], found["changes"]) == (10, 6)
 
     synced.execute("DELETE FROM files")
     synced.execute("DELETE FROM audit_log")
     backup.restore(path, code)
-    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 10
     assert synced.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0] == 6
     assert synced.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0] == 1
     assert list((config.profile_dir("test") / "snapshots").glob("*before_restore.db"))
@@ -308,7 +349,7 @@ def test_a_backup_restores_on_an_empty_mac(saved, synced, monkeypatch, tmp_path)
     backup.restore(path, code)
     assert auth.get_profile("test")["email"] == ME
     with db.connect_readonly(config.db_path("test")) as copy:
-        assert copy.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+        assert copy.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 10
     assert config.permission_problems() == []
 
 
@@ -326,7 +367,7 @@ def test_wrong_codes_damage_and_other_accounts_are_refused(saved, synced):
     config.write_private_json(config.meta_path("test"), {"slug": "test", "email": "someone@else.example"})
     with pytest.raises(backup.BackupError, match="another account"):
         backup.restore(path, code)
-    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 10
 
 
 def test_a_damaged_database_is_set_aside_on_restore(saved, synced):
@@ -336,7 +377,7 @@ def test_a_damaged_database_is_set_aside_on_restore(saved, synced):
         part.write_bytes(b"not a database" * 400)
     backup.restore(path, code)
     with db.connect_readonly(config.db_path("test")) as copy:
-        assert copy.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 9
+        assert copy.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 10
     assert list((config.profile_dir("test") / "snapshots").glob("*_damaged.db"))
 
 

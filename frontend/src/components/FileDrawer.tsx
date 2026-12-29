@@ -45,7 +45,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
 
         <h3 className="mb-2 mt-6 font-semibold">Actions</h3>
         <div className="flex flex-wrap gap-2">
-          {file.owned_by_me && file.permissions.some((p) => p.type === "anyone")
+          {file.can_share && file.permissions.some((p) => p.type === "anyone")
             && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [file.id] }} />}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
@@ -66,7 +66,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
               : <span className="font-medium">{who(p)}</span>}
             <span className="flex shrink-0 items-center gap-2">
               <span className={p.type === "anyone" ? "text-mid" : "text-soft"}>{p.closed ? "account closed" : roleText[p.role]}</span>
-              {file.owned_by_me && file.can_share && p.role !== "owner" && <>
+              {file.can_share && p.email !== account && p.role !== "owner" && <>
                 {!p.closed && p.role !== "reader" && <ActionButton action="changeRole" iconOnly request={{ action: "change_role",
                   new_role: "reader", file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} />}
                 <ActionButton action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly request={{ action: "remove",
