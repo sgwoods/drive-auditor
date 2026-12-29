@@ -225,6 +225,10 @@ def _read_permissions(client: Any, item: dict[str, Any]) -> tuple[list[dict[str,
         raise
 
 
+PERMISSION_COLUMNS = ("file_id, permission_id, type, role, email_address, domain, display_name, allow_file_discovery, deleted,"
+                      " expiration_time, inherited, inherited_from")
+
+
 def _store(conn: sqlite3.Connection, client: Any, item: dict[str, Any], account: str, now: str) -> None:
     permissions, known = _read_permissions(client, item)
     owner = (item.get("owners") or [{}])[0]
@@ -247,10 +251,17 @@ def _store(conn: sqlite3.Connection, client: Any, item: dict[str, Any], account:
     conn.executemany("INSERT OR IGNORE INTO file_parents (file_id, parent_id) VALUES (?, ?)",
                      [(item["id"], parent) for parent in item.get("parents") or []])
     conn.executemany(
-        "INSERT OR REPLACE INTO permissions (file_id, permission_id, type, role, email_address, domain,"
-        " display_name, allow_file_discovery, deleted, expiration_time, inherited, inherited_from)"
+        f"INSERT OR REPLACE INTO permissions ({PERMISSION_COLUMNS})"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [_permission_row(item["id"], permission) for permission in permissions])
+
+
+def store_permission(conn: sqlite3.Connection, file_id: str, permission: dict[str, Any]) -> None:
+    """Save access that was just added. What is inside a folder also gets it, which only a full sync shows."""
+    known = conn.execute("SELECT 1 FROM permissions WHERE file_id = ? AND permission_id = ?", (file_id, permission["id"])).fetchone()
+    conn.execute(f"INSERT OR REPLACE INTO permissions ({PERMISSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", _permission_row(file_id, permission))
+    if not known and conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()[0]:
+        conn.execute("UPDATE sync_state SET needs_full_sync = 1")
 
 
 def _lower(value: str | None) -> str | None:

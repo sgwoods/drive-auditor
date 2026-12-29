@@ -2,7 +2,7 @@ import { ChevronRight, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { Page, Params, Share } from "../api/client";
 import { useChange, useData } from "../lib/data";
-import { folderOf, plural, roleText, who } from "../lib/format";
+import { folderOf, plural, roleText, who, yourAccess } from "../lib/format";
 import { href } from "../lib/route";
 import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
@@ -42,6 +42,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
               {share.closed ? (onePerson ? "Account closed" : `${who(share)}, account closed`)
                 : onePerson ? roleText[share.role].replace(/^./, (first) => first.toUpperCase())
                 : share.type === "anyone" ? `Anyone ${roleText[share.role]}` : `${who(share)} ${roleText[share.role]}`}</p>
+            <p className="text-xs text-soft">{yourAccess(share.my_access)}</p>
             {share.findable && <p className="text-xs text-mid">Can be found by searching</p>}
             {share.old && <p className="text-xs text-mid">Address no longer used</p>}
             {share.kept && <p className="text-xs text-accent">Public on purpose</p>}
@@ -52,7 +53,8 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
               href={href("files", { source_id: share.source_id, permission_id: share.permission_id, source_name: share.name })}>
               {plural(share.item_count, "item")}<ChevronRight size={14} /></a> : <span className="text-soft">Only this</span>}
           </div>
-          <span className="w-8">{share.can_share && <ActionButton iconOnly
+          <span className="flex min-w-8 justify-end gap-1">{share.my_access.can_add && <ActionButton iconOnly action="addMe" request={{ action: "add_me", file_ids: [share.source_id] }} />}
+            {share.can_share && <ActionButton iconOnly
             action={share.type === "anyone" ? "stopLink" : "removePerson"} request={{ action: "remove", file_ids: [share.source_id],
               ...(share.type === "anyone" ? { link: true } : { permission_id: share.permission_id }) }} />}</span>
           <Button kind={share.on_fix_list ? "quiet" : "plain"} disabled={share.on_fix_list}

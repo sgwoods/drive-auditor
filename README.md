@@ -93,7 +93,7 @@ Do these once, before the first change:
    Save the recovery code it shows in your password manager. Without it, a backup can't be opened on another Mac.
 2. **Allow changes.** Start any change on the page and choose **Allow changes with Google**. Google has no permission for sharing
    alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
-   access, and to make copies in your archive folder, after you confirm. **Go back to read-only** is in the left menu.
+   access, to make copies in your archive folder, and to add you by name if you ask, after you confirm. **Go back to read-only** is in the left menu.
 
 Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
 and who to ask. Sharing on files other people own can change wherever Google lets your account manage it, unless your own
@@ -127,6 +127,9 @@ refreshes by itself when you come back. For anything else you changed in Drive, 
 Drive Auditor never removes or lowers your own access. It recognises you by the id Google gives your account, whichever of your addresses a file
 uses, and checks it in Drive again just before each change. If you can change a file but Google doesn't show which person on it is you, nobody
 there is removed. It also leaves a link, a group or a domain alone when that could be your only way in.
+
+Lists about other people also show how you get in, such as **You: owner** or **You: only through the link**. If you can edit something only through
+a link or a group, **Add me by name** adds your own account, so turning the link off won't lock you out. It can't add anyone else.
 
 **People** lists your own addresses. If you have a second Google account, open its address there and choose **This is one of my own addresses**.
 

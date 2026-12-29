@@ -59,11 +59,14 @@ class Google:
     """Answers like Google's servers, so the real client and Google's own library both run."""
 
     def __init__(self, files):
-        self.files, self.asked = files, []
+        self.files, self.asked, self.sent = files, [], []
 
     def request(self, uri, method="GET", body=None, headers=None, **_):
         self.asked.append((method, uri))
         path = uri.partition("?")[0]
+        if method == "POST":
+            self.sent.append(json.loads(body))
+            return httplib2.Response({"status": 200}), json.dumps({"id": "p-me", "type": "user", "role": "writer", "emailAddress": ME}).encode()
         if path.endswith("/about"):
             return httplib2.Response({"status": 200}), json.dumps({"user": {"emailAddress": ME, "permissionId": "p-me"}}).encode()
         found = self.files.get(path.rpartition("/")[2])
@@ -82,3 +85,14 @@ def test_refreshing_one_file_with_the_real_client(conn):  # noqa: F811
     assert {method for method, _ in google.asked} == {"GET"}
     with pytest.raises(sync.FileGone):
         sync.refresh_one(conn, client, Settings(), "gone")
+
+
+def test_only_the_signed_in_account_can_be_added():
+    google = Google({})
+    client = DriveChanger(None, 1000, 1000, service=build("drive", "v3", http=google, cache_discovery=False))
+    assert client.add_me("draft")["id"] == "p-me"
+    assert google.sent == [{"type": "user", "role": "writer", "emailAddress": ME}]  # The address Google gives for this sign-in.
+    method, uri = google.asked[-1]
+    assert method == "POST" and "/files/draft/permissions?" in uri and "sendNotificationEmail=false" in uri
+    adds = [name for name, method in inspect.getmembers(DriveChanger, inspect.isfunction) if "permissions().create" in inspect.getsource(method)]
+    assert adds == ["add_me"] and list(inspect.signature(DriveChanger.add_me).parameters) == ["self", "file_id"]

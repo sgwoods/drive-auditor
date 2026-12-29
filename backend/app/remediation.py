@@ -42,7 +42,7 @@ class Paused(Exception):
 @dataclass
 class Request:
     """Whose access to change, and where. One of link, emails, domain or permission_id says whose."""
-    action: str  # remove | change_role | copy | leave
+    action: str  # remove | change_role | copy | leave | add_me
     new_role: str | None = None
     link: bool = False
     emails: list[str] = field(default_factory=list)
@@ -59,6 +59,8 @@ class Request:
             return "copy_files"
         if self.action == "leave":
             return "leave_files"
+        if self.action == "add_me":
+            return "add_me"
         if self.action == "change_role":
             return "change_role"
         return "revoke_anyone" if self.link else "remove_domain" if self.domain else "remove_user"
@@ -75,6 +77,10 @@ def _check(request: Request) -> None:
     if request.action == "leave":
         if not request.file_ids or request != Request("leave", file_ids=request.file_ids):
             raise JobError("Choose which files to leave.")
+        return
+    if request.action == "add_me":
+        if not request.file_ids or request != Request("add_me", file_ids=request.file_ids):
+            raise JobError("Choose which files to add yourself to.")
         return
     if request.group or request.reach or request.skip_owners:
         raise JobError("Choose whose access to change.")
@@ -171,6 +177,8 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         return _plan_copies(conn, request)
     if request.action == "leave":
         return _plan_leaving(conn, request)
+    if request.action == "add_me":
+        return _plan_adding_me(conn, request)
     found = _matching(conn, request)
     rows = _selected(conn, request, found)
     if request.owned_only:
@@ -222,6 +230,23 @@ def _plan_leaving(conn: sqlite3.Connection, request: Request) -> str:
     items = [(job_id, row["id"], row["name"], row["full_path"], row["depth"], row["permission_id"], "user", account, row["role"], None,
               "skip" if reason else "leave_file", reason, "skipped" if reason else "pending", row["id"]) for row, reason in chosen]
     return _save(conn, job_id, request, {"who": []}, items, sum(reason is None for _, reason in chosen))
+
+
+def _plan_adding_me(conn: sqlite3.Connection, request: Request) -> str:
+    """Add the signed-in account by name to files it can already edit. Who is added is never part of the request."""
+    me = own.load(conn)
+    items, active = [], 0
+    job_id = str(uuid.uuid4())
+    for row in conn.execute("SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?)) ORDER BY depth, full_path", (json.dumps(request.file_ids),)).fetchall():
+        entries = own.entries(conn, row["id"])
+        reason = me.why_not_add(entries, bool(row["owned_by_me"]), bool(row["can_share"]), bool(row["drive_id"]))
+        active += reason is None
+        items.append((job_id, row["id"], row["name"], row["full_path"], row["depth"], me.permission_id, "user", me.account,
+                      me.standing(entries, bool(row["owned_by_me"]))[0], None if reason else "writer",
+                      "skip" if reason else "add_me", reason, "skipped" if reason else "pending", row["id"]))
+    if not items:
+        raise JobError("These files aren't in your last sync any more.")
+    return _save(conn, job_id, request, {"who": []}, items, active)
 
 
 def _save(conn: sqlite3.Connection, job_id: str, request: Request, extra: dict[str, Any], items: list[tuple[Any, ...]], active: int) -> str:
@@ -288,7 +313,10 @@ def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: s
             (item["job_id"], now, item["action"], item["file_id"], item["file_name"], item["file_path"], item["permission_id"],
              item["target_type"], item["target_email"], item["old_role"], item["new_role"], status, message))
         key = (item["file_id"], item["permission_id"])
-        if live is None:
+        if item["action"] == "add_me":
+            if live:
+                sync.store_permission(conn, item["file_id"], live)
+        elif live is None:
             _remember_name(conn, *key)
             conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id = ?", key)
             conn.execute("UPDATE files SET shared = EXISTS (SELECT 1 FROM permissions WHERE file_id = files.id"
@@ -373,6 +401,28 @@ def _apply(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[
         raise
 
 
+def _add_me(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:
+    file_id = item["file_id"]
+    try:
+        owned, can_share, permissions = client.current_access(file_id)
+    except DriveError as exc:
+        if exc.status in (403, 404) and not exc.reasons & STOPS_THE_JOB:
+            return "skipped", "This item is gone, or Google doesn't show you who can open it.", UNKNOWN
+        raise
+    active = [entry for entry in permissions if not entry.get("deleted")]
+    reason = me.why_not_add([(entry["id"], entry["type"], entry.get("emailAddress"), entry["role"]) for entry in active], owned, can_share, False)
+    if reason == "already_named":
+        mine = next(entry for entry in active if me.is_this_account(entry["id"], entry.get("emailAddress")))
+        return ("succeeded", "Confirmed after an interruption.", mine) if item["status"] == "started" else ("skipped", "You're already on this by name.", mine)
+    if reason:
+        return "skipped", {"yours": "You own this now.", "not_allowed": "Google no longer lets you change its sharing."}.get(reason, OWN_RISKS["own_unclear"]), UNKNOWN
+    before_change()
+    added = client.add_me(file_id)
+    if added["id"] != me.permission_id:
+        raise JobError("Google added a different account than the one signed in. Check this file in Drive.")
+    return "succeeded", None, added
+
+
 def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settings, stop: Callable[[], str | None],
             progress: Callable[[int, int], None] = lambda done, total: None, sleep: Callable[[float], None] = time.sleep) -> str:
     """Run or continue a confirmed job, one item at a time. Returns how it ended."""
@@ -399,6 +449,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
         try:
             status, message, live = (copier.apply(item, started) if item["action"] == "copy_file"
                                      else leaver.apply(item, started) if item["action"] == "leave_file"
+                                     else _add_me(client, item, me or own.load(conn), started) if item["action"] == "add_me"
                                      else _apply(client, item, me or own.load(conn), started))
         except DriveError as exc:
             if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & {*STOPS_THE_JOB, FULL}:
@@ -449,7 +500,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
 
 # Showing it
 
-PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file', 'leave_file')"
+PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file', 'leave_file', 'add_me')"
 
 
 def _reach(conn: sqlite3.Connection, file_id: str, chosen: set[str]) -> str:

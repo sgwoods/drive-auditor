@@ -32,7 +32,8 @@ link, which works once. Requests from other websites are refused.
 - Every change starts with a preview, and nothing runs until you confirm it.
 - An encrypted backup must succeed first.
 - Each item is read from Drive again just before it changes.
-- Access can be lowered or removed, never raised.
+- Access can be lowered or removed, never raised, with one exception. You can add your own account by name to something you can already edit
+  through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added.
 - The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
 - You are only taken off someone else's file if Drive confirms, just before, that you own a copy and that the original hasn't

@@ -15,7 +15,8 @@ manage. Clean up public links and folders in bulk, and mark what should stay pub
 copies of files other people own into one archive folder, see whether each original has changed, then leave the originals. See what changed in
 Drive since the last sync, which runs by itself once a day. Keep a private checklist of old
 accounts to close. Follow ready-made plans for a person, a group or a domain. Your own access is recognised under any of your addresses, and is never
-removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust.
+removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust. Add your own account by
+name to a file you can already edit.
 
 **Planned:**
 

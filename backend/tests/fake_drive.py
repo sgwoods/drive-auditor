@@ -92,6 +92,15 @@ class SharingDrive(FakeDrive):
         self.direct[file_id][permission_id]["role"] = role
         self._done(role, file_id, permission_id)
 
+    def add_me(self, file_id):
+        self._fail(("add_me", file_id))
+        if not self.can_share(file_id):
+            raise DriveError("refused", 403, {"insufficientFilePermissions"})
+        added = {"id": self.my_permission_id(), "type": "user", "role": "writer", "emailAddress": self.email}
+        self.direct[file_id][added["id"]] = added
+        self._done("add_me", file_id)
+        return added
+
     def _done(self, *change):
         self.changed.append(change)
         if self.after:

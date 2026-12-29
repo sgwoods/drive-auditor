@@ -2,7 +2,7 @@ import { ExternalLink, FolderOpen, Globe, RefreshCw, Wrench, X } from "lucide-re
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { ago, date, folderOf, kindOf, reasonText, roleText, who } from "../lib/format";
+import { ago, date, folderOf, kindOf, reasonText, roleText, who, yourAccess } from "../lib/format";
 import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
 import { ActionButton, Planned } from "./Actions";
@@ -97,6 +97,9 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
         <h3 className="mb-2 mt-6 font-semibold">Who can open it</h3>
         {!file.permissions_known && <p className="mb-2 rounded-md bg-mid-bg p-3 text-mid">Google didn't show the sharing list
           for this file. Others may have access.</p>}
+        {file.my_access.via !== "name" && <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md bg-paper p-3">
+          <span className="min-w-0 flex-1 basis-48">{yourAccess(file.my_access)}. You aren't listed by name.</span>
+          {file.my_access.can_add && <ActionButton action="addMe" request={{ action: "add_me", file_ids: [file.id] }} />}</div>}
         <ul className="divide-y divide-line">{file.permissions.map((p) => <li key={p.permission_id} className="py-2.5">
           <div className="flex justify-between gap-3">
             {p.email ? <a className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline"
@@ -114,7 +117,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}
               <button type="button" className="text-accent hover:underline" onClick={() => openFile(p.source_id!)}>
                 {p.source_name}</button></> : "Shared on this item itself"}
-            {p.closed && ". Can no longer open it"}{p.mine && p.role !== "owner" && ". This is you"}{p.old && ". You marked this address as no longer used"}{p.external && ". Not marked as trusted"}{p.findable && ". Can be found by searching"}
+            {p.closed && ". Can no longer open it"}{p.mine && p.role !== "owner" && (p.this_account ? ". This is you" : ". Your address, but not the account signed in here")}{p.old && ". You marked this address as no longer used"}{p.external && ". Not marked as trusted"}{p.findable && ". Can be found by searching"}
             {p.expires && `. Ends ${date(p.expires)}`}</p>
         </li>)}</ul>
 

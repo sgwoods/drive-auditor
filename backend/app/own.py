@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from typing import Any
 
 
+RANK = {"reader": 0, "commenter": 1, "writer": 2, "fileOrganizer": 3, "organizer": 4, "owner": 5}
+Entry = tuple[str, str, str | None, str]  # Permission id, type, email and role.
+
+
 @dataclass(frozen=True)
 class Own:
     account: str
@@ -24,6 +28,29 @@ class Own:
     def is_this_account(self, permission_id: str | None, email: str | None) -> bool:
         """Access that this sign-in uses. An address of another account doesn't count."""
         return permission_id is not None and permission_id == self.permission_id or (email or "").lower() == self.account
+
+    def standing(self, entries: Iterable[Entry], owned: bool) -> tuple[str | None, str | None]:
+        """What this account can do with an item, and how it gets in: by `name`, or through `anyone`, a `domain` or a `group`."""
+        if owned:
+            return "owner", "name"
+        entries = [entry for entry in entries if entry[3] in RANK]
+        named = [entry for entry in entries if self.is_this_account(entry[0], entry[2])]
+        found = max(named or [entry for entry in entries if entry[1] != "user"], key=lambda entry: (RANK[entry[3]], entry[1] == "anyone"), default=None)
+        return (None, None) if found is None else (found[3], "name" if named else found[1])
+
+    def why_not_add(self, entries: Iterable[Entry], owned: bool, can_share: bool, shared_drive: bool) -> str | None:
+        """Why this account can't be added by name to an item it can already edit, if it can't."""
+        role, via = self.standing(entries, owned)
+        if owned:
+            return "yours"
+        if via == "name":
+            return "already_named"
+        if shared_drive:
+            return "shared_drive"
+        if not can_share:
+            return "not_allowed"
+        # Only editors can share. If nothing open to many explains it, one of the people named may be the owner.
+        return None if role is not None and RANK[role] >= RANK["writer"] else "own_unclear"
 
     def risk(self, target: tuple[str, str, str | None], others: Iterable[tuple[str, str, str | None, str]], owned: bool) -> str | None:
         """Why changing `target`, given as (id, type, email), could lock the owner out. `others` also has each role."""
@@ -45,6 +72,12 @@ def load(conn: sqlite3.Connection, permission_id: str | None = None) -> Own:
     state = conn.execute("SELECT account_email, my_permission_id FROM sync_state").fetchone()
     return Own(state["account_email"], permission_id or state["my_permission_id"],
                frozenset(row[0] for row in conn.execute("SELECT value FROM trusted_identities WHERE label = 'self'")))
+
+
+def entries(conn: sqlite3.Connection, file_id: str) -> list[Entry]:
+    """Everyone with access to one item, as of the last sync."""
+    return [tuple(row) for row in conn.execute(
+        "SELECT permission_id, type, email_address, role FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))]
 
 
 def learn(conn: sqlite3.Connection, permission_id: str | None = None) -> bool:

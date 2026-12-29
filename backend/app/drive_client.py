@@ -1,6 +1,6 @@
 """Thin wrapper over the Drive v3 API. Tests replace these classes.
 
-DriveClient only reads. DriveChanger adds the calls that lower access and that ask Google to make a copy, and only
+DriveClient only reads. DriveChanger adds the calls that lower access, that add the signed-in account itself, and that ask Google to make a copy, and only
 remediation.py may use it. Neither can download file contents.
 """
 
@@ -163,7 +163,7 @@ class DriveClient:
 
 
 class DriveChanger(DriveClient):
-    """Changes who can open an item, makes own copies and leaves files. Needs the wider sign-in, and one item at a time."""
+    """Changes who can open an item, makes own copies, leaves files, and adds this account by name. Needs the wider sign-in, and one item at a time."""
 
     def __init__(self, credentials: Any, requests_per_second: float = 10.0, changes_per_second: float = 5.0,
                  service: Any = None):
@@ -186,6 +186,13 @@ class DriveChanger(DriveClient):
     def update_role(self, file_id: str, permission_id: str, role: str) -> None:
         self._change(self._service.permissions().update(
             fileId=file_id, permissionId=permission_id, supportsAllDrives=True, body={"role": role}, fields="id,role"))
+
+    def add_me(self, file_id: str) -> dict[str, Any]:
+        """Add the signed-in account by name, so it no longer depends on a link. There is no way to add anyone else."""
+        # Asking twice is harmless: Google keeps one entry for each account.
+        return self._change(self._service.permissions().create(
+            fileId=file_id, supportsAllDrives=True, sendNotificationEmail=False, fields=PERMISSION_FIELDS,
+            body={"type": "user", "role": "writer", "emailAddress": self.account_email()}))
 
     def copy_details(self, file_id: str) -> dict[str, Any]:
         return self._execute(self._service.files().get(

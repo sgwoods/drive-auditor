@@ -1,4 +1,4 @@
-import type { AccessType, Role } from "../api/client";
+import type { AccessType, MyAccess, Role } from "../api/client";
 
 export const count = (value: number) => value.toLocaleString();
 export const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
@@ -55,4 +55,12 @@ export function folderOf(path: string): string {
 export function severalDomain(search: unknown): string | null {
   const found = /(?:^|[\s"'“‘])several:\s*["“]?@?([^\s"'”’]+)/i.exec(String(search ?? ""));
   return found ? found[1]!.toLowerCase() : null;
+}
+
+/** How the signed-in account gets into something, for example "You: only through the link, can edit". */
+export function yourAccess({ role, via }: MyAccess): string {
+  if (!role) return "You: Google doesn't show how";
+  if (role === "owner") return "You: owner";
+  const how = via === "anyone" ? "only through the link, " : via === "domain" ? "only through a whole domain, " : via === "group" ? "only through a group, " : "";
+  return `You: ${how}${roleText[role]}`;
 }

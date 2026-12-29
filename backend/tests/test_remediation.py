@@ -1088,3 +1088,47 @@ def test_naming_an_address_of_another_account_as_your_own(api, drive):
     assert api.delete("/api/people/mine", params={"email": work}).status_code == 204
     assert api.post("/api/old-accounts", json={"emails": [work], "exact": True}).status_code == 201
     assert api.post("/api/people/mine", json={"email": work}).status_code == 409
+
+
+def add_me(*file_ids):
+    return Request("add_me", file_ids=list(file_ids))
+
+
+def test_adding_yourself_is_the_only_access_this_tool_gives(synced, drive):
+    other = {**user("me.too@else.example", "writer"), "id": "p-other-account"}  # Also the owner's, but another account.
+    drive.add("by-link", LINK_EDIT, SAM, other, parent=None, owner=LEE)
+    drive.add("folder", LINK_EDIT, parent=None, owner=LEE, folder=True)
+    drive.add("view-only", ANYONE, SAM, parent=None, owner=LEE)  # Google says it can be shared, but nothing shows how.
+    full(synced, client=drive)
+    synced.execute("INSERT INTO trusted_identities (match_type, value, label, level, created_at) VALUES ('email', 'me.too@else.example', 'self', 'trusted', '')")
+    job_id = remediation.plan(synced, add_me("by-link", "folder", "view-only", "open-theirs", "letter", "shared"))
+    found = items(synced, job_id)
+    assert {file_id: found[file_id]["skip_reason"] for file_id in found} == {
+        "by-link": None, "folder": None, "view-only": "own_unclear", "open-theirs": "already_named", "letter": "yours", "shared": "not_allowed"}
+    assert run(synced, drive, job_id) == "completed"
+    assert sorted(drive.changed) == [("add_me", "by-link"), ("add_me", "folder")]
+    assert synced.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0]  # What's inside the folder follows.
+    log = synced.execute("SELECT action, target_email, old_role, new_role, status FROM audit_log WHERE file_id = 'by-link'").fetchone()
+    assert tuple(log) == ("add_me", ME, "writer", "writer", "succeeded")
+    # The link can now be turned off without losing the way in.
+    run(synced, drive, remediation.plan(synced, link_off("by-link")))
+    assert set(drive.direct["by-link"]) == {SAM["id"], "p-other-account", "p-me-too"}
+
+    for wrong in (Request("add_me"), Request("add_me", emails=["x@y.example"], file_ids=["by-link"]), Request("add_me", new_role="reader", file_ids=["by-link"])):
+        with pytest.raises(JobError):
+            remediation.plan(synced, wrong)
+
+
+def test_adding_yourself_checks_drive_first(synced, drive):
+    for name in ("named", "locked", "crash", "refused"):
+        drive.add(name, LINK_EDIT, parent=None, owner=LEE)
+    full(synced, client=drive)
+    job_id = remediation.plan(synced, add_me("named", "locked", "crash", "refused"))
+    drive.direct["named"]["p-me-too"] = MYSELF
+    drive.direct["crash"]["p-me-too"] = MYSELF
+    drive.items["locked"]["extra"] = LOCKED
+    drive.errors["add_me", "refused"] = DriveError("no", 403, {"cannotShare"})
+    synced.execute("UPDATE job_items SET status = 'started' WHERE file_id = 'crash'")
+    run(synced, drive, job_id)
+    assert drive.changed == []
+    assert statuses(synced, job_id) == {"named": "skipped", "locked": "skipped", "crash": "succeeded", "refused": "failed"}

@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import copies, lookup, names, search
+from . import copies, lookup, names, own, search
 
 ROLE_RANK = ("CASE p.role WHEN 'owner' THEN 6 WHEN 'organizer' THEN 5 WHEN 'fileOrganizer' THEN 4"
              " WHEN 'writer' THEN 3 WHEN 'commenter' THEN 2 ELSE 1 END")
@@ -271,7 +271,7 @@ def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None
     found = _with_access(conn, [row])[0]
     saved = copies.whereabouts(conn, [found["copy_id"]]) if found["copy_id"] else {}
     synced = conn.execute("SELECT MAX(COALESCE(last_full_sync_at, ''), COALESCE(last_incremental_sync_at, '')) FROM sync_state").fetchone()[0]
-    return {**found, "checked_at": max(row["synced_at"], synced), "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {}),
+    return {**found, "checked_at": max(row["synced_at"], synced), "my_access": _my_access(conn, {file_id})[file_id], "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {}),
             "original": _original(conn, file_id) if found["copy_of"] is not None else None}
 
 
@@ -315,6 +315,16 @@ def breadcrumbs(conn: sqlite3.Connection, file_id: str) -> list[dict[str, str]]:
     return trail[::-1]
 
 
+def _my_access(conn: sqlite3.Connection, file_ids: set[str]) -> dict[str, dict[str, Any]]:
+    """What this account can do with each item, and whether that depends on a link, a group or a domain."""
+    me, found = own.load(conn), {}
+    for row in conn.execute("SELECT id, owned_by_me, can_share, drive_id FROM files WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(file_ids)),)).fetchall():
+        entries, owned = own.entries(conn, row["id"]), bool(row["owned_by_me"])
+        role, via = me.standing(entries, owned)
+        found[row["id"]] = {"role": role, "via": via, "can_add": me.why_not_add(entries, owned, bool(row["can_share"]), bool(row["drive_id"])) is None}
+    return found
+
+
 def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
     marks = ",".join("?" * len(rows))
     ids = [row["id"] for row in rows]
@@ -324,6 +334,7 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
             " p.email_address IN (SELECT email FROM old_accounts) AS old,"
             " (p.permission_id = (SELECT my_permission_id FROM sync_state) OR p.email_address IN"
             " (SELECT value FROM trusted_identities WHERE label = 'self')) AS mine,"
+            " (p.permission_id = (SELECT my_permission_id FROM sync_state) OR p.email_address = (SELECT account_email FROM sync_state)) AS this_account,"
             f" {search.PERSON} AS person FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
             f" WHERE p.file_id IN ({marks}) ORDER BY p.deleted, p.type != 'anyone', {ROLE_RANK} DESC,"
             " p.email_address", ids):
@@ -331,7 +342,7 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
             "permission_id": p["permission_id"], "type": p["type"], "role": p["role"],
             "email": p["email_address"], "domain": p["domain"], "name": p["display_name"], "person": p["person"],
             "findable": bool(p["allow_file_discovery"]), "expires": p["expiration_time"],
-            "external": bool(p["external"]), "closed": bool(p["deleted"]), "old": bool(p["old"]), "mine": bool(p["mine"]), "source_id": p["source_file_id"],
+            "external": bool(p["external"]), "closed": bool(p["deleted"]), "old": bool(p["old"]), "mine": bool(p["mine"]), "this_account": bool(p["this_account"]), "source_id": p["source_file_id"],
             "source_name": p["source_name"], "source_path": p["source_path"],
         })
     kept = {row[0]: "self" if row[1] else "above" for row in conn.execute(
@@ -402,7 +413,8 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
         for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list", "kept", "old"):
             item[key] = bool(item[key])
         items.append(item)
-    return {"total": total, "items": items}
+    mine = _my_access(conn, {item["source_id"] for item in items})
+    return {"total": total, "items": [{**item, "my_access": mine[item["source_id"]]} for item in items]}
 
 
 def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only: bool = False,

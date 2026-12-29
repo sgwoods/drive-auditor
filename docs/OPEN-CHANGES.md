@@ -50,7 +50,7 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Crash | Not covered | An item is marked `started` before Drive is asked. Unfinished jobs open as paused and check that item first | A change can't go unrecorded. |
 | Files others own | Changed if shareable | Changed if shareable, with the owners named in the preview. The rest are listed with who to ask | The owner asked for this after trying owned items only. |
 | Own access | Not covered | On someone else's file, a link, group or domain is left alone if this account isn't also named itself | Turning it off could lock the account out. |
-| `change_role` | Any role | Can only lower access | Raising access isn't a fix. |
+| `change_role` | Any role | Can only lower access. `add_me` adds the signed-in account by name where it can already edit | Raising access isn't a fix, but the owner must not depend on a link they want to turn off. |
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
 | Own copies | Not covered | Job type `copy_files`, through the same plan, confirm, backup and history. Copies keep their folders under one archive folder | The owner wants to keep files that sit in accounts nobody uses, and not lose track of them. |
 | Change notices | Not covered | Each sync compares Drive with the one before. Google's push notifications need a web server with a trusted certificate, and this tool only listens on this Mac |

@@ -1,6 +1,6 @@
 import type { ChangeRequest } from "../api/client";
 import { useShared } from "../lib/data";
-import { Copy, CopyX, FolderInput, FolderSync, Link2Off, LogOut, UserCog, UserMinus, type LucideIcon } from "lucide-react";
+import { Copy, CopyX, FolderInput, FolderSync, Link2Off, LogOut, UserCog, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type SyntheticEvent } from "react";
 
 const ACTIONS = {
@@ -8,6 +8,8 @@ const ACTIONS = {
     text: "Turns off access for anyone who only has the link. People added by name keep theirs." },
   removePerson: { icon: UserMinus, label: "Remove access",
     text: "Takes this access away where it starts, so it also ends for everything below that folder." },
+  addMe: { icon: UserPlus, label: "Add me by name",
+    text: "Adds your own account to this, so your access no longer depends on a link or a group. It can't add anyone else." },
   removeEverywhere: { icon: UserMinus, label: "Remove everywhere",
     text: "Takes away their access to every file you're allowed to change. Files you can't change are listed separately." },
   removeMine: { icon: UserMinus, label: "Remove from what I own",

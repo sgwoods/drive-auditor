@@ -1011,3 +1011,18 @@ def test_addresses_one_letter_off_are_flagged(api, drive, monkeypatch):
     assert "robni.lane@home.example" in flagged()
     assert api.put("/api/trusted", json={"match_type": "email", "value": near_me, "level": "uncertain"}).status_code in (200, 201, 204)
     assert near_me not in flagged()
+
+
+def test_lists_show_how_the_owner_gets_in(api, drive):
+    me = {**user(ME, "writer"), "id": "p-me"}
+    lee = {"ownedByMe": False, "owners": [{"emailAddress": "lee@other.example"}]}
+    drive.files += [item("n", "Named", parent=None, permissions=(me, SAM), **lee), item("l", "Linked", parent=None, permissions=(LINK_EDIT, SAM), **lee),
+                    item("v", "Viewed", parent=None, permissions=(ANYONE, SAM), capabilities={"canShare": False}, **lee)]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    rows = api.get("/api/shares", params={"email": "sam@partner.example"}).json()["items"]
+    assert {row["name"]: tuple(row["my_access"].values()) for row in rows} == {
+        "Team": ("owner", "name", False), "Named": ("writer", "name", False), "Linked": ("writer", "anyone", True), "Viewed": ("reader", "anyone", False)}
+    assert api.get("/api/files/l").json()["my_access"]["can_add"]
+    # Who is added can't be chosen.
+    assert api.post("/api/jobs/plan", json={"action": "add_me", "file_ids": ["l"], "emails": ["x@y.example"]}).status_code == 409
+    assert api.post("/api/jobs/plan", json={"action": "add_me", "file_ids": ["l"]}).json()["total"] == 1

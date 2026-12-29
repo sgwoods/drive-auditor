@@ -31,7 +31,7 @@ export interface Profile {
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {
   /** `copy` makes own copies of files that other people own, chosen by owner, by group or by file. */
-  action: "remove" | "change_role" | "copy" | "leave";
+  action: "remove" | "change_role" | "copy" | "leave" | "add_me";
   group?: string;
   /** With `copy` and a person or domain: everything they can open, not only what they own. */
   reach?: boolean;
@@ -48,10 +48,10 @@ export interface ChangeRequest {
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "add_me";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
-  action: "remove" | "change_role" | "copy" | "leave";
+  action: "remove" | "change_role" | "copy" | "leave" | "add_me";
   new_role: Role | null;
   link: boolean;
   who: string[];
@@ -220,6 +220,8 @@ export interface Permission {
   old: boolean;
   /** One of your own addresses. */
   mine: boolean;
+  /** This is the signed-in account, not just another address of the owner. */
+  this_account: boolean;
   source_id: string | null;
   source_name: string | null;
   source_path: string | null;
@@ -256,11 +258,15 @@ export interface FileDetail extends DriveFile {
   original: Original | null;
   copy_path: string | null;
   copy_folder_id: string | null;
+  my_access: MyAccess;
   /** When this was last known to match Drive. */
   checked_at: string;
   breadcrumbs: { id: string; name: string }[];
 }
+/** What the signed-in account can do, and whether that is by name or through a link, a domain or a group. */
+export interface MyAccess { role: Role | null; via: "name" | AccessType | null; can_add: boolean }
 export interface Share {
+  my_access: MyAccess;
   source_id: string;
   permission_id: string;
   type: AccessType;
