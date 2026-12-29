@@ -1,5 +1,8 @@
 # Design Document: Drive Auditor & Remediation Console
 
+> This is the original design, kept as the plan. The build differs in places, and [OPEN-CHANGES.md](OPEN-CHANGES.md) says where and
+> why. For what exists today, read [ARCHITECTURE.md](ARCHITECTURE.md). For progress, read [ROADMAP.md](ROADMAP.md).
+
 ## 1. Objective
 Build a local-first, multi-account Google Drive governance application that:
 1. Syncs Google Drive metadata and permissions into per-account SQLite databases.

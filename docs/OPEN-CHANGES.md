@@ -1,12 +1,13 @@
 # Differences from the design, and open questions
 
-Where the build differs from `DESIGN.md`, and design questions for later phases.
+Where the build differs from `DESIGN.md`, and design questions for later phases. Each table describes its phase as it was built, so a
+later table wins where two disagree.
 
 ## How Phase 1 differs from DESIGN.md
 
 | Area | Design | Phase 1 build | Why |
 | --- | --- | --- | --- |
-| OAuth scope | `drive` (full read and write) | `drive.metadata.readonly` | Phase 1 only reads metadata, so Google itself blocks content downloads and writes. Phase 3 needs the wider scope and one new sign-in per account. |
+| OAuth scope | `drive` (full read and write) | `drive.metadata.readonly` | Phase 1 only reads metadata, so Google itself blocks content downloads and writes. Wider access is now a separate choice (see Phase 3). |
 | Shared drives | Fetch permissions if `shared=True` | Also fetch them for every shared drive item | Drive leaves `shared` and `permissions` empty on shared drive items. |
 | Unreadable permissions | Not covered | `files.permissions_known = 0`, reason `permissions_unknown` | An unreadable sharing list must not look like "not shared". |
 | Incremental sync | Update changed files | Also sets `sync_state.needs_full_sync` when a folder's sharing, or its place in or out of the trash, changes | Drive may not report every file below that folder. |
@@ -21,9 +22,9 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Fix list | Not covered | `fix_list` table and page, for files, folders, people and domains | A private, local shortlist that Phase 3 actions can start from. It stores no action and changes nothing in Drive. |
 | Links | Flat list | Grouped by where the share starts | Same reason as above. The flat list is on the Files page with `is:public`. |
 | Search | Name only | Adds `with:`, `owner:`, `several:`, `in:`, `type:`, `is:` and `-` | The owner wants to look by folder, file and person, as in Drive. |
-| Closed accounts | Not covered | Shown and searchable, labelled as closed, and left out of risk scores | They still name who a file was shared with, but can no longer open it. Phase 3 can offer to clear them. |
+| Closed accounts | Not covered | Shown and searchable, labelled as closed, and left out of risk scores | They still name who a file was shared with, but can no longer open it. |
 | Previews | Not covered | Google's own preview page in a frame, on hover (optional) and in the details panel | The browser loads it from Google, so the app itself downloads and stores no contents. Drive's own thumbnails need a scope that can read contents, so they aren't used. |
-| Coming actions | Not covered | Dashed buttons with a hover explanation, and nothing behind them | They show where Phase 3 actions will start, so the owner can comment on them first. Moving, matching a folder's sharing, leaving a share and making a copy are not in the design yet. |
+| Coming actions | Not covered | Dashed buttons with a hover explanation, and nothing behind them | They show where later actions will start, so the owner can comment on them first. Those built since are now working buttons. |
 | Extra endpoints | | `GET /api/files/{id}`, `GET /api/types`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
 | Trust | One mark with a label (`family`, `work`) | `trusted_identities.level`: trusted, mostly or uncertain. Mostly trusted editors add 10 points instead of 20 | The owner wants shades of trust. |
@@ -55,11 +56,10 @@ The first part covers turning off link sharing, and removing or lowering a perso
 
 ## Known limits
 
-
 - The file listing uses Drive's default search. Shared drive files the account has never opened may be missing.
 - Only the account's own address is trusted at first, so every other person counts as external until they are marked as trusted on the People page.
 
 ## Open design questions
 
-1. Files shared with the owner by other people: whether to offer leaving the share or making an own copy. A copy reads file contents on Google's side, so check it against invariant 1.
+1. Files other people own: the owner has chosen own copies, saved in one archive folder. Google makes the copy on its side, so contents don't pass through the tool. Leaving a share is still open.
 2. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.

@@ -1,11 +1,15 @@
 # Drive Auditor
 
-A local tool that reads who can open your Google Drive files and scores the risky ones.
-Everything it reads stays on your Mac. It is being built in phases (see `docs/DESIGN.md`).
+A private tool for your Mac that shows who can open your Google Drive files, points out the risky ones, and helps you fix them.
 
-**Phases 1 and 2 are built:** sign-in, sync, risk scores, and a private web page for browsing it all. **The first part of
-Phase 3 is built too:** turning off link sharing, and removing or lowering a person's access. It starts
-read-only, and Google won't let it change anything until you allow that.
+- **See it:** browse and search by folder, file, person, link or type, with a risk score for each file.
+- **Fix it:** turn off link sharing, and remove or lower a person's access. Every change has a preview, a backup and a record.
+- **Keep it private:** what it reads stays on your Mac, apart from encrypted backups in a folder you choose. It starts read-only,
+  and Google won't let it change anything until you allow that.
+
+It is in use and still being built. The [roadmap](docs/ROADMAP.md) shows what's next, [privacy and safety](docs/PRIVACY-AND-SAFETY.md)
+explains what it can see and how to recover, and [architecture](docs/ARCHITECTURE.md) explains how it works. If you want to change
+the code, start with [AGENTS.md](AGENTS.md).
 
 ## Set up
 
@@ -75,8 +79,8 @@ Do these once, before the first change:
    alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
    access, after you confirm. **Go back to read-only** is in the left menu.
 
-Every change shows a preview first: where the access starts, how many items follow, and whose files they are, and what can't
-be changed and who to ask. Sharing on files other people own can change wherever Google lets your account manage it, unless your own
+Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
+and who to ask. Sharing on files other people own can change wherever Google lets your account manage it, unless your own
 access depends on it. Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
 than the item you chose. After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
@@ -93,7 +97,7 @@ Run these from `backend/`.
 ```sh
 .venv/bin/drive-auditor client import ~/Downloads/<downloaded file>.json   # then delete that file
 .venv/bin/drive-auditor auth add personal        # opens the browser
-.venv/bin/drive-auditor sync full personal       # reads metadata only
+.venv/bin/drive-auditor sync full personal       # reads file details and sharing, not contents
 .venv/bin/drive-auditor summary personal --top 20
 ```
 

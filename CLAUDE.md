@@ -1,6 +1,6 @@
 # CLAUDE.md — Drive Auditor & Remediation Console
 
-Read `docs/DESIGN.md` in full before planning or writing any code.
+Read `docs/DESIGN.md` in full before planning or writing any code. `docs/ARCHITECTURE.md` describes what is built, and `AGENTS.md` lists every document.
 
 ## Non-Negotiable Invariants
 1. **Contents Stay Between Google and This Mac:** Sync only metadata and permissions. File contents may be shown on this Mac straight from Google over a secure connection, but must never go anywhere else, including Gemini, logs, tests and this repository. Tell the owner before asking Google for wider access.
@@ -18,7 +18,7 @@ Read `docs/DESIGN.md` in full before planning or writing any code.
 - Work strictly **one phase at a time** as defined in `docs/DESIGN.md` Section 9.
 - Before writing code for a phase, present a brief file-by-file plan and wait for confirmation if anything is ambiguous; otherwise proceed cleanly.
 - After completing each phase, run `pytest` (and `npm run build` for frontend phases) and verify all tests pass before reporting completion.
-- Update `README.md` with exact setup and run commands as features are added.
+- Update `README.md` with exact setup and run commands as features are added, and the documents listed in `AGENTS.md` that the change affects.
 - Read `docs/OPEN-CHANGES.md` before each phase. It lists where the build differs from the design and what is still open.
 
 ## Shared Standard

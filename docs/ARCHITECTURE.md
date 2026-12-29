@@ -1,0 +1,75 @@
+# Architecture
+
+One Python process on your Mac serves a web page to your own browser. It reads file details and sharing from Google Drive into
+a database on the Mac. Everything on the page comes from that database, except previews, which your browser loads from Google.
+
+```text
+ Browser ── page key ──► FastAPI on 127.0.0.1:8765 ──► one SQLite database per Google account
+    │                          │        │
+    │ previews, straight       │        └──► encrypted backups in your own folder
+    ▼ from Google              ▼
+ Google Drive ◄───────── Drive API (reads by default; changes only for a confirmed job)
+                               ▲
+                 sign-ins from the macOS Keychain
+```
+
+## Backend, `backend/app/`
+
+| Module | What it owns |
+| --- | --- |
+| `cli.py` | The `drive-auditor` command: sign-in, sync, backups, checks and starting the page |
+| `main.py`, `access.py` | The web service, its security headers and the key each run makes |
+| `config.py` | Paths, file permissions and settings in `~/.drive-auditor/` |
+| `secret_store.py` | The Keychain. There is no file fallback |
+| `auth.py` | Accounts and Google sign-in, read-only or with changes allowed |
+| `drive_client.py` | The only code that calls Drive. `DriveClient` reads. `DriveChanger` can also remove or lower access |
+| `sync.py` | Full and incremental sync, folder paths, where a share starts, and risk scores |
+| `db.py` | Tables, migrations and read-only connections |
+| `search.py`, `queries.py`, `lookup.py` | Search filters, the lists behind each page, and finding people by part of a name |
+| `collections.py` | Saved sets of related items |
+| `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
+| `backup.py` | Encrypted backups, checking them and restoring them |
+| `tasks.py` | Background work, one task at a time for each account |
+| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections` and `jobs` |
+
+## Web page, `frontend/src/`
+
+`pages/` has one file for each item in the left menu. `components/` holds the shared parts: `ChangeDialog.tsx` is the preview
+and progress of a change, and `Actions.tsx` holds every action button, including the dashed ones that do nothing yet.
+`api/client.ts` lists every call to the backend. `make build` writes the page to `backend/static/`.
+
+## What is stored for each account
+
+| Tables | Contents |
+| --- | --- |
+| `sync_state`, `files`, `file_parents`, `permissions` | The last sync. A new full sync can rebuild these |
+| `trusted_identities`, `linked_addresses`, `people_groups`, `group_members` | Your notes about people |
+| `collections`, `collection_files`, `fix_list` | Your notes about files |
+| `jobs`, `job_items`, `audit_log` | Every planned and completed change |
+
+Your notes and the change history can't be read again from Google, which is why they are backed up.
+
+## How a sync works
+
+A full sync lists every file with its sharing, then works out folder paths, where each share starts, and risk scores. An
+incremental sync asks Drive only for what changed. If Drive won't show who can open a file, it is marked as unknown rather than
+private.
+
+Drive doesn't say which folder a My Drive share comes from. The tool looks for the topmost folder with the same permission and
+role, so it can be wrong when an item was also shared separately. A change therefore reads each item again before touching it.
+
+## How a change works
+
+1. **Plan.** `POST /api/jobs/plan` saves a dry run: what would change, what would follow it, and what can't be changed and why.
+2. **Confirm.** `POST /api/jobs/{id}/execute` must repeat the number of items shown, so an outdated preview can't run.
+3. **Back up.** A local snapshot and an encrypted backup are made, and the backup is read back. If that fails, nothing changes.
+4. **Carry out.** Items run from the top folder down. Each is read again from Drive, marked as started, changed if it still needs
+   it, and written to the audit log.
+5. **Recover.** If Google can't be reached, or the tool closes, the job waits as paused. Continuing checks the unfinished item first.
+
+No other address in the API can change Drive. A test lists the ones that can, and fails if another appears.
+
+## Tests
+
+`backend/tests/` covers sync, the API and changes. `fake_drive.py` stands in for Google, including folder inheritance, delays and
+errors. No test uses the network or a real account, so each new kind of change also gets a careful first try by the owner.

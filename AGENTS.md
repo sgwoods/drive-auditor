@@ -1,0 +1,41 @@
+# Working on Drive Auditor
+
+Start here, whether you are a person or an agent.
+
+1. Read [CLAUDE.md](CLAUDE.md). Its nine invariants apply to everyone, not only to Claude.
+2. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the parts fit together today.
+3. Read [docs/OPEN-CHANGES.md](docs/OPEN-CHANGES.md) before changing anything the design covers.
+
+| Document | What it is for |
+| --- | --- |
+| [README.md](README.md) | Setting up and using the tool |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | What is built, and which module owns what |
+| [docs/PRIVACY-AND-SAFETY.md](docs/PRIVACY-AND-SAFETY.md) | What the tool can see, keep and change, and how to recover |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | What is done, what is next, and what is only an idea |
+| [docs/DESIGN.md](docs/DESIGN.md) | The original design. Where it differs from the build, OPEN-CHANGES.md explains why |
+
+## Before each commit
+
+- `make build` and `make test` pass.
+- Tests use the stand-in for Google in `backend/tests/fake_drive.py`, never a real account.
+- Nothing real from anyone's Drive is included: no file names, people, addresses, IDs or screenshots.
+- A secret scan of the whole history is clean, for example `gitleaks git .`.
+- Documents match the change. A new route that can change Drive must be added on purpose to
+  `test_only_a_confirmed_or_resumed_job_can_change_drive`.
+
+## Releases
+
+Each commit on `main` is a release. Its version is `0.1.` and the number of commits, which the page shows at the bottom of the
+left menu.
+
+The project's page and status file on the [public project hub](https://github.com/sgwoods/public) are `drive-auditor.html` and
+`data/projects/drive-auditor.json`. The status names an exact commit that is already on `main` here. Follow the hub's
+[status contract](https://github.com/sgwoods/public/blob/main/PROJECT-STATUS-CONTRACT.md), and change no other project's files.
+
+## Safety standard
+
+Follow the Project Safety And Recovery Standard in sgwoods/public.
+Latest: https://github.com/sgwoods/public/blob/main/PROJECT-SAFETY-AND-RECOVERY.md
+Reviewed edition: version 1.0.0, https://github.com/sgwoods/public/blob/8cd76a561cb25a5024aa438af52f2d809b13e711/PROJECT-SAFETY-AND-RECOVERY.md
+Keep the filled adoption record and operational evidence in approved private storage.
+Linking the standard does not mean every requirement is met.
