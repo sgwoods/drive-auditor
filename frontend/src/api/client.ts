@@ -24,6 +24,9 @@ export interface Profile {
   can_change: boolean;
   backup: { ready: boolean; folder: string; last_at: string | null };
   paused_job: string | null;
+  /** Whether it syncs by itself once a day, and why the last try failed. */
+  daily_sync: boolean;
+  daily_problem: string | null;
 }
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {
@@ -321,6 +324,8 @@ export interface Suggestion {
   file_count: number;
   /** Everything typed matches, allowing for misspellings. */
   likely: boolean;
+  /** Why this may be the same person, when that was the question. */
+  reason?: string;
 }
 export interface Group {
   id: number;

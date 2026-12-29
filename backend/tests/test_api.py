@@ -211,7 +211,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
-        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
+        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge",
         "/api/fix-list", "/api/fix-list/{item_id}",
         "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/notices",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
@@ -825,3 +825,60 @@ def test_views_stay_quick_with_many_files(api, drive):
         started = time.monotonic()
         assert api.get(url).status_code == 200
         assert time.monotonic() - started < 3, url
+
+
+def test_likely_other_addresses_of_one_person(api, drive):
+    def add(address, name=None):
+        drive.files.append(item(f"f-{address}", permissions=(OWNER, {**user(address), **({"displayName": name} if name else {})})))
+    add("dinorobin@one.example", "Robin Lane")
+    add("robin.lane@two.example")                     # Their name is in the address.
+    add("rlane@work.example")                         # Initial and last name.
+    add("other@three.example", "Robyn Lane")          # A small misspelling.
+    add("dinorobin@four.example", "dinorobin")        # The same name before the @.
+    add("robin.moss@five.example", "Robin Moss")      # Only the first name, so last.
+    add("jo.lane@six.example", "Jo Lane")             # Family, not the same person.
+    add("pat@seven.example", "Pat Reed")
+    tasks.run_sync("me", "full")
+
+    def alike(email):
+        return [(p["value"].partition("@")[2].split(".")[0], p["likely"]) for p in api.get("/api/people/alike", params={"email": email}).json()]
+    found = alike("dinorobin@one.example")
+    assert set(found[:4]) == {("two", True), ("three", True), ("four", True), ("work", True)}
+    assert found[4:] == [("five", False)]
+    assert ("one", True) in alike("rlane@work.example")  # It works from the other side too.
+    assert alike("pat@seven.example") == [] == alike("nobody@none.example")
+    for other in ("two.example", "work.example"):
+        name = {"two.example": "robin.lane", "work.example": "rlane"}[other]
+        assert api.post("/api/people/links", json={"email": "dinorobin@one.example", "other": f"{name}@{other}"}).status_code == 204
+    assert {place for place, _ in alike("dinorobin@one.example")} == {"three", "four", "five"}
+
+
+def test_merging_groups(api):
+    old, new = (api.post("/api/groups", json={"name": name}).json()["id"] for name in ("My crew", "Crew"))
+    for group, value in ((old, "sam@partner.example"), (old, "kim@friend.example"), (new, "kim@friend.example")):
+        assert api.put(f"/api/groups/{group}/members", json={"match_type": "email", "value": value}).status_code == 204
+    made = api.post("/api/collections", json={"name": "Set", "terms": ['group:"My crew" plans'], "people": []})
+    assert made.status_code == 201, made.text
+    assert api.post(f"/api/groups/{old}/merge?into={old}").status_code == 422
+    assert api.post(f"/api/groups/{old}/merge?into=999").status_code == 404
+    assert api.post(f"/api/groups/{old}/merge?into={new}").status_code == 204
+    groups = {group["name"]: group["member_count"] for group in api.get("/api/groups").json()}
+    assert groups["Crew"] == 2 and "My crew" not in groups
+    kept = next(c for c in api.get("/api/collections").json() if c["name"] == "Set")
+    assert kept["terms"] == ['group:"Crew" plans'] and kept["error"] is None
+
+
+def test_renaming_a_group_keeps_filters_and_collections_working(api):
+    group = api.post("/api/groups", json={"name": "Crew"}).json()["id"]
+    api.put(f"/api/groups/{group}/members", json={"match_type": "email", "value": "kim@friend.example"})
+    api.post("/api/collections", json={"name": "Set", "terms": ["group:crew"], "people": []})
+    assert api.put(f"/api/groups/{group}", json={"name": " Kim+Sam  & co "}).status_code == 204
+    assert found(api, 'group:"Kim+Sam & co"') == {"Budget \u00e9t\u00e9.xlsx"}
+    assert api.get("/api/people", params={"group": "Kim+Sam & co"}).json()["total"] == 1
+    kept, = api.get("/api/collections").json()
+    assert kept["terms"] == ['group:"Kim+Sam & co"'] and kept["error"] is None and kept["item_count"] == 1
+    other = api.post("/api/groups", json={"name": "Other"}).json()["id"]
+    assert api.put(f"/api/groups/{other}", json={"name": "kim+sam & CO"}).status_code == 409
+    assert api.put(f"/api/groups/{group}", json={"name": "KIM+sam & co"}).status_code == 204  # Only the capitals change.
+    assert api.put("/api/groups/999", json={"name": "Gone"}).status_code == 404
+    assert api.put(f"/api/groups/{group}", json={"name": 'a"b'}).status_code == 422

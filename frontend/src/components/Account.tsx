@@ -74,7 +74,9 @@ export function SyncControl({ profile, onDone, notify }: {
   if (profile.auth_status === "keychain_unavailable") return <p className="text-xs text-mid">
     The Keychain is locked or unavailable, so syncing is off.</p>;
   return <div>
-    <p className="mb-2 text-xs text-soft">Last sync: {ago(profile.last_sync_at)}</p>
+    <p className="mb-2 text-xs text-soft">Last sync: {ago(profile.last_sync_at)}{profile.last_sync_at && profile.daily_sync
+      && <span className="block">Also syncs by itself once a day</span>}</p>
+    {profile.daily_problem && <p className="mb-2 text-xs text-mid">The daily sync didn't work: {profile.daily_problem}</p>}
     <div className="flex gap-2">
       {profile.last_sync_at && <Button className="flex-1 justify-center"
         title="Reads only what changed since the last sync" onClick={() => start("/sync/incremental")}>Update</Button>}

@@ -165,6 +165,6 @@ Done for now? Choose **Go back to read-only** in the left menu.
 ## What next
 
 - Follow the [good patterns](GOOD-PATTERNS.md), which set out a safe order for the rest.
-- Press **Update** when you come back. **Overview** then lists what changed in Drive since last time.
+- Drive Auditor syncs once a day while it's running, or when you press **Update**. **Overview** then lists what changed in Drive since last time.
 - Run `make update` in the `drive-auditor` folder to get the newest version.
 - To stop using it, run `make stop`, then remove the app from your [Google Account's connections](https://myaccount.google.com/connections).

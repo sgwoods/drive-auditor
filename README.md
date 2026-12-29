@@ -64,10 +64,14 @@ browser with it. To use another browser, open the link shown in the terminal. Ea
 A collection can use words, people or both. Type part of a name or address to find people, even if the spelling is off, and add all of their addresses at once. As you add people, it suggests others who are on the same files. Nothing needs a typed command, though the ones above work there too.
 
 **A collection holds files. A group holds people.** Use a group, such as Family, to filter by people on the People and Files pages. If a
-collection already lists the people you want, open it and choose **Make a group of these people**.
+collection already lists the people you want, open it and choose **Make a group of these people**. If two
+groups overlap, choose one on the People page, then **Merge into…** to move everyone into the other. **Rename**
+is beside it.
 
 If someone uses several addresses, tick them on the People page and choose **Combine into one person**. You choose the name to show, and
-which trust level and groups count if theirs differ. **Split apart** undoes it. With people ticked, you can also set trust or add a group for all of them at once. Trust, groups, filters and collections then treat them as one person.
+which trust level and groups count if theirs differ. **Split apart** undoes it.
+Open a person to see other addresses that may be theirs, with the reason for each, or type part of a name to find one, such as
+a former surname. Nothing is linked until you choose it. Ticks stay when you search again, so you can also tick entries found under different names. With people ticked, you can also set trust or add a group for all of them at once. Trust, groups, filters and collections then treat them as one person.
 
 Each person or domain can be trusted, mostly trusted or uncertain. If someone you haven't marked, or marked as uncertain, can
 edit a file, its risk score goes up by 20. For someone mostly trusted it goes up by 10, and for someone trusted by nothing. A
@@ -123,8 +127,12 @@ shares nothing by itself.
 ## Seeing what changed
 
 Each sync compares Drive with the one before. **Overview** then lists other people's files you can't open any more, files a link now opens or lets
-people edit, and originals that changed after you copied them. **Clear the list** when you've dealt with it. It only finds changes when you
-press **Update** or **Full sync**.
+people edit, and originals that changed after you copied them. **Clear the list** when you've dealt with it. It finds changes
+when you press **Update** or **Full sync**, and once a day by itself.
+
+**The daily sync** runs while Drive Auditor is running and the Mac is awake, when the last sync is more than a day old. It only reads. If your
+Google sign-in has ended, it waits, and the left menu asks you to sign in again. To turn it off, add `"daily_sync": false` to the settings file
+below and run `make restart`.
 
 ## Keeping copies and closing old accounts
 
@@ -182,7 +190,7 @@ Run these from `backend/`.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 
 Settings are optional, in `~/.drive-auditor/config.json` (make it private with `chmod 600`): `sensitive_words`,
-`read_requests_per_second`, `write_requests_per_second`, `gemini_model`, `backup_folder`.
+`read_requests_per_second`, `write_requests_per_second`, `gemini_model`, `backup_folder`, `daily_sync`.
 
 ## Safety standard
 

@@ -55,6 +55,13 @@ export function App() {
     setNote({ text, isError });
     timer.current = setTimeout(() => setNote(undefined), isError ? 9000 : 4000);
   }, []);
+  // Notice a daily sync that ran while the page was open or in the background.
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === "visible") void load(); };
+    const every = setInterval(look, 300_000);
+    document.addEventListener("visibilitychange", look);
+    return () => { clearInterval(every); document.removeEventListener("visibilitychange", look); };
+  }, [load]);
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
   const setHoverPreview = useCallback((on: boolean) => {
     localStorage.setItem("hoverPreview", on ? "1" : "0");
@@ -72,6 +79,13 @@ export function App() {
   };
 
   const profile = profiles?.find((item) => item.slug === slug) ?? profiles?.[0];
+  const synced = useRef<Record<string, string | null>>({});
+  useEffect(() => {
+    if (!profile) return;
+    const before = synced.current[profile.slug];
+    synced.current[profile.slug] = profile.last_sync_at;
+    if (before !== undefined && before !== profile.last_sync_at) refresh();
+  }, [profile?.slug, profile?.last_sync_at, refresh]);
   const shared = useMemo(() => ({ profile: profile?.slug ?? "", account: profile?.email ?? "", version, refresh, notify, openFile,
     propose, openJob, hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, propose, openJob, hoverPreview, setHoverPreview]);
   const signIn = async (changes: boolean) => {

@@ -30,6 +30,7 @@ class Settings:
     write_requests_per_second: float = 5.0
     gemini_model: str = "gemini-2.5-flash"
     backup_folder: str = ""
+    daily_sync: bool = True
 
 
 def home() -> Path:

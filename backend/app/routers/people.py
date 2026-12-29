@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from typing import Annotated, Any, Literal
@@ -92,6 +93,11 @@ def people(conn: Reader, group_by: Literal["email", "domain"] = "email", untrust
 @router.get("/people/suggest")
 def suggest(conn: Reader, q: Annotated[str, Query(max_length=100)]) -> list[dict[str, Any]]:
     return lookup.people(conn, q)
+
+
+@router.get("/people/alike")
+def alike(conn: Reader, email: Annotated[str, Query(max_length=320)]) -> list[dict[str, Any]]:
+    return lookup.alike(conn, email)
 
 
 @router.get("/people/past")
@@ -301,11 +307,16 @@ def groups(conn: Reader) -> list[dict[str, Any]]:
     return queries.groups(conn)
 
 
-@router.post("/groups", status_code=201)
-def add_group(body: Group, slug: Slug) -> dict[str, Any]:
-    name = " ".join(body.name.split())
+def _group_name(name: str) -> str:
+    name = " ".join(name.split())
     if not name or '"' in name:
         raise HTTPException(422, "Give the group a name without quotation marks.")
+    return name
+
+
+@router.post("/groups", status_code=201)
+def add_group(body: Group, slug: Slug) -> dict[str, Any]:
+    name = _group_name(body.name)
     with writer(slug) as conn:
         try:
             return dict(conn.execute("INSERT INTO people_groups (name, created_at) VALUES (?, ?) RETURNING id, name",
@@ -319,6 +330,43 @@ def remove_group(group_id: int, slug: Slug) -> None:
     with writer(slug) as conn:
         if not conn.execute("DELETE FROM people_groups WHERE id = ?", (group_id,)).rowcount:
             raise HTTPException(404, "This group is already gone.")
+
+
+def _follow(conn: sqlite3.Connection, old: str, new: str) -> None:
+    """Keep collections working that search by a group whose name changes."""
+    asks = re.compile(rf'(?<!\w)group:(?:"{re.escape(old)}"|{re.escape(old)}(?!\S))', re.IGNORECASE)
+    for row in conn.execute("SELECT id, terms FROM collections").fetchall():
+        terms = [asks.sub(lambda _: f'group:"{new}"', term) for term in json.loads(row["terms"])]
+        conn.execute("UPDATE collections SET terms = ? WHERE id = ?", (json.dumps(terms, ensure_ascii=False), row["id"]))
+
+
+@router.put("/groups/{group_id}", status_code=204)
+def rename_group(group_id: int, body: Group, slug: Slug) -> None:
+    name = _group_name(body.name)
+    with writer(slug) as conn:
+        row = conn.execute("SELECT name FROM people_groups WHERE id = ?", (group_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "This group is gone.")
+        try:
+            conn.execute("UPDATE people_groups SET name = ? WHERE id = ?", (name, group_id))
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, f"You already have a group called {name}. To put them together, use Merge into.") from exc
+        _follow(conn, row["name"], name)
+
+
+@router.post("/groups/{group_id}/merge", status_code=204)
+def merge_group(group_id: int, into: int, slug: Slug) -> None:
+    """Move everyone into another group and remove this one. Collections that search by it follow along."""
+    if group_id == into:
+        raise HTTPException(422, "Choose a different group.")
+    with writer(slug) as conn:
+        names_by_id = {row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM people_groups WHERE id IN (?, ?)", (group_id, into))}
+        if len(names_by_id) < 2:
+            raise HTTPException(404, "This group is gone.")
+        conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value)"
+                     " SELECT ?, match_type, value FROM group_members WHERE group_id = ?", (into, group_id))
+        _follow(conn, names_by_id[group_id], names_by_id[into])
+        conn.execute("DELETE FROM people_groups WHERE id = ?", (group_id,))
 
 
 @router.put("/groups/{group_id}/members", status_code=204)

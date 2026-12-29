@@ -79,6 +79,16 @@ export function People() {
     event.preventDefault();
     if (naming && await change("/groups", "POST", { name: naming }, `Made the group ${naming.trim()}. Add people with the Groups button beside their name.`)) setNaming(undefined);
   }
+  const [renaming, setRenaming] = useState<string>();
+  useEffect(() => setRenaming(undefined), [params.in]);
+  async function renameGroup(event: FormEvent) {
+    event.preventDefault();
+    const name = (renaming ?? "").trim().replace(/\s+/g, " ");
+    if (chosen && name && await change(`/groups/${chosen.id}`, "PUT", { name }, `${chosen.name} is now called ${name}.`)) {
+      setRenaming(undefined);
+      update({ in: name }, true);
+    }
+  }
   // Kept while you search again, so one person's addresses can be ticked from different searches.
   const [picked, setPicked] = useState<Person[]>([]);
   useEffect(() => setPicked([]), [group, past]);
@@ -113,6 +123,18 @@ export function People() {
         <ActionButton action="ownCopy" label="Copy files they own" request={{ action: "copy", group: chosen.name }} />
         <Button onClick={() => change("/old-accounts", "POST", { group: chosen.name }, `Added ${chosen.name} to your old accounts.`)}>
           <Archive size={14} />Add to old accounts</Button>
+        {renaming === undefined ? <Button kind="quiet" onClick={() => setRenaming(chosen.name)}>Rename</Button>
+          : <form className="flex gap-2" onSubmit={renameGroup}><input autoFocus value={renaming} onChange={(event) => setRenaming(event.target.value)} maxLength={40}
+            aria-label={`New name for ${chosen.name}`} className="min-w-0 rounded-md border border-line bg-card px-2.5 py-1" />
+            <Button type="submit" disabled={!renaming.trim()}>Save</Button><Button kind="quiet" onClick={() => setRenaming(undefined)}>Cancel</Button></form>}
+        {groups.length > 1 && <select aria-label={`Merge ${chosen.name} into another group`} value="" title="Moves everyone into the other group and removes this one. Nothing changes in Drive."
+          className="rounded-md border border-line bg-card px-2 py-1.5" onChange={async (event) => {
+            const into = groups.find((item) => String(item.id) === event.target.value);
+            if (into && await change(`/groups/${chosen.id}/merge?into=${into.id}`, "POST", undefined, `Everyone in ${chosen.name} is now in ${into.name}.`)) {
+              setDeleting(false);
+              update({ in: into.name }, true);
+            }
+          }}><option value="">Merge into…</option>{groups.filter((item) => item.id !== chosen.id).map((item) => <option key={item.id} value={item.id}>{item.name} ({item.member_count})</option>)}</select>}
         <Button kind="quiet" onClick={async () => {
           if (!deleting) setDeleting(true);
           else if (await change(`/groups/${chosen.id}`, "DELETE", undefined, `Deleted the group ${chosen.name}.`)) {

@@ -118,6 +118,7 @@ def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
     from .access import Access
+    from .daily import DailySync
     from .main import HOST, PORT, create_app
     config.ensure_home()
     address = f"http://{HOST}:{PORT}"
@@ -134,7 +135,9 @@ def _serve(args: argparse.Namespace) -> int:
         timer = threading.Timer(1.0, webbrowser.open, [link(access.link_key)])
         timer.daemon = True
         timer.start()
-    uvicorn.run(create_app(access), host=HOST, port=PORT, log_level="warning", access_log=False,
+    app = create_app(access)
+    DailySync(app.state.tasks).start()
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning", access_log=False,
                 server_header=False, timeout_graceful_shutdown=2)
     return 0
 

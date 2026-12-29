@@ -54,6 +54,7 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
 | Own copies | Not covered | Job type `copy_files`, through the same plan, confirm, backup and history. Copies keep their folders under one archive folder | The owner wants to keep files that sit in accounts nobody uses, and not lose track of them. |
 | Change notices | Not covered | Each sync compares Drive with the one before. Google's push notifications need a web server with a trusted certificate, and this tool only listens on this Mac |
+| Daily sync | Not covered | One incremental sync a day while the service runs, approved by the owner. It never makes the first sync and never changes Drive |
 | Leaving | Not covered | Job type `leave_files`, for single files that already have a confirmed copy | The owner wants nothing left dangling, and never to lose access by accident. Google doesn't document whether someone who can only view may leave, so a refusal is reported and nothing changes. |
 | Lost answers | Retry | A copy or a new folder is never asked for twice. The job pauses, and looks for the first one before going on | A retry could leave two copies. |
 | Whose files | Everywhere, or a folder | Also `owned_only`: only where the access starts on something the owner owns | Other people's files can be left as they are. |

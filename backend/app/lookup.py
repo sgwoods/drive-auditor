@@ -44,11 +44,8 @@ def _rank(wanted: list[str], text: str, words: list[str]) -> int:
     return int(any(found and len(term) >= 4 for term, found in zip(wanted, exact)))
 
 
-def people(conn: sqlite3.Connection, text: str) -> list[dict[str, Any]]:
-    """People on your files who match, best first. Linked addresses are one entry."""
-    wanted = search.fold(text).split()
-    if not wanted or max(map(len, wanted)) < 2:
-        return []
+def _everyone(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """Everyone on your files except you. Linked addresses are one entry."""
     found: dict[str, dict[str, Any]] = {}
     for row in conn.execute(
             f"SELECT {search.PERSON} AS main, p.email_address AS email, MAX(p.name) AS name, MAX(p.is_group) AS is_group FROM ("
@@ -61,9 +58,24 @@ def people(conn: sqlite3.Connection, text: str) -> list[dict[str, Any]]:
         person["addresses"].append(row["email"])
         person["is_group"] = person["is_group"] or bool(row["is_group"])
     called = names.best(conn, {person["value"]: person["addresses"] for person in found.values()})
-    matches = []
     for person in found.values():
         person["name"] = called.get(person["value"])
+    return found
+
+
+def _with_count(conn: sqlite3.Connection, person: dict[str, Any]) -> dict[str, Any]:
+    condition, values = search.involves(person["value"])
+    return {**person, "file_count": conn.execute(f"SELECT COUNT(*) FROM files f WHERE {condition}", values).fetchone()[0]}
+
+
+def people(conn: sqlite3.Connection, text: str) -> list[dict[str, Any]]:
+    """People on your files who match, best first. Linked addresses are one entry."""
+    wanted = search.fold(text).split()
+    if not wanted or max(map(len, wanted)) < 2:
+        return []
+    found = _everyone(conn)
+    matches = []
+    for person in found.values():
         text = search.fold(" ".join([person["name"] or "", *person["addresses"]]))
         # The part after the @ is only matched exactly, or every example.com would look like a misspelling.
         spelled = search.fold(" ".join([person["name"] or "", *(a.partition("@")[0] for a in person["addresses"])]))
@@ -71,12 +83,7 @@ def people(conn: sqlite3.Connection, text: str) -> list[dict[str, Any]]:
         if rank:
             matches.append((rank, person))
     matches.sort(key=lambda match: (-match[0], search.fold(match[1]["name"] or match[1]["value"]), match[1]["value"]))
-    results = []
-    for rank, person in matches[:LIMIT]:
-        condition, values = search.involves(person["value"])
-        count = conn.execute(f"SELECT COUNT(*) FROM files f WHERE {condition}", values).fetchone()[0]
-        results.append({**person, "file_count": count, "likely": rank > 1})
-    return results
+    return [{**_with_count(conn, person), "likely": rank > 1} for rank, person in matches[:LIMIT]]
 
 
 def alongside(conn: sqlite3.Connection, entries: list[str], limit: int = 12) -> list[dict[str, Any]]:
@@ -113,3 +120,62 @@ def alongside(conn: sqlite3.Connection, entries: list[str], limit: int = 12) -> 
     # these ones says a lot. The 5 keeps a person with a single file from always coming first.
     people.sort(key=lambda p: (-p["shared_count"] / (p["file_count"] + 5), -p["shared_count"], p["value"]))
     return people[:limit]
+
+
+def _letters(address: str) -> str:
+    return "".join(re.findall(r"[^\W\d_]", search.fold(address.partition("@")[0])))
+
+
+def _same_person(name: list[str], other: list[str], letters: str) -> tuple[int, str]:
+    """How likely it is that someone called `name` is also the person called `other` whose address has these letters."""
+    first, last = name[0], name[-1]
+    if len(name) > 1 and len(other) > 1:
+        if name == other:
+            return 5, "Same name"
+        firsts = first == other[0] or _close(first, other[0]) or _close(other[0], first) or (
+            min(len(first), len(other[0])) >= 3 and (first.startswith(other[0]) or other[0].startswith(first)))
+        lasts = last == other[-1] or _close(last, other[-1]) or _close(other[-1], last)
+        if firsts and lasts:
+            return 4, "Nearly the same name"
+        return (1, "Same first name") if first == other[0] and len(first) >= 3 else (0, "")
+    if other and other[0] != first and not _close(first, other[0]):
+        return 0, ""
+    if len(name) > 1:
+        if len(first) >= 3 and len(last) >= 3 and first in letters and last in letters:
+            return 4, "Their name is in the address"
+        if len(last) >= 3 and letters in (first[0] + last, last + first[0]) or len(first) >= 3 and letters == first + last[0]:
+            return 3, "The address looks like their name"
+    if len(first) >= 4 and first in letters:
+        return 2, f"\u201c{first}\u201d is in the address"
+    return (1, "Same first name") if other and first == other[0] and len(first) >= 3 else (0, "")
+
+
+def alike(conn: sqlite3.Connection, email: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Other people here who may be the same person as this one, most likely first, each with the reason."""
+    from .queries import SHARED_NAMES
+    everyone = _everyone(conn)
+    me = next((person for person in everyone.values() if email.strip().lower() in person["addresses"]), None)
+    if me is None:
+        return []
+
+    def words(person: dict[str, Any]) -> list[str]:
+        return re.findall(r"[^\W\d_]+", search.fold(person["name"] or ""))
+
+    mine, my_letters = words(me), [_letters(address) for address in me["addresses"]]
+    found = []
+    for person in everyone.values():
+        if person is me or person["is_group"]:
+            continue
+        theirs, best = words(person), (0, "")
+        for address in person["addresses"]:
+            letters = _letters(address)
+            if len(letters) >= 6 and letters in my_letters and letters not in SHARED_NAMES:
+                best = max(best, (4, "Same name before the @"))
+            if mine:
+                best = max(best, _same_person(mine, theirs, letters))
+        if theirs:
+            best = max([best, *(_same_person(theirs, mine, letters) for letters in my_letters)])
+        if best[0]:
+            found.append((best, person))
+    found.sort(key=lambda entry: (-entry[0][0], entry[1]["value"]))
+    return [{**_with_count(conn, person), "likely": rank >= 3, "reason": reason} for (rank, reason), person in found[:limit]]

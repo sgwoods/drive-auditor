@@ -1,7 +1,9 @@
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import type { Person } from "../api/client";
-import { useChange } from "../lib/data";
+import type { Person, Suggestion } from "../api/client";
+import { useChange, useData } from "../lib/data";
+import { plural } from "../lib/format";
+import { PeopleFinder } from "./PeopleFinder";
 import { Button } from "./ui";
 
 /** Links the addresses one person uses, so trust, groups, filters and collections treat them as one. */
@@ -34,11 +36,28 @@ export function Addresses({ person }: { person: Person }) {
           onClick={() => change(`/people/links?email=${encodeURIComponent(address)}`, "DELETE", undefined, `${address} is separate again.`)}><X size={14} /></button>}</span>; })}
       {person.addresses.length > 2 && <Button kind="quiet" className="py-1" title="Makes every address a separate person again. Each keeps the trust level and groups it has now."
         onClick={() => change(`/people/links?everyone=true&email=${encodeURIComponent(person.value)}`, "DELETE", undefined, "Every address is separate again.")}>Split all apart</Button>}
-      {person.suggested.map((address) => <Button key={address} className="py-1" onClick={() => link(address)}><Plus size={14} />Link {address}</Button>)}
-      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void link(text.trim()); }}>
-        <input type="email" value={text} onChange={(event) => setText(event.target.value)} aria-label="Another address" placeholder="Another address"
-          className="w-56 rounded-md border border-line bg-card px-2.5 py-1 placeholder:text-soft" />
-        <Button type="submit" disabled={!text.trim()} className="py-1">Link</Button></form>
     </div>
+    <MoreAddresses person={person} text={text} onText={setText} onLink={link} />
   </section>;
+}
+
+/** Likely other addresses of the same person, and a box to find any other. Linking is always the owner's choice. */
+function MoreAddresses({ person, text, onText, onLink }: { person: Person; text: string; onText: (text: string) => void; onLink: (other: string) => void }) {
+  const state = useData<Suggestion[]>("/people/alike", { email: person.value });
+  const who = person.name ?? person.value;
+  return <div className="mt-3 max-w-xl">
+    <label className="block text-soft">Find another address of theirs
+      <input value={text} onChange={(event) => onText(event.target.value)} spellCheck={false} autoComplete="off" placeholder="Type part of a name or address"
+        onKeyDown={(event) => event.key === "Escape" && onText("")}
+        className="mt-1 block w-full rounded-md border border-line bg-card px-2.5 py-1.5 text-ink placeholder:text-soft" /></label>
+    {text.trim().length >= 2 ? <PeopleFinder listOnly verb="Link" text={text} onText={onText} chosen={person.addresses} onAdd={([other]) => onLink(other!)} />
+      : state.error ? <p className="mt-2 text-high">{state.error}</p> : !state.data ? <p className="mt-2 text-soft">Looking for likely matches…</p>
+      : !state.data.length ? <p className="mt-2 text-soft">No other address here looks like {who}. If you know of one, type part of it above.</p>
+      : <div className="mt-2 overflow-hidden rounded-md border border-line bg-card">
+        <p className="border-b border-line bg-paper px-3 py-1.5 text-soft">These may also be {who}. Link the ones you're sure of.</p>
+        <ul aria-label="May be the same person">{state.data.map((other) => <li key={other.value} className="flex items-center gap-3 border-b border-line px-3 py-1.5 last:border-0">
+          <span className="min-w-0 flex-1"><span className="block [overflow-wrap:anywhere]">{other.addresses.join(", ")}</span>
+            <span className="block text-xs text-soft">{other.name && `${other.name}. `}<span className={other.likely ? "text-mid" : ""}>{other.reason}</span>, on {plural(other.file_count, "file")}</span></span>
+          <Button className="py-1" aria-label={`Link ${other.value}`} onClick={() => onLink(other.value)}><Plus size={14} />Link</Button></li>)}</ul></div>}
+  </div>;
 }

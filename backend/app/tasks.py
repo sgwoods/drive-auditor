@@ -36,6 +36,7 @@ class Task:
     stop: str | None = None  # paused | cancelled, once the owner asks
     message: str = ""
     needs_sign_in: bool = False
+    automatic: bool = False  # Started by the daily sync, not by the owner.
     result: dict[str, Any] | None = None
 
 
@@ -93,12 +94,12 @@ class TaskRunner:
     def latest(self, profile: str) -> Task | None:
         return self._tasks.get(self._latest.get(profile, ""))
 
-    def start_sync(self, profile: str, mode: str) -> Task:
+    def start_sync(self, profile: str, mode: str, automatic: bool = False) -> Task:
         def work(task: Task) -> dict[str, Any]:
             def progress(stage: str, count: int) -> None:
                 task.stage, task.count = stage, count
             return asdict(run_sync(profile, mode, progress))
-        return self._start(f"sync_{mode}", profile, work)
+        return self._start(f"sync_{mode}", profile, work, automatic=automatic)
 
     def start_sign_in(self, profile: str, label: str | None, changes: bool | None = None) -> Task:
         return self._start("sign_in", profile, lambda task: {"email": auth.sign_in(profile, label, changes)["email"]})
@@ -115,7 +116,7 @@ class TaskRunner:
         return True
 
     def _start(self, kind: str, profile: str, work: Callable[[Task], dict[str, Any]],
-               job_id: str | None = None) -> Task:
+               job_id: str | None = None, automatic: bool = False) -> Task:
         with self._lock:
             current = self.latest(profile)
             if current and current.status == "running":
@@ -125,7 +126,7 @@ class TaskRunner:
                 raise Busy("Drive Auditor is about to restart. Try again in a moment.")
             if current:
                 del self._tasks[current.id]
-            task = Task(kind, profile, job_id=job_id)
+            task = Task(kind, profile, job_id=job_id, automatic=automatic)
             self._tasks[task.id] = task
             self._latest[profile] = task.id
         threading.Thread(target=self._run, args=(task, work, lock), daemon=True).start()

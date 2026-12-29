@@ -110,7 +110,7 @@ Each pattern has a number that never changes, so you can refer to it.
 
 ### P15. Look again regularly
 
-**Do:** press **Update** every week or so, and read what changed on **Overview**.  
+**Do:** read what changed on **Overview** every week or so. Drive Auditor syncs once a day while it's running.  
 **Why:** access is taken away and links are turned on without anyone telling you.
 
 ### P16. Share folders, not scattered files

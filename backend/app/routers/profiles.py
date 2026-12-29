@@ -52,7 +52,8 @@ def _describe(meta: dict[str, Any], runner: TaskRunner) -> dict[str, Any]:
         finally:
             conn.close()
     return {**meta, "auth_status": status, "last_sync_at": synced,
-            "can_change": can_change, "backup": saved, "paused_job": paused,
+            "can_change": can_change, "backup": saved, "paused_job": paused, "daily_sync": config.load_settings().daily_sync,
+            "daily_problem": task.message if task and task.automatic and task.status == "failed" and not task.needs_sign_in else None,
             "task": asdict(task) if task and task.status == "running" else None}
 
 
