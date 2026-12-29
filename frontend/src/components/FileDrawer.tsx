@@ -52,8 +52,12 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
               : "Marked as public on purpose. Link changes will leave it alone.")}><Globe size={14} />{file.kept ? "Not on purpose" : "Public on purpose"}</Button>}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
-            : <><Planned action="leave" />{!file.is_folder && <ActionButton action="ownCopy" request={{ action: "copy", file_ids: [file.id] }} />}</>}
+            : file.is_folder ? <Planned action="leave" /> : <>{!file.copy_id && <ActionButton action="ownCopy" request={{ action: "copy", file_ids: [file.id] }} />}
+              <ActionButton action="leave" needs="Make your own copy first."
+                request={file.copy_id ? { action: "leave", file_ids: [file.id] } : undefined} /></>}
         </div>
+        {file.copy_id && <p className="mt-2 text-soft">You have your own copy. <a className="text-accent hover:underline" target="_blank" rel="noreferrer noopener"
+          href={`https://drive.google.com/open?id=${encodeURIComponent(file.copy_id)}`}>Open it</a></p>}
         {file.kept && <p className="mt-2 text-soft">{file.kept === "self" ? "You marked this" : "It's inside a folder you marked"} as public on
           purpose, so link changes leave it alone.</p>}
 

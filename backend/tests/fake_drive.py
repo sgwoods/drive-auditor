@@ -76,7 +76,8 @@ class SharingDrive(FakeDrive):
         self._fail((name, file_id))
         if permission_id not in {grant["id"] for grant in self.access(file_id)}:
             raise DriveError("not found", 404)
-        if not self.can_share(file_id):
+        # Google doesn't document whether someone who can't manage sharing may still leave. A refusal is tested separately.
+        if not self.can_share(file_id) and (name, permission_id) != ("delete", self.my_permission_id()):
             raise DriveError("refused", 403, {"insufficientFilePermissions"})
         if permission_id not in self.direct[file_id]:
             raise DriveError("inherited", 403, {"cannotModifyInheritedPermission"})
@@ -117,6 +118,21 @@ class SharingDrive(FakeDrive):
 
     def create_folder(self, name, parent, notes):
         return self._make("folder", name, parent, notes)
+
+    def my_permission_id(self):
+        return "p-me-too"
+
+    def leave_details(self, file_id):
+        self._fail(("details", file_id))
+        if file_id in self.made:
+            made = self.made[file_id]
+            return {"ownedByMe": True, "trashed": made.get("trashed", False), "createdTime": "2026-12-20T10:00:00.000Z",
+                    "appProperties": made["notes"], **made.get("extra", {})}
+        if file_id not in self.items:
+            raise DriveError("gone", 404)
+        entry = self.items[file_id]
+        shown = {} if entry["extra"].get("hidden") else {"permissions": self.access(file_id)}
+        return {"ownedByMe": entry["owner"] is None, "modifiedTime": "2026-12-01T10:00:00.000Z", **entry["extra"], **shown}
 
     def copy_file(self, file_id, name, parent, notes):
         self._fail(("copy", file_id))

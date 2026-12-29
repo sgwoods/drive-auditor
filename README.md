@@ -46,6 +46,7 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Links | Public and organization-wide links, grouped by where the sharing starts, and the folders that hold public files |
 | Fix list | What you want to deal with |
 | Old accounts | A private checklist for accounts you want to close |
+| My copies | Copies you made of other people's files, where each came from, and which originals you left |
 | History | Every change made to sharing and every copy, with a download for spreadsheets |
 
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a whole word in the name), `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
@@ -118,6 +119,11 @@ owner has a folder that keeps the folders their files were in. You can rename or
 Google makes the copies, so their contents never pass through this Mac. Open comments come along. Older versions and resolved
 comments don't. Copies use your storage. A file that already has a copy isn't copied again unless you delete the copy, and
 **History** links each original to its copy.
+
+**My copies** lists every copy, with its original and owner. Once you have a copy, you can leave the original, one file or several
+ticked files at a time. Drive Auditor first checks in Drive that your copy is there and that the original hasn't changed since. If
+either check fails, you stay on it. Only the owner can let you back in, so stay on anything still in use. The list keeps the
+original's address and owner after you leave. Folders can't be left yet.
 
 **Old accounts** lists addresses nobody uses any more, such as old work accounts. Mark a single address from the person's row on
 **People**, or choose a domain here and tick the former ones. On **Files**, the **Old accounts** filter shows everything they can still

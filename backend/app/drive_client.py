@@ -155,7 +155,7 @@ class DriveClient:
 
 
 class DriveChanger(DriveClient):
-    """Changes who can open an item, and makes own copies. Needs the wider sign-in, and one item at a time."""
+    """Changes who can open an item, makes own copies and leaves files. Needs the wider sign-in, and one item at a time."""
 
     def __init__(self, credentials: Any, requests_per_second: float = 10.0, changes_per_second: float = 5.0,
                  service: Any = None):
@@ -201,6 +201,15 @@ class DriveChanger(DriveClient):
         return self._change(self._service.files().copy(
             fileId=file_id, supportsAllDrives=True, ignoreDefaultVisibility=True, copyComments=True, fields="id",
             body={"name": name, "parents": [parent], "appProperties": notes}), is_refused_for_now)["id"]
+
+    def my_permission_id(self) -> str:
+        """The id this account has on everything shared with it by name."""
+        return str(self._execute(self._service.about().get(fields="user(permissionId)"))["user"]["permissionId"])
+
+    def leave_details(self, file_id: str) -> dict[str, Any]:
+        """Enough to tell whether a copy is really there and up to date. Google leaves out sharing it won't show."""
+        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields=(
+            "ownedByMe,trashed,createdTime,modifiedTime,md5Checksum,appProperties,permissions(id,role,permissionDetails(inherited))")))
 
     def _change(self, request: Any, again_if: Callable[[BaseException], bool] = is_transient) -> dict[str, Any]:
         done = self._execute(request, again_if)

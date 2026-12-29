@@ -23,7 +23,7 @@ LOG_COLUMNS = ("timestamp", "action", "status", "file_name", "file_path", "targe
 
 
 class Plan(BaseModel):
-    action: Literal["remove", "change_role", "copy"]
+    action: Literal["remove", "change_role", "copy", "leave"]
     new_role: Literal["reader", "commenter"] | None = None
     link: bool = False
     emails: list[str] = Field(default=[], max_length=200)

@@ -53,12 +53,13 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | `change_role` | Any role | Can only lower access | Raising access isn't a fix. |
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
 | Own copies | Not covered | Job type `copy_files`, through the same plan, confirm, backup and history. Copies keep their folders under one archive folder | The owner wants to keep files that sit in accounts nobody uses, and not lose track of them. |
+| Leaving | Not covered | Job type `leave_files`, for single files that already have a confirmed copy | The owner wants nothing left dangling, and never to lose access by accident. Google doesn't document whether someone who can only view may leave, so a refusal is reported and nothing changes. |
 | Lost answers | Retry | A copy or a new folder is never asked for twice. The job pauses, and looks for the first one before going on | A retry could leave two copies. |
 | Whose files | Everywhere, or a folder | Also `owned_only`: only where the access starts on something the owner owns | Other people's files can be left as they are. |
 | Past access | `audit_log` | Also listed by person, with names kept in `person_names` | The owner wants to know later who was on what. |
 | Public on purpose | Not covered | `kept_public`. Plans that change links skip marked items, everything inside them, and any folder link they depend on | Bulk clean-up needs a way to leave some things public. |
 | Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
-| Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a share | |
+| Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a folder | |
 
 ## Known limits
 
@@ -67,5 +68,5 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 
 ## Open design questions
 
-1. Files other people own: own copies are built. Whether to offer leaving a share is still open.
+1. Files other people own: own copies and leaving single files are built. Leaving a whole folder is still open.
 2. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.

@@ -29,7 +29,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
 | `names.py` | The best name for a person across their addresses |
-| `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Run by `remediation.py` |
+| `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original once its copy is confirmed. Run by `remediation.py` |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
 | `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs` and `old_accounts` |
@@ -47,7 +47,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `sync_state`, `files`, `file_parents`, `permissions` | The last sync. A new full sync can rebuild these |
 | `trusted_identities`, `linked_addresses`, `people_groups`, `group_members` | Your notes about people |
 | `collections`, `collection_files`, `fix_list` | Your notes about files |
-| `copies` | Which copy came from which original |
+| `copies` | Which copy came from which original, where the original was, and when you left it |
 | `old_accounts` | Your checklist of accounts to close |
 | `person_names` | Names you chose, and names of people whose access was removed |
 | `kept_public` | What you marked as public on purpose |
@@ -75,6 +75,9 @@ role, so it can be wrong when an item was also shared separately. A change there
 
 Own copies follow the same steps. Each copy carries a hidden note of its original's id, which only this tool can read. If Google's
 answer is lost, the job pauses, and continuing looks for that note before copying again.
+
+Leaving a file needs that note too. Drive must show a copy that this account owns, isn't in the trash and names this original.
+Files with a fingerprint must match, and others must not have changed after the copy was made.
 
 No other address in the API can change Drive. A test lists the ones that can, and fails if another appears.
 

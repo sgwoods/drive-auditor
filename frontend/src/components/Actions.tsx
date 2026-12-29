@@ -21,15 +21,15 @@ const ACTIONS = {
   noCopy: { icon: CopyX, label: "Block copying",
     text: "Stops viewers and commenters from downloading, printing or copying." },
   leave: { icon: LogOut, label: "Leave this share",
-    text: "Removes your own access to something another person owns. They keep the file." },
+    text: "Takes you off a file someone else owns, once Drive confirms you have your own copy. Only the owner can let you back in." },
   ownCopy: { icon: Copy, label: "Make my own copy",
     text: "Saves a copy you own in your archive folder in Drive. The original and its sharing stay as they are." },
 } satisfies Record<string, { icon: LucideIcon; label: string; text: string }>;
 export type Action = keyof typeof ACTIONS;
 
 /** Starts a change by opening its preview. Without a request it's a sketch of something not built yet. */
-export function ActionButton({ action, label, iconOnly = false, request }: {
-  action: Action; label?: string; iconOnly?: boolean; request?: ChangeRequest;
+export function ActionButton({ action, label, iconOnly = false, request, needs }: {
+  action: Action; label?: string; iconOnly?: boolean; request?: ChangeRequest; needs?: string;
 }) {
   const { propose } = useShared();
   const { icon: Icon, label: usual, text } = ACTIONS[action];
@@ -56,7 +56,7 @@ export function ActionButton({ action, label, iconOnly = false, request }: {
       className="fixed m-0 w-72 rounded-md border border-line bg-card p-3 text-left text-xs text-ink shadow-xl">
       <strong className="block">{name}</strong>{text}
       <span className="mt-1.5 block text-soft">{request ? "You'll see everything it would change, and nothing happens until you confirm."
-        : "Not available yet."}</span></span>
+        : needs ?? "Not available yet."}</span></span>
   </>;
 }
 

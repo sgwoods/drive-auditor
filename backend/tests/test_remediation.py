@@ -434,6 +434,108 @@ def test_full_storage_pauses(synced, drive):
     assert run(synced, drive, job_id) == "completed"
 
 
+
+def leave(*file_ids):
+    return Request("leave", file_ids=list(file_ids))
+
+
+@pytest.fixture
+def copied(synced, drive):
+    """Kim's report, shared with this account by name, with a copy already made."""
+    drive.add("report", MYSELF, parent=None, owner=LEE, **LOCKED)
+    full(synced, client=drive)
+    run(synced, drive, remediation.plan(synced, copy(file_ids=["report"])))
+    drive.changed.clear()
+    return synced.execute("SELECT copy_id FROM copies WHERE original_id = 'report'").fetchone()[0]
+
+
+def test_only_a_copied_file_of_someone_else_can_be_left(copied, synced, drive):
+    job_id = remediation.plan(synced, leave("report", "open-theirs", "shared", "letter"))
+    shown = remediation.describe(synced, remediation.get_job(synced, job_id))
+    assert [place["file_id"] for place in shown["places"]] == ["report"] and shown["places"][0]["copy_id"] == copied
+    assert {item["file_id"]: item["reason"] for item in shown["skipped"]} == {
+        "open-theirs": "no_copy", "shared": "not_a_file", "letter": "yours"}
+    assert run(synced, drive, job_id) == "completed"
+    assert drive.changed == [("delete", "report", "p-me-too")]
+    kept = synced.execute("SELECT * FROM copies WHERE original_id = 'report'").fetchone()
+    assert kept["left_at"] and kept["owner_email"] == LEE and kept["path"] and kept["copy_id"] == copied
+    log = synced.execute("SELECT action, status FROM audit_log WHERE file_id = 'report' ORDER BY id DESC").fetchone()
+    assert tuple(log) == ("leave_file", "succeeded")
+
+
+@pytest.mark.parametrize("trouble, says", [
+    (lambda d, c: d.made[c].update(trashed=True), "couldn't be found"),
+    (lambda d, c: d.made.pop(c), "couldn't be found"),
+    (lambda d, c: d.made[c].update(notes={"driveAuditorCopyOf": "other"}), "couldn't be found"),
+    (lambda d, c: d.made[c].update(extra={"ownedByMe": False}), "couldn't be found"),
+    (lambda d, c: d.items["report"]["extra"].update(modifiedTime="2026-12-21T10:00:00.000Z"), "changed since"),
+    (lambda d, c: (d.items["report"]["extra"].update(md5Checksum="a"), d.made[c].update(extra={"md5Checksum": "b"})), "changed since"),
+    (lambda d, c: d.items["report"].update(owner=None), "own this file now"),
+    (lambda d, c: d.direct["report"].clear(), "aren't named"),
+    (lambda d, c: d.errors.update({("delete", "report"): DriveError("no", 403, {"insufficientFilePermissions"})}), "doesn't let you leave"),
+])
+def test_nothing_is_left_unless_drive_confirms_the_copy(copied, synced, drive, trouble, says):
+    job_id = remediation.plan(synced, leave("report"))
+    trouble(drive, copied)
+    run(synced, drive, job_id)
+    row = items(synced, job_id)["report"]
+    assert row["status"] == "skipped" and says in row["error_message"] and drive.changed == []
+    assert synced.execute("SELECT left_at FROM copies").fetchone()[0] is None
+
+
+def test_leaving_works_when_google_hides_the_sharing(copied, synced, drive):
+    drive.items["report"]["extra"].update(hidden=True, md5Checksum="a", modifiedTime="2026-12-21T10:00:00.000Z")
+    drive.made[copied]["extra"] = {"md5Checksum": "a"}  # The same contents, whenever it was last touched.
+    drive.items["report"]["extra"]["capabilities"] = {"canShare": True}
+    run(synced, drive, remediation.plan(synced, leave("report")))
+    assert drive.changed == [("delete", "report", "p-me-too")]
+
+
+def test_leaving_is_confirmed_after_an_interruption(copied, synced, drive):
+    job_id = remediation.plan(synced, leave("report"))
+
+    def crash(*change):
+        drive.items.pop("report")
+        raise KeyboardInterrupt
+    drive.after = crash
+    with pytest.raises(KeyboardInterrupt):
+        run(synced, drive, job_id)
+    drive.after = None
+    assert run(synced, drive, job_id) == "completed"
+    assert items(synced, job_id)["report"]["error_message"].startswith("Confirmed")
+    assert synced.execute("SELECT left_at FROM copies").fetchone()[0]
+
+
+def test_the_list_of_copies_remembers_what_was_left(api, drive):
+    drive.add("report", MYSELF, parent=None, owner=LEE, name="Yearly report")
+    ready(api)
+    tasks.run_sync("me", "full")
+
+    def do(**body):
+        shown = api.post("/api/jobs/plan", json=body).json()
+        finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}))
+
+    def only(**params):
+        found = api.get("/api/own-copies", params=params).json()
+        return found["items"][0] if found["total"] == 1 else found["total"]
+    assert only() == 0
+    do(action="copy", file_ids=["report"])
+    assert only(search="YEARLY lee@")["can_leave"] and only(state="left") == 0
+    assert api.get("/api/files/report").json()["copy_id"] == only()["copy_id"]
+    do(action="leave", file_ids=["report"])
+    row = only(state="left")
+    assert row["left_at"] and not row["can_leave"] and row["owner"] == LEE and only(state="kept") == 0
+    drive.items.pop("report")
+    with deps.writer("me") as conn:  # As if the next sync came a day later.
+        conn.execute("UPDATE copies SET copied_at = '2026-12-01T00:00:00Z', left_at = '2026-12-02T00:00:00Z'")
+    tasks.run_sync("me", "full")
+    assert only(state="left")["name"] == "Yearly report" and not only()["original_there"]
+    assert not only()["copy_there"]  # The stand-in doesn't list what this tool made, so the copy looks deleted.
+    drive.add("report", MYSELF, parent=None, owner=LEE, name="Yearly report")
+    tasks.run_sync("me", "full")
+    assert only(state="left") == 0  # Shared again.
+
+
 @pytest.mark.parametrize("request_", [copy(), copy(emails=[LEE], file_ids=["lees"]), copy(link=True, file_ids=["lees"]),
                                       Request("remove", group="Family")])
 def test_unclear_copies_are_refused(synced, request_):

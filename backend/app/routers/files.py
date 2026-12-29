@@ -78,6 +78,11 @@ def public_folders(conn: Reader, owned_only: bool = False, limit: Limit = 50, of
     return queries.public_folders(conn, owned_only=owned_only, limit=limit, offset=offset)
 
 
+@router.get("/own-copies")
+def own_copies(conn: Reader, search: str = "", state: Literal["left", "kept"] | None = None, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.own_copies(conn, search, state, limit=limit, offset=offset)
+
+
 class Kept(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=500)
     kept: bool

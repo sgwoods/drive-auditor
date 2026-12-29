@@ -5,8 +5,8 @@
 - **By default,** file details and sharing: names, folders, owners, sizes, dates and who has access. It asks Google for
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
-  your Drive files. Drive Auditor uses it only to remove or lower access, and to make copies in your archive folder, for a change you have confirmed. **Go back to read-only**
-  in the left menu gives you a read-only sign-in again.
+  your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
+  folder and take you off files you have copied, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
 - **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. The tool never receives them.
 
 ## Where information goes
@@ -35,6 +35,8 @@ link, which works once. Requests from other websites are refused.
 - Access can be lowered or removed, never raised.
 - The owner's access is never touched. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
+- You are only taken off someone else's file if Drive confirms, just before, that you own a copy and that the original hasn't
+  changed since. Only the owner can let you back in.
 - There is no undo button. **History** shows who had what access, so you can share again in Drive.
 
 ## Recovering

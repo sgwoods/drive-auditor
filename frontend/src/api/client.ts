@@ -28,7 +28,7 @@ export interface Profile {
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {
   /** `copy` makes own copies of files that other people own, chosen by owner, by group or by file. */
-  action: "remove" | "change_role" | "copy";
+  action: "remove" | "change_role" | "copy" | "leave";
   group?: string;
   new_role?: "reader" | "commenter";
   link?: boolean;
@@ -41,10 +41,10 @@ export interface ChangeRequest {
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
-  action: "remove" | "change_role" | "copy";
+  action: "remove" | "change_role" | "copy" | "leave";
   new_role: Role | null;
   link: boolean;
   who: string[];
@@ -109,6 +109,22 @@ export interface PastAccess {
   owned_by_me: boolean;
   owner_email: string | null;
   has_again: boolean;
+}
+/** A copy this tool made. It stays on the list after you leave the original. */
+export interface OwnCopy {
+  id: string;
+  copy_id: string;
+  name: string;
+  path: string | null;
+  owner: string | null;
+  owner_name: string | null;
+  copied_at: string;
+  mime_type: string | null;
+  left_at: string | null;
+  copy_there: boolean;
+  original_there: boolean;
+  owned_by_me: boolean;
+  can_leave: boolean;
 }
 /** An account the owner wants to close, with what is left to do first. */
 export interface OldAccount {
@@ -195,6 +211,8 @@ export interface DriveFile {
 }
 export interface Difference { extra: Permission[]; missing: Permission[] }
 export interface FileDetail extends DriveFile {
+  /** Your own copy in Drive, if this tool made one. */
+  copy_id: string | null;
   breadcrumbs: { id: string; name: string }[];
 }
 export interface Share {

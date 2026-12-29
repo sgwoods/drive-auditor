@@ -230,7 +230,13 @@ CREATE TABLE person_names (
 );
 CREATE INDEX idx_audit_person ON audit_log(target_email);
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8]
+# What a copy came from stays known after you leave the original, when Drive no longer shows it to you.
+SCHEMA_V9 = """
+ALTER TABLE copies ADD COLUMN path TEXT;
+ALTER TABLE copies ADD COLUMN left_at TEXT;
+UPDATE copies SET path = (SELECT full_path FROM files WHERE id = original_id);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9]
 
 
 class DatabaseError(Exception):

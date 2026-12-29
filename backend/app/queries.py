@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import names, search
+from . import copies, names, search
 
 ROLE_RANK = ("CASE p.role WHEN 'owner' THEN 6 WHEN 'organizer' THEN 5 WHEN 'fileOrganizer' THEN 4"
              " WHEN 'writer' THEN 3 WHEN 'commenter' THEN 2 ELSE 1 END")
@@ -264,7 +264,9 @@ def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None
     row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
     if row is None:
         return None
-    return {**_with_access(conn, [row])[0], "breadcrumbs": breadcrumbs(conn, file_id)}
+    copy = conn.execute(f"SELECT c.copy_id, {copies.HAS_COPY} AS there FROM files f LEFT JOIN copies c ON c.original_id = f.id"
+                        " WHERE f.id = ?", (file_id,)).fetchone()
+    return {**_with_access(conn, [row])[0], "breadcrumbs": breadcrumbs(conn, file_id), "copy_id": copy["copy_id"] if copy["there"] else None}
 
 
 def breadcrumbs(conn: sqlite3.Connection, file_id: str) -> list[dict[str, str]]:
@@ -495,3 +497,27 @@ def fix_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                       f" AND {column} = ?", (item["value"],))
         items.append(item)
     return items
+
+
+def own_copies(conn: sqlite3.Connection, text: str = "", state: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """Every copy this tool made, with its original, who owns that, and whether you have left it."""
+    there = f"(c.copied_at >= ({copies.LAST_SYNC}) OR EXISTS (SELECT 1 FROM files mine WHERE mine.id = c.copy_id))"
+    where, values = ["1"], []
+    for word in text.split():
+        where.append("(fold(c.name) LIKE fold(?) OR c.owner_email LIKE ? OR fold(COALESCE(c.path, '')) LIKE fold(?))")
+        values += [f"%{word}%", f"%{word.lower()}%", f"%{word}%"]
+    if state:
+        where.append(copies.GONE_FROM_YOU if state == "left" else f"NOT {copies.GONE_FROM_YOU}")
+    body = f" FROM copies c LEFT JOIN files f ON f.id = c.original_id WHERE {' AND '.join(where)}"
+    rows = [dict(row) for row in conn.execute(
+        "SELECT c.original_id AS id, c.copy_id, c.name, c.path, c.owner_email AS owner, c.copied_at, f.mime_type,"
+        f" CASE WHEN {copies.GONE_FROM_YOU} THEN c.left_at END AS left_at, {there} AS copy_there, f.id IS NOT NULL AS original_there,"
+        " COALESCE(f.owned_by_me, 0) AS owned_by_me"
+        f"{body} ORDER BY c.copied_at DESC, c.name LIMIT ? OFFSET ?", (*values, limit, offset))]
+    called = names.best(conn, {row["owner"]: [row["owner"]] for row in rows if row["owner"]})
+    for row in rows:
+        row["owner_name"] = called.get(row["owner"])
+        for key in ("copy_there", "original_there", "owned_by_me"):
+            row[key] = bool(row[key])
+        row["can_leave"] = row["copy_there"] and row["original_there"] and not row["left_at"] and not row["owned_by_me"]
+    return {"total": conn.execute(f"SELECT COUNT(*){body}", values).fetchone()[0], "items": rows}

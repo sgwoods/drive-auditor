@@ -12,7 +12,7 @@
 
 **Works now:** turn off link sharing, and remove or lower a person's or domain's access, on anything Google lets your account
 manage. Clean up public links and folders in bulk, and mark what should stay public. Save own
-copies of files other people own into one archive folder, with a record of each original. Keep a private checklist of old
+copies of files other people own into one archive folder, with a record of each original, then leave the originals. Keep a private checklist of old
 accounts to close.
 
 **Planned:**
@@ -20,7 +20,7 @@ accounts to close.
 - Make everything inside a folder match the folder's sharing.
 - Move items, with a preview of who gains, keeps and loses access.
 - A holding folder instead of deleting. Only you empty it, by hand and with warnings.
-- Leave a share, and block downloading and copying.
+- Leave shared folders, and block downloading and copying.
 
 ## Ideas
 
