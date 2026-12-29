@@ -36,7 +36,7 @@ later table wins where two disagree.
 
 ## How Phase 3 differs from DESIGN.md
 
-The first part covers turning off link sharing, and removing or lowering a person's or domain's access.
+So far this covers turning off link sharing, removing or lowering a person's or domain's access, and own copies.
 
 | Area | Design | Phase 3 build | Why |
 | --- | --- | --- | --- |
@@ -52,7 +52,10 @@ The first part covers turning off link sharing, and removing or lowering a perso
 | Own access | Not covered | On someone else's file, a link, group or domain is left alone if this account isn't also named itself | Turning it off could lock the account out. |
 | `change_role` | Any role | Can only lower access | Raising access isn't a fix. |
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
-| Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a share, own copies | |
+| Own copies | Not covered | Job type `copy_files`, through the same plan, confirm, backup and history. Copies keep their folders under one archive folder | The owner wants to keep files that sit in accounts nobody uses, and not lose track of them. |
+| Lost answers | Retry | A copy or a new folder is never asked for twice. The job pauses, and looks for the first one before going on | A retry could leave two copies. |
+| Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
+| Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a share | |
 
 ## Known limits
 
@@ -61,5 +64,5 @@ The first part covers turning off link sharing, and removing or lowering a perso
 
 ## Open design questions
 
-1. Files other people own: the owner has chosen own copies, saved in one archive folder. Google makes the copy on its side, so contents don't pass through the tool. Leaving a share is still open.
+1. Files other people own: own copies are built. Whether to offer leaving a share is still open.
 2. Phase 4: recommend a paid Gemini key, because Google's unpaid terms say not to submit personal information. Decide whether `privacy_mode` is on by default. It hides email addresses but not file names or people's names.

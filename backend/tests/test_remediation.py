@@ -3,8 +3,10 @@
 import stat
 import time
 
+import httplib2
 import pytest
 from fastapi.testclient import TestClient
+from googleapiclient.discovery import build
 
 from app import auth, backup, cli, config, db, deps, main, remediation, secret_store, sync, tasks
 from app.access import COOKIE, Access
@@ -311,6 +313,94 @@ def test_the_changer_sends_only_the_change(monkeypatch):
     assert sent[2][1]["body"] == {"role": "reader"}
 
 
+def test_copies_are_asked_for_once_and_carry_comments():
+    sent = []
+
+    class Http:
+        def request(self, uri, method="GET", body=None, **rest):
+            sent.append((method, uri, body))
+            return httplib2.Response({"status": 500}), b"{}"
+    client = DriveChanger(None, 1000, 1000, service=build("drive", "v3", http=Http(), cache_discovery=False))
+    with pytest.raises(DriveError):
+        client.copy_file("a", "Plan", "folder", {"driveAuditorCopyOf": "a"})
+    with pytest.raises(DriveError):
+        client.create_folder("Archive", None, {"driveAuditorFolder": "archive"})
+    assert [method for method, _, _ in sent] == ["POST", "POST"]  # No answer may still mean it worked.
+    assert "copyComments=true" in sent[0][1] and "ignoreDefaultVisibility=true" in sent[0][1]
+    assert '"parents": ["folder"]' in sent[0][2] and "permissions" not in sent[0][2]
+
+
+# Own copies
+
+def copy(**choice):
+    return Request("copy", **choice)
+
+
+def test_copies_go_in_one_archive_with_their_folders(synced, drive):
+    drive.add("notes", parent="trip", owner=LEE, name="Notes")
+    full(synced, client=drive)
+    job_id = remediation.plan(synced, copy(emails=[LEE.upper()]))
+    shown = remediation.describe(synced, remediation.get_job(synced, job_id))
+    assert {place["file_id"] for place in shown["places"]} == {"lees", "notes", "open-theirs"}
+    assert (shown["action"], shown["who"], shown["already"], drive.made) == ("copy", [LEE], 0, {})
+    assert run(synced, drive, job_id) == "completed"
+    owner = "Lee Example (lee@other.example)"
+    copies = {row["original_id"]: row["copy_id"] for row in synced.execute("SELECT * FROM copies")}
+    assert drive.where(copies["notes"]) == ["Drive Auditor archive", owner, "trip", "Notes"]
+    assert drive.where(copies["open-theirs"]) == ["Drive Auditor archive", owner, "open-theirs"]
+    assert sum(made.startswith("folder") for made in drive.made) == 3
+    assert [change[0] for change in drive.changed] == ["copy"] * 3  # Nobody's sharing changed.
+    log = synced.execute("SELECT * FROM audit_log WHERE file_id = 'notes'").fetchone()
+    assert log["action"] == "copy_file" and copies["notes"] in log["error_message"]
+    with pytest.raises(JobError, match="already have a copy"):
+        remediation.plan(synced, copy(emails=[LEE]))
+
+
+def test_a_copy_that_is_gone_can_be_made_again(synced, drive):
+    run(synced, drive, remediation.plan(synced, copy(file_ids=["lees"])))
+    synced.execute("UPDATE copies SET copied_at = '2020-01-01T00:00:00+00:00'")
+    full(synced, client=drive)  # This sync doesn't find the copy.
+    assert set(items(synced, remediation.plan(synced, copy(file_ids=["lees"])))) == {"lees"}
+
+
+def test_copying_a_folder_takes_only_other_peoples_files(synced):
+    assert set(items(synced, remediation.plan(synced, copy(file_ids=["trip"])))) == {"lees"}
+    with pytest.raises(JobError, match="nothing to copy"):
+        remediation.plan(synced, copy(file_ids=["letter"]))
+
+
+def test_a_copy_without_an_answer_is_not_made_twice(synced, drive):
+    drive.unsure = 1
+    job_id = remediation.plan(synced, copy(emails=[LEE]))
+    assert run(synced, drive, job_id) == "paused"
+    assert run(synced, drive, job_id) == "completed"
+    assert sorted(change[1] for change in drive.changed) == ["lees", "open-theirs"]
+    assert set(statuses(synced, job_id).values()) == {"succeeded"}
+
+
+def test_files_that_cant_be_copied_are_reported(synced, drive):
+    drive.items["lees"]["extra"]["canCopy"] = False
+    drive.errors["details", "open-theirs"] = DriveError("gone", 404)
+    job_id = remediation.plan(synced, copy(emails=[LEE]))
+    assert run(synced, drive, job_id) == "completed" and drive.made == {}
+    assert statuses(synced, job_id) == {"lees": "skipped", "open-theirs": "skipped"}
+
+
+def test_full_storage_pauses(synced, drive):
+    drive.errors["copy", "lees"] = [DriveError("full", 403, {"storageQuotaExceeded"})]
+    job_id = remediation.plan(synced, copy(file_ids=["lees"]))
+    assert run(synced, drive, job_id) == "paused"
+    assert "storage is full" in remediation.get_job(synced, job_id)["message"]
+    assert run(synced, drive, job_id) == "completed"
+
+
+@pytest.mark.parametrize("request_", [copy(), copy(emails=[LEE], file_ids=["lees"]), copy(link=True, file_ids=["lees"]),
+                                      Request("remove", group="Family")])
+def test_unclear_copies_are_refused(synced, request_):
+    with pytest.raises(JobError):
+        remediation.plan(synced, request_)
+
+
 # Backups
 
 @pytest.fixture
@@ -559,3 +649,35 @@ def test_renewing_a_sign_in_keeps_what_was_allowed(api):
     assert auth.allows_changes("me")
     auth.sign_in("me", changes=False)
     assert not auth.allows_changes("me")
+
+
+def test_old_accounts_follow_what_is_copied_and_removed(api, drive):
+    ready(api)
+    group = api.post("/api/groups", json={"name": "Old"}).json()["id"]
+    api.put(f"/api/groups/{group}/members", json={"match_type": "email", "value": LEE})
+    assert api.post("/api/old-accounts", json={"group": "Old", "emails": ["sam@partner.example"]}).json() == {"added": 2}
+    assert api.post("/api/old-accounts", json={"emails": [ME]}).status_code == 409
+    assert api.post("/api/old-accounts", json={}).status_code == 422
+
+    def row(email):
+        return next(row for row in api.get("/api/old-accounts").json() if row["email"] == email)
+    assert (row(LEE)["owned"], row(LEE)["copied"]) == (2, 0)
+    sam = row("sam@partner.example")
+    assert sam["can_open"] > sam["stuck"] == 2
+
+    def do(**body):
+        shown = api.post("/api/jobs/plan", json=body).json()
+        assert finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]})).status == "completed"
+        return api.get(f"/api/jobs/{shown['id']}").json()
+    done = do(action="copy", group="Old")
+    assert all(place["copy_id"] for place in done["places"]) and row(LEE)["copied"] == 2
+    do(action="remove", emails=["sam@partner.example"])
+    assert row("sam@partner.example")["can_open"] == 2  # The two that Google won't let this account change.
+
+    params = {"email": LEE}
+    assert api.patch("/api/old-accounts", params=params, json={"closed": True}).status_code == 204
+    assert row(LEE)["closed_at"]
+    api.patch("/api/old-accounts", params=params, json={"note": "Ask", "closed": False})
+    assert (row(LEE)["closed_at"], row(LEE)["note"]) == (None, "Ask")
+    assert api.delete("/api/old-accounts", params=params).status_code == 204
+    assert api.delete("/api/old-accounts", params=params).status_code == 404

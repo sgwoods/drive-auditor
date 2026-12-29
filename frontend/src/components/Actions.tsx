@@ -21,7 +21,7 @@ const ACTIONS = {
   leave: { icon: LogOut, label: "Leave this share",
     text: "Removes your own access to something another person owns. They keep the file." },
   ownCopy: { icon: Copy, label: "Make my own copy",
-    text: "Saves a private copy in your Drive. The owner's original and its sharing stay as they are." },
+    text: "Saves a copy you own in your archive folder in Drive. The original and its sharing stay as they are." },
 } satisfies Record<string, { icon: LucideIcon; label: string; text: string }>;
 export type Action = keyof typeof ACTIONS;
 

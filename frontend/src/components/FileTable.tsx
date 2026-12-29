@@ -91,6 +91,8 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
         <span className="font-medium">{count(chosen.length)} selected</span>
         <span className="flex flex-wrap justify-end gap-2">
           <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: chosen }} />
+          {data.some((file) => selected[file.id] && !file.owned_by_me) && <ActionButton action="ownCopy" label="Make my own copies"
+            request={{ action: "copy", file_ids: chosen }} />}
           <Planned action="removePerson" /><Planned action="move" />
           <Button kind="quiet" onClick={() => setSelected({})}>Clear</Button>
           {collection ? <Button onClick={() => collect(collection, "removed")}>Take out of collection</Button>

@@ -27,7 +27,9 @@ export interface Profile {
 }
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {
-  action: "remove" | "change_role";
+  /** `copy` makes own copies of files that other people own, chosen by owner, by group or by file. */
+  action: "remove" | "change_role" | "copy";
+  group?: string;
   new_role?: "reader" | "commenter";
   link?: boolean;
   emails?: string[];
@@ -37,10 +39,10 @@ export interface ChangeRequest {
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
-  action: "remove" | "change_role";
+  action: "remove" | "change_role" | "copy";
   new_role: Role | null;
   link: boolean;
   who: string[];
@@ -70,6 +72,7 @@ export interface JobPlace {
   below: number;
   below_others: number;
   reach: "chosen" | "inside" | "above";
+  copy_id: string | null;
   owner: string | null;
   owned_by_me: number;
 }
@@ -81,8 +84,24 @@ export interface Job extends JobSummary {
   /** Items that would change but belong to someone else. */
   others: { owner: string; count: number }[];
   results: Record<string, number>;
+  /** For copies: bytes in all, how many files already had one, and the folder they go in. */
+  size: number;
+  already: number;
+  archive: string;
   problems: { file_id: string; name: string; path: string; status: string; message: string | null }[];
   last_sync_at: string | null;
+}
+/** An account the owner wants to close, with what is left to do first. */
+export interface OldAccount {
+  email: string;
+  name: string | null;
+  note: string;
+  closed_at: string | null;
+  owned: number;
+  copied: number;
+  can_open: number;
+  /** Of `can_open`, how many Google won't let this account change. */
+  stuck: number;
 }
 export interface Dashboard {
   last_full_sync_at: string | null;

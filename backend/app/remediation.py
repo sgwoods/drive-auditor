@@ -1,4 +1,4 @@
-"""Plan, carry out and record changes to sharing. This is the only module that changes Google Drive.
+"""Plan, carry out and record changes to sharing, and own copies. This is the only module that changes Google Drive.
 
 A plan is worked out from the last sync and saved as a dry run. Nothing reaches Drive until the owner confirms that plan.
 Each item is read again from Drive just before it is changed, so an old sync can't cause a wrong change.
@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import sync
+from . import copies, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -24,6 +24,7 @@ ACTIVE = ("delete_permission", "update_permission", "check")
 DONE = ("succeeded", "removed_via_parent", "changed_via_parent")
 RECHECK_AFTER = (2, 5, 15, 30)
 STOPS_THE_JOB = {"rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded"}
+FULL = "storageQuotaExceeded"
 
 
 class JobError(Exception):
@@ -41,21 +42,31 @@ class Paused(Exception):
 @dataclass
 class Request:
     """Whose access to change, and where. One of link, emails, domain or permission_id says whose."""
-    action: str  # remove | change_role
+    action: str  # remove | change_role | copy
     new_role: str | None = None
     link: bool = False
     emails: list[str] = field(default_factory=list)
     domain: str | None = None
     permission_id: str | None = None
     file_ids: list[str] | None = None  # None means everywhere.
+    group: str | None = None  # Only for copies: everyone in one of the owner's own groups.
 
     def job_type(self) -> str:
+        if self.action == "copy":
+            return "copy_files"
         if self.action == "change_role":
             return "change_role"
         return "revoke_anyone" if self.link else "remove_domain" if self.domain else "remove_user"
 
 
 def _check(request: Request) -> None:
+    if request.action == "copy":
+        if sum(map(bool, (request.emails, request.group, request.file_ids))) != 1 or request.link or request.domain \
+                or request.permission_id or request.new_role:
+            raise JobError("Choose whose files to copy, or which files.")
+        return
+    if request.group:
+        raise JobError("Choose whose access to change.")
     if request.action not in ("remove", "change_role"):
         raise JobError("Choose what to change.")
     if (request.action == "change_role") != (request.new_role in RANK):
@@ -146,6 +157,8 @@ def _why_not(row: sqlite3.Row, account: str, conn: sqlite3.Connection) -> str | 
 def plan(conn: sqlite3.Connection, request: Request) -> str:
     """Save a dry run and return its id. It replaces any earlier dry run that was never confirmed."""
     _check(request)
+    if request.action == "copy":
+        return _plan_copies(conn, request)
     found = _matching(conn, request)
     rows = _selected(conn, request, found)
     if request.new_role:
@@ -169,11 +182,27 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         items.append((job_id, row["file_id"], row["name"], row["full_path"], row["depth"], row["permission_id"], row["type"],
                       row["email_address"] or row["domain"], row["role"], None if action == "skip" else request.new_role,
                       action, reason, "skipped" if action == "skip" else "pending", row["source_file_id"]))
+    return _save(conn, job_id, request, {"who": who}, items, active)
+
+
+def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
+    rows, already = copies.choose(conn, request.emails, request.group, request.file_ids)
+    if not rows:
+        raise JobError("These files already have a copy in your archive folder." if already
+                       else "There are no files here that someone else owns, so there's nothing to copy.")
+    job_id = str(uuid.uuid4())
+    who = sorted({row["owner_email"] for row in rows if row["owner_email"]})
+    items = [(job_id, row["id"], row["name"], row["full_path"], row["depth"], None, None, row["owner_email"], None, None,
+              "copy_file", None, "pending", row["id"]) for row in rows]
+    return _save(conn, job_id, request, {"who": who, "already": already}, items, len(items))
+
+
+def _save(conn: sqlite3.Connection, job_id: str, request: Request, extra: dict[str, Any], items: list[tuple[Any, ...]], active: int) -> str:
     with sync.exclusive(conn):
         conn.execute("DELETE FROM jobs WHERE status = 'dry_run'")
         conn.execute("INSERT INTO jobs (id, job_type, status, parameters_json, total_items, actionable_items, skipped_items,"
                      " created_at) VALUES (?, ?, 'dry_run', ?, ?, ?, ?, ?)",
-                     (job_id, request.job_type(), json.dumps({**asdict(request), "who": who}), len(items), active, len(items) - active, sync._now()))
+                     (job_id, request.job_type(), json.dumps({**asdict(request), **extra}), len(items), active, len(items) - active, sync._now()))
         conn.executemany(
             "INSERT INTO job_items (job_id, file_id, file_name, file_path, depth, permission_id, target_type, target_email,"
             " old_role, new_role, action, skip_reason, status, origin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", items)
@@ -305,6 +334,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     job = get_job(conn, job_id)
     total = job["actionable_items"]
     account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
+    copier = copies.Copier(conn, client)
 
     def pending() -> list[sqlite3.Row]:
         return conn.execute("SELECT * FROM job_items WHERE job_id = ? AND status IN ('pending', 'started')"
@@ -319,9 +349,10 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             conn.execute("UPDATE job_items SET status = 'started' WHERE id = ?", (item["id"],))
 
         try:
-            status, message, live = _apply(client, item, account, started)
+            status, message, live = (copier.apply(item, started) if item["action"] == "copy_file"
+                                     else _apply(client, item, account, started))
         except DriveError as exc:
-            if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & STOPS_THE_JOB:
+            if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & {*STOPS_THE_JOB, FULL}:
                 raise
             status, message, live = "failed", str(exc), UNKNOWN
         if status == "wait":
@@ -352,7 +383,8 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
         status = stop() or "paused"
     except DriveError as exc:
         status = "paused"
-        message = ("Google is limiting how fast sharing can change. Wait a while, then continue."
+        message = ("Your Google storage is full. Make some room, then continue." if FULL in exc.reasons else
+                   "Google is limiting how fast Drive can change. Wait a while, then continue."
                    if exc.status == 429 or exc.reasons & STOPS_THE_JOB else f"{exc} Continue when it's working again.")
     except BaseException:
         status, message = "paused", "This stopped early. Items already changed are in the history."
@@ -366,7 +398,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
 
 # Showing it
 
-PLACES = "action IN ('delete_permission', 'update_permission')"
+PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file')"
 
 
 def _reach(conn: sqlite3.Connection, file_id: str, chosen: set[str]) -> str:
@@ -390,6 +422,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     places = [dict(row) for row in conn.execute(
         "SELECT i.id, i.file_id, i.file_name AS name, i.file_path AS path, i.permission_id, i.target_type AS type,"
         " i.target_email AS who, i.old_role, i.new_role, i.status, i.error_message AS message, f.mime_type,"
+        " (SELECT c.copy_id FROM copies c WHERE i.action = 'copy_file' AND i.status = 'succeeded' AND c.original_id = i.file_id) AS copy_id,"
         " COALESCE(f.is_folder, 0) AS is_folder, f.owner_email AS owner, COALESCE(f.owned_by_me, 1) AS owned_by_me,"
         " (SELECT COUNT(*) FROM job_items b WHERE b.job_id = i.job_id AND b.origin_id = i.file_id"
         "  AND b.permission_id = i.permission_id AND b.action = 'check') AS below,"
@@ -417,6 +450,9 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     return {
         **summary(job), "places": places,
         "place_count": conn.execute(f"SELECT COUNT(*) FROM job_items WHERE job_id = ? AND {PLACES}", (job_id,)).fetchone()[0],
+        "size": conn.execute("SELECT COALESCE(SUM(f.size_bytes), 0) FROM job_items i JOIN files f ON f.id = i.file_id"
+                             " WHERE i.job_id = ? AND i.action = 'copy_file'", (job_id,)).fetchone()[0],
+        "already": json.loads(job["parameters_json"]).get("already", 0), "archive": copies.ARCHIVE,
         "skipped": skipped, "others": others, "results": results, "problems": problems, "last_sync_at": synced.fetchone()[0] or None,
     }
 

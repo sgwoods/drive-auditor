@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Wrench } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
@@ -46,7 +46,9 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
     </div>
     {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses person={person} />}<div className="mb-2 flex flex-wrap items-center
-      justify-between gap-2"><p className="text-soft">Where this access starts</p><span className="flex gap-2">
+      justify-between gap-2"><p className="text-soft">Where this access starts</p><span className="flex flex-wrap gap-2">
+        {kind === "email" && <Button onClick={() => change("/old-accounts", "POST", target, `Added ${value} to your old accounts.`)}>
+          <Archive size={14} />Add to old accounts</Button>}
         {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
           request={{ action: "change_role", new_role: "reader", ...target }} />}
         <ActionButton action="removeEverywhere" request={{ action: "remove", ...target }} /></span></div>
@@ -83,6 +85,9 @@ export function People() {
         {item.name} ({item.member_count})</Toggle>)}
       {chosen && <><a className="px-2 text-accent hover:underline" href={href("files", { search: `group:"${chosen.name}"` })}>
         Files shared with {chosen.name}</a>
+        <ActionButton action="ownCopy" label="Copy files they own" request={{ action: "copy", group: chosen.name }} />
+        <Button onClick={() => change("/old-accounts", "POST", { group: chosen.name }, `Added ${chosen.name} to your old accounts.`)}>
+          <Archive size={14} />Add to old accounts</Button>
         <Button kind="quiet" onClick={async () => {
           if (!deleting) setDeleting(true);
           else if (await change(`/groups/${chosen.id}`, "DELETE", undefined, `Deleted the group ${chosen.name}.`)) {

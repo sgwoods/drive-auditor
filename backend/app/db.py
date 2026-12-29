@@ -198,7 +198,23 @@ ALTER TABLE jobs ADD COLUMN message TEXT NOT NULL DEFAULT '';
 CREATE INDEX idx_job_items_origin ON job_items(job_id, origin_id);
 CREATE INDEX idx_audit_job ON audit_log(job_id);
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5]
+SCHEMA_V6 = """
+CREATE TABLE copies (
+    original_id TEXT PRIMARY KEY,
+    copy_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    owner_email TEXT,
+    copied_at TEXT NOT NULL
+);
+CREATE TABLE old_accounts (
+    email TEXT PRIMARY KEY,
+    note TEXT NOT NULL DEFAULT '',
+    closed_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX idx_files_owner ON files(owner_email);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6]
 
 
 class DatabaseError(Exception):

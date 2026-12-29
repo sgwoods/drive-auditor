@@ -11,7 +11,7 @@ export function History() {
   const { profile, openJob } = useShared();
   const state = useData<JobSummary[]>("/jobs");
   return <>
-    <Heading title="History">Every change Drive Auditor has made to sharing, item by item. The download lists who had what access
+    <Heading title="History">Every change Drive Auditor has made to sharing, and every copy it has made, item by item. The download lists who had what access
       before.</Heading>
     {Boolean(state.data?.length) && <a href={`/api/audit-log?format=csv&profile=${encodeURIComponent(profile)}`} download
       className="mb-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-3 py-1.5 font-medium hover:bg-hover">

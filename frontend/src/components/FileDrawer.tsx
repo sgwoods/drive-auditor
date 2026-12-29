@@ -49,7 +49,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [file.id] }} />}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
-            : <><Planned action="leave" />{!file.is_folder && <Planned action="ownCopy" />}</>}
+            : <><Planned action="leave" />{!file.is_folder && <ActionButton action="ownCopy" request={{ action: "copy", file_ids: [file.id] }} />}</>}
         </div>
 
         <h3 className="mb-2 mt-6 font-semibold">Risk <RiskBadge value={file.risk} /></h3>

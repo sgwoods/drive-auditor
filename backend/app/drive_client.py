@@ -1,14 +1,14 @@
 """Thin wrapper over the Drive v3 API. Tests replace these classes.
 
-DriveClient only reads. DriveChanger adds the two calls that change sharing, and only remediation.py may use it.
-Neither can download file contents.
+DriveClient only reads. DriveChanger adds the calls that lower access and that ask Google to make a copy, and only
+remediation.py may use it. Neither can download file contents.
 """
 
 from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httplib2
@@ -26,6 +26,7 @@ FILE_FIELDS = (
     "capabilities(canShare),copyRequiresWriterPermission,size,createdTime,modifiedTime,webViewLink,"
     f"permissions({PERMISSION_FIELDS})"
 )
+FOLDER = "application/vnd.google-apps.folder"
 RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
 
 
@@ -50,6 +51,11 @@ def error_reasons(error: HttpError) -> set[str]:
         return set()
 
 
+def is_refused_for_now(error: BaseException) -> bool:
+    """Drive certainly did nothing, so asking again can't do something twice."""
+    return isinstance(error, HttpError) and (int(error.resp.status) == 429 or bool(error_reasons(error) & RATE_LIMIT_REASONS))
+
+
 def is_transient(error: BaseException) -> bool:
     if isinstance(error, HttpError):
         status = int(error.resp.status)
@@ -71,13 +77,13 @@ class DriveClient:
             time.sleep(self._next_at - now)
         self._next_at = max(now, self._next_at) + self._interval
 
-    def _execute(self, request: Any) -> dict[str, Any]:
+    def _execute(self, request: Any, again_if: Callable[[BaseException], bool] = is_transient) -> dict[str, Any]:
         def call() -> dict[str, Any]:
             self._pace()
             return request.execute()
 
         retrying = Retrying(
-            retry=retry_if_exception(is_transient),
+            retry=retry_if_exception(again_if),
             wait=wait_random_exponential(multiplier=1, max=60),
             stop=stop_after_attempt(8),
             reraise=True,
@@ -149,7 +155,7 @@ class DriveClient:
 
 
 class DriveChanger(DriveClient):
-    """Changes who can open an item. Needs the wider sign-in, and must be called for one item at a time."""
+    """Changes who can open an item, and makes own copies. Needs the wider sign-in, and one item at a time."""
 
     def __init__(self, credentials: Any, requests_per_second: float = 10.0, changes_per_second: float = 5.0,
                  service: Any = None):
@@ -173,6 +179,30 @@ class DriveChanger(DriveClient):
         self._change(self._service.permissions().update(
             fileId=file_id, permissionId=permission_id, supportsAllDrives=True, body={"role": role}, fields="id,role"))
 
-    def _change(self, request: Any) -> None:
-        self._execute(request)
+    def copy_details(self, file_id: str) -> dict[str, Any]:
+        return self._execute(self._service.files().get(
+            fileId=file_id, supportsAllDrives=True, fields="name,ownedByMe,owners(emailAddress,displayName),capabilities(canCopy)"))
+
+    def find_noted(self, key: str, value: str) -> str | None:
+        """Something this tool made earlier, found by the note only this tool can see."""
+        value = value.replace("\\", "\\\\").replace("'", "\\'")
+        page = self._execute(self._service.files().list(
+            q=f"appProperties has {{ key='{key}' and value='{value}' }} and trashed = false and 'me' in owners",
+            orderBy="createdTime", pageSize=1, fields="files(id)"))
+        return page["files"][0]["id"] if page.get("files") else None
+
+    def create_folder(self, name: str, parent: str | None, notes: dict[str, str]) -> str:
+        body = {"name": name, "mimeType": FOLDER, "appProperties": notes, **({"parents": [parent]} if parent else {})}
+        return self._change(self._service.files().create(body=body, ignoreDefaultVisibility=True, fields="id"),
+                            is_refused_for_now)["id"]
+
+    def copy_file(self, file_id: str, name: str, parent: str, notes: dict[str, str]) -> str:
+        """Have Google copy a file. Without an answer it may still have worked, so this never asks twice by itself."""
+        return self._change(self._service.files().copy(
+            fileId=file_id, supportsAllDrives=True, ignoreDefaultVisibility=True, copyComments=True, fields="id",
+            body={"name": name, "parents": [parent], "appProperties": notes}), is_refused_for_now)["id"]
+
+    def _change(self, request: Any, again_if: Callable[[BaseException], bool] = is_transient) -> dict[str, Any]:
+        done = self._execute(request, again_if)
         self._next_at = max(self._next_at, time.monotonic() + self._change_interval)
+        return done

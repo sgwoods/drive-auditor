@@ -45,7 +45,8 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | People | Everyone given access, by person or domain, how far you trust them, and your own groups such as Family |
 | Links | Public and organization-wide links, grouped by where the sharing starts |
 | Fix list | What you want to deal with |
-| History | Every change made to sharing, with a download for spreadsheets |
+| Old accounts | A private checklist for accounts you want to close |
+| History | Every change made to sharing and every copy, with a download for spreadsheets |
 
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a whole word in the name), `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
 `is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
@@ -77,7 +78,7 @@ Do these once, before the first change:
    Save the recovery code it shows in your password manager. Without it, a backup can't be opened on another Mac.
 2. **Allow changes.** Start any change on the page and choose **Allow changes with Google**. Google has no permission for sharing
    alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
-   access, after you confirm. **Go back to read-only** is in the left menu.
+   access, and to make copies in your archive folder, after you confirm. **Go back to read-only** is in the left menu.
 
 Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
 and who to ask. Sharing on files other people own can change wherever Google lets your account manage it, unless your own
@@ -86,6 +87,19 @@ than the item you chose. After you confirm, it saves an encrypted backup, reads 
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
 There is no undo button. History keeps who had what access, so you can share again in Drive.
+
+## Keeping copies and closing old accounts
+
+**Make my own copy** saves files that other people own into a folder called **Drive Auditor archive** in your Drive. You can start
+it from a file, from files you've ticked, from one of your groups on the People page, or from Old accounts. Inside the archive, each
+owner has a folder that keeps the folders their files were in. You can rename or move these folders, and later copies still find them.
+
+Google makes the copies, so their contents never pass through this Mac. Open comments come along. Older versions and resolved
+comments don't. Copies use your storage. A file that already has a copy isn't copied again unless you delete the copy, and
+**History** links each original to its copy.
+
+**Old accounts** lists accounts nobody should be using any more. For each one it shows how many of their files you've copied, how many
+files they can still open, and your own mark that the account is closed. Drive Auditor never closes an account itself.
 
 The version and build time are at the bottom of the left menu. The last part of the version is the number of commits, and an old
 tab says when a newer build has replaced it.

@@ -1,4 +1,4 @@
-"""Changes to sharing: plan, confirm, follow, and look back.
+"""Changes to sharing, and own copies: plan, confirm, follow, and look back.
 
 Planning only reads the local database. Drive is changed by /execute and /resume, and only for a plan the owner has seen.
 """
@@ -23,13 +23,14 @@ LOG_COLUMNS = ("timestamp", "action", "status", "file_name", "file_path", "targe
 
 
 class Plan(BaseModel):
-    action: Literal["remove", "change_role"]
+    action: Literal["remove", "change_role", "copy"]
     new_role: Literal["reader", "commenter"] | None = None
     link: bool = False
     emails: list[str] = Field(default=[], max_length=50)
     domain: str | None = None
     permission_id: str | None = None
     file_ids: list[str] | None = Field(default=None, max_length=500)
+    group: str | None = Field(default=None, max_length=40)
 
 
 class Confirm(BaseModel):

@@ -22,15 +22,16 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `config.py` | Paths, file permissions and settings in `~/.drive-auditor/` |
 | `secret_store.py` | The Keychain. There is no file fallback |
 | `auth.py` | Accounts and Google sign-in, read-only or with changes allowed |
-| `drive_client.py` | The only code that calls Drive. `DriveClient` reads. `DriveChanger` can also remove or lower access |
+| `drive_client.py` | The only code that calls Drive. `DriveClient` reads. `DriveChanger` can also remove or lower access, and ask Google to copy a file |
 | `sync.py` | Full and incremental sync, folder paths, where a share starts, and risk scores |
 | `db.py` | Tables, migrations and read-only connections |
 | `search.py`, `queries.py`, `lookup.py` | Search filters, the lists behind each page, and finding people by part of a name |
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
+| `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Run by `remediation.py` |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
-| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections` and `jobs` |
+| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs` and `old_accounts` |
 
 ## Web page, `frontend/src/`
 
@@ -45,6 +46,8 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `sync_state`, `files`, `file_parents`, `permissions` | The last sync. A new full sync can rebuild these |
 | `trusted_identities`, `linked_addresses`, `people_groups`, `group_members` | Your notes about people |
 | `collections`, `collection_files`, `fix_list` | Your notes about files |
+| `copies` | Which copy came from which original |
+| `old_accounts` | Your checklist of accounts to close |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 
 Your notes and the change history can't be read again from Google, which is why they are backed up.
@@ -66,6 +69,9 @@ role, so it can be wrong when an item was also shared separately. A change there
 4. **Carry out.** Items run from the top folder down. Each is read again from Drive, marked as started, changed if it still needs
    it, and written to the audit log.
 5. **Recover.** If Google can't be reached, or the tool closes, the job waits as paused. Continuing checks the unfinished item first.
+
+Own copies follow the same steps. Each copy carries a hidden note of its original's id, which only this tool can read. If Google's
+answer is lost, the job pauses, and continuing looks for that note before copying again.
 
 No other address in the API can change Drive. A test lists the ones that can, and fails if another appears.
 

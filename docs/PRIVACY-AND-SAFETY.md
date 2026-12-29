@@ -5,7 +5,7 @@
 - **By default,** file details and sharing: names, folders, owners, sizes, dates and who has access. It asks Google for
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
-  your Drive files. Drive Auditor uses it only to remove or lower access, for a change you have confirmed. **Go back to read-only**
+  your Drive files. Drive Auditor uses it only to remove or lower access, and to make copies in your archive folder, for a change you have confirmed. **Go back to read-only**
   in the left menu gives you a read-only sign-in again.
 - **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. The tool never receives them.
 
@@ -16,7 +16,7 @@
 | Google sign-ins, the OAuth client and the backup recovery code | The macOS Keychain, never a file |
 | File details, sharing, your notes and the change history | `~/.drive-auditor/`, which only your user can open |
 | Encrypted copies of the same databases | The backup folder you choose, iCloud Drive by default |
-| File contents | Nowhere. The tool doesn't download them |
+| File contents | Nowhere on this Mac. The tool doesn't download them. Copies you ask for are made by Google, inside your Drive |
 
 Apart from Google, and the encrypted files in your backup folder, nothing is sent anywhere. There are no analytics. The planned
 Gemini questions (Phase 4) aren't built, and file contents will never go to Gemini.

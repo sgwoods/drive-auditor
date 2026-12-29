@@ -207,12 +207,13 @@ def test_the_browser_always_checks_for_a_newer_build(api):
 
 
 def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
-    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.people, main.profiles)
+    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.old_accounts, main.people, main.profiles)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
         "/api/fix-list", "/api/fix-list/{item_id}",
+        "/api/old-accounts",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}

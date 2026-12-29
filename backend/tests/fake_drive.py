@@ -15,6 +15,7 @@ class SharingDrive(FakeDrive):
         self.changed, self.errors, self.after = [], {}, None
         self.lag = {}  # How many more reads of an item still show its old access.
         self.stale = {}
+        self.made, self.unsure = {}, 0  # Folders and copies this tool made, and how many copies end without an answer.
 
     def add(self, file_id, *grants, parent="root", owner=None, folder=False, **extra):
         self.items[file_id] = {"parent": parent, "folder": folder, "owner": owner, "extra": extra}
@@ -94,3 +95,42 @@ class SharingDrive(FakeDrive):
         self.changed.append(change)
         if self.after:
             self.after(*change)
+
+    # Own copies
+
+    def copy_details(self, file_id):
+        self._fail(("details", file_id))
+        if file_id not in self.items:
+            raise DriveError("gone", 404)
+        entry = self.items[file_id]
+        return {"name": entry["extra"].get("name", file_id), "ownedByMe": entry["owner"] is None,
+                "owners": [{"emailAddress": entry["owner"] or ME, "displayName": "Lee Example"}],
+                "capabilities": {"canCopy": entry["extra"].get("canCopy", True)}}
+
+    def find_noted(self, key, value):
+        return next((made for made, entry in self.made.items() if entry["notes"] == {key: value}), None)
+
+    def _make(self, kind, name, parent, notes):
+        made = f"{kind}-{len(self.made)}"
+        self.made[made] = {"name": name, "parent": parent, "notes": notes}
+        return made
+
+    def create_folder(self, name, parent, notes):
+        return self._make("folder", name, parent, notes)
+
+    def copy_file(self, file_id, name, parent, notes):
+        self._fail(("copy", file_id))
+        made = self._make("copy", name, parent, notes)
+        self._done("copy", file_id, made)
+        if self.unsure:
+            self.unsure -= 1
+            raise DriveError("Drive could not be reached (TimeoutError).")
+        return made
+
+    def where(self, made):
+        """The names of a copy and the folders it is in, from the top."""
+        path = []
+        while made:
+            path.insert(0, self.made[made]["name"])
+            made = self.made[made]["parent"]
+        return path
