@@ -66,8 +66,8 @@ class FakeDrive:
             raise result
         return result
 
-    def list_changes(self, token):
-        self.calls.append(token)
+    def list_changes(self, start_token):
+        self.calls.append(start_token)
         if isinstance(self.changes, Exception):
             raise self.changes
         return self.changes, "t2"

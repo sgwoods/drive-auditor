@@ -129,6 +129,10 @@ class DriveClient:
             if not token:
                 return
 
+    def file_details(self, file_id: str) -> dict[str, Any]:
+        """One item with everything a sync saves about it."""
+        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields=FILE_FIELDS))
+
     def list_permissions(self, file_id: str) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
         token = None
@@ -186,10 +190,6 @@ class DriveChanger(DriveClient):
     def copy_details(self, file_id: str) -> dict[str, Any]:
         return self._execute(self._service.files().get(
             fileId=file_id, supportsAllDrives=True, fields="name,ownedByMe,owners(emailAddress,displayName),capabilities(canCopy)"))
-
-    def file_details(self, file_id: str) -> dict[str, Any]:
-        """One item with everything a sync saves about it."""
-        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields=FILE_FIELDS))
 
     def find_noted(self, key: str, value: str) -> str | None:
         """Something this tool made earlier, found by the note only this tool can see."""

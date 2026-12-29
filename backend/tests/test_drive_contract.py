@@ -1,0 +1,84 @@
+"""The other tests replace Google Drive with stand-ins. These keep the stand-ins honest. All data is made up."""
+
+import ast
+import inspect
+import json
+from pathlib import Path
+
+import httplib2
+import pytest
+from googleapiclient.discovery import build
+
+from app import sync
+from app.config import Settings
+from app.drive_client import DriveChanger, DriveClient
+from fake_drive import SharingDrive
+from test_sync import ME, OWNER, FakeDrive, conn, full, home, item  # noqa: F401
+
+APP = Path(sync.__file__).parent
+CHANGERS = {"remediation.py", "copies.py"}  # Run only by a confirmed job, which signs in with DriveChanger.
+READERS = {"sync.py", "auth.py", "tasks.py", "own.py", "notices.py"}
+NAMES = {"client", "_client"}
+
+
+def calls(path):
+    """Every call to a method of something named like a Drive client: its name, how many plain arguments, and the named ones."""
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            target = node.func.value
+            name = target.id if isinstance(target, ast.Name) else target.attr if isinstance(target, ast.Attribute) else None
+            direct = isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id in ("DriveClient", "DriveChanger")
+            if name in NAMES or direct:
+                yield node.func.attr, len(node.args), [word.arg for word in node.keywords]
+
+
+def test_the_real_client_has_everything_the_code_calls():
+    seen = set()
+    for path in APP.rglob("*.py"):
+        if path.name in ("drive_client.py", "cli.py"):
+            continue
+        for method, plain, named in calls(path):
+            if path.name == "auth.py" and method == "get":
+                continue  # The downloaded client file, which is a dictionary.
+            assert path.name in CHANGERS | READERS, f"{path.name} talks to Drive. Say here which client it gets."
+            real = DriveChanger if path.name in CHANGERS else DriveClient
+            assert hasattr(real, method), f"{path.name} calls {method}, which {real.__name__} doesn't have"
+            inspect.signature(getattr(real, method)).bind(None, *[None] * plain, **dict.fromkeys(named))
+            seen.add(method)
+    assert {"file_details", "iter_files", "current_access", "copy_file", "account_email"} <= seen  # The search itself works.
+
+
+@pytest.mark.parametrize(("fake", "real"), [(FakeDrive, DriveClient), (SharingDrive, DriveChanger)])
+def test_the_stand_ins_take_the_same_arguments(fake, real):
+    for name, method in inspect.getmembers(real, inspect.isfunction):
+        if not name.startswith("_") and hasattr(fake, name):
+            assert list(inspect.signature(getattr(fake, name)).parameters) == list(inspect.signature(method).parameters), name
+
+
+class Google:
+    """Answers like Google's servers, so the real client and Google's own library both run."""
+
+    def __init__(self, files):
+        self.files, self.asked = files, []
+
+    def request(self, uri, method="GET", body=None, headers=None, **_):
+        self.asked.append((method, uri))
+        path = uri.partition("?")[0]
+        if path.endswith("/about"):
+            return httplib2.Response({"status": 200}), json.dumps({"user": {"emailAddress": ME, "permissionId": "p-me"}}).encode()
+        found = self.files.get(path.rpartition("/")[2])
+        return httplib2.Response({"status": 200 if found else 404}), json.dumps(found or {"error": {"code": 404, "errors": []}}).encode()
+
+    def close(self):
+        pass
+
+
+def test_refreshing_one_file_with_the_real_client(conn):  # noqa: F811
+    full(conn, item("draft", "Draft"), item("gone", "Gone"))
+    google = Google({"draft": item("draft", "Renamed", permissions=(OWNER,))})
+    client = DriveClient(None, 1000, service=build("drive", "v3", http=google, cache_discovery=False))
+    sync.refresh_one(conn, client, Settings(), "draft")
+    assert conn.execute("SELECT name, full_path FROM files WHERE id = 'draft'").fetchone()[:] == ("Renamed", "/Renamed")
+    assert {method for method, _ in google.asked} == {"GET"}
+    with pytest.raises(sync.FileGone):
+        sync.refresh_one(conn, client, Settings(), "gone")
