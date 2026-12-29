@@ -76,3 +76,38 @@ def people(conn: sqlite3.Connection, text: str) -> list[dict[str, Any]]:
         count = conn.execute(f"SELECT COUNT(*) FROM files f WHERE {condition}", values).fetchone()[0]
         results.append({**person, "file_count": count, "likely": rank > 1})
     return results
+
+
+def alongside(conn: sqlite3.Connection, entries: list[str], limit: int = 12) -> list[dict[str, Any]]:
+    """Other people on the files of the people given, most closely tied to them first."""
+    if not entries:
+        return []
+    conditions, values = [], []
+    for entry in entries:
+        condition, found = search.involves(entry)
+        conditions.append(f"({condition})")
+        values.extend(found)
+    ids = f"SELECT f.id FROM files f WHERE {' OR '.join(conditions)}"
+    rows = conn.execute(
+        f"WITH theirs(id) AS MATERIALIZED ({ids}), involved(email, name, is_group, file_id) AS ("
+        " SELECT email_address, display_name, type = 'group', file_id FROM permissions"
+        " WHERE type IN ('user', 'group') AND role != 'owner' AND deleted = 0 AND email_address IS NOT NULL"
+        " UNION ALL SELECT owner_email, owner_display_name, 0, id FROM files WHERE owned_by_me = 0 AND owner_email IS NOT NULL)"
+        " SELECT COALESCE(l.main, i.email) AS value, GROUP_CONCAT(DISTINCT i.email) AS addresses, MAX(i.name) AS name,"
+        " MAX(i.is_group) AS is_group, COUNT(DISTINCT i.file_id) AS file_count,"
+        " COUNT(DISTINCT CASE WHEN i.file_id IN (SELECT id FROM theirs) THEN i.file_id END) AS shared_count"
+        " FROM involved i LEFT JOIN linked_addresses l ON l.email = i.email"
+        " WHERE i.email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self')"
+        " GROUP BY COALESCE(l.main, i.email) HAVING shared_count > 0", values).fetchall()
+    chosen = [search.fold(entry) for entry in entries]
+    people = []
+    for row in rows:
+        person = {**dict(row), "addresses": sorted(row["addresses"].split(",")), "is_group": bool(row["is_group"])}
+        text = search.fold(" ".join([person["name"] or "", *person["addresses"]]))
+        if any(entry in person["addresses"] if search.ADDRESS.fullmatch(entry) else entry in text for entry in chosen):
+            continue
+        people.append(person)
+    # Someone on nearly everything, such as a partner, says little about these people. Someone whose files are mostly
+    # these ones says a lot. The 5 keeps a person with a single file from always coming first.
+    people.sort(key=lambda p: (-p["shared_count"] / (p["file_count"] + 5), -p["shared_count"], p["value"]))
+    return people[:limit]

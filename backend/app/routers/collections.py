@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import collections
+from .. import collections, lookup
 from ..auth import now_utc
 from ..deps import Reader, Slug, writer
 
@@ -77,11 +77,12 @@ def add(body: Collection, reading: Reader, slug: Slug) -> dict[str, int]:
 
 @router.post("/preview")
 def preview(body: Draft, conn: Reader) -> dict[str, Any]:
-    """What a collection would hold, before it is saved."""
+    """What a collection would hold, before it is saved, and who else is on its people's files."""
     name, terms, people, match, inside = _clean(body, conn)
     with collections.LOCK:
-        return collections.detail(conn, {"id": body.id, "name": name, "terms": terms, "people": people, "match": match,
-                                         "include_inside": inside})
+        found = collections.detail(conn, {"id": body.id, "name": name, "terms": terms, "people": people, "match": match,
+                                          "include_inside": inside})
+        return {**found, "alongside": lookup.alongside(conn, json.loads(people))}
 
 
 @router.put("/{collection_id}", status_code=204)

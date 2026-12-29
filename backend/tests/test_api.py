@@ -550,6 +550,28 @@ def test_people_are_suggested_from_a_half_remembered_name(api, drive):
     assert linked["value"] == "rowan@home.example" and len(linked["addresses"]) == 2
 
 
+def test_people_on_the_same_files_are_suggested(api, drive):
+    ann, ben, cat, dee, eve = (user(f"{name}@club.example") for name in ("ann", "ben", "cat", "dee", "eve"))
+    gone = {**user("gone@club.example"), "deleted": True}
+    drive.files += [item(f"club{n}", f"Club {n}", permissions=(OWNER, ann, ben, dee, gone)) for n in range(6)]
+    drive.files += [item(f"home{n}", f"Home {n}", permissions=(OWNER, dee)) for n in range(60)]  # Dee is on nearly everything
+    drive.files += [item("one", "One", permissions=(OWNER, ann, cat)), item("other", "Other", permissions=(OWNER, eve)),
+                    item("owned", "Owned", ownedByMe=False, permissions=({**OWNER, "id": "f", "emailAddress": "fay@club.example"}, ann),
+                         owners=[{"emailAddress": "fay@club.example", "displayName": "Fay"}])]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+
+    def alongside(*people):
+        found = api.post("/api/collections/preview", json={"people": people}).json()["alongside"]
+        return [(p["value"].partition("@")[0], p["shared_count"], p["file_count"]) for p in found]
+
+    assert alongside("ann@club.example") == [("ben", 6, 6), ("cat", 1, 1), ("fay", 1, 1), ("dee", 6, 66)]
+    assert [name for name, *_ in alongside("ann@club.example", "ben@club.example")] == ["cat", "fay", "dee"]
+    assert alongside("club.example") == [] and alongside() == []
+    api.post("/api/people/links", json={"email": "ben@club.example", "other": "cat@club.example"})
+    assert alongside("ann@club.example")[0] == ("ben", 7, 7)
+    assert "cat" not in str(alongside("cat@club.example")) and "ben" not in str(alongside("cat@club.example"))
+
+
 def test_a_collection_can_be_tried_before_saving(api):
     draft = {"terms": ["budget", "word:open"], "people": ["sam@partner.example"], "match": "either"}
     result = api.post("/api/collections/preview", json=draft).json()

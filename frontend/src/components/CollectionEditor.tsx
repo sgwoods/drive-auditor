@@ -1,6 +1,6 @@
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type Collection, type CollectionDetail } from "../api/client";
+import { api, type Collection, type CollectionPreview } from "../api/client";
 import { useChange, useShared } from "../lib/data";
 import { count, plural } from "../lib/format";
 import { readTerm, splitTerms, writeTerm, type Term } from "../lib/terms";
@@ -19,7 +19,7 @@ export function CollectionEditor({ start, onDone }: { start?: Collection; onDone
   const [person, setPerson] = useState("");
   const [match, setMatch] = useState<"both" | "either">(start?.match ?? "both");
   const [inside, setInside] = useState(start?.include_inside ?? true);
-  const [preview, setPreview] = useState<{ data?: CollectionDetail; error?: string; loading: boolean }>({ loading: false });
+  const [preview, setPreview] = useState<{ data?: CollectionPreview; error?: string; loading: boolean }>({ loading: false });
 
   const written = terms.map(writeTerm);
   const body = { terms: written.filter(Boolean), people, match, include_inside: inside };
@@ -30,7 +30,7 @@ export function CollectionEditor({ start, onDone }: { start?: Collection; onDone
     const control = new AbortController();
     setPreview((last) => ({ data: last.data, loading: true }));
     const timer = setTimeout(() => {
-      api<CollectionDetail>("/collections/preview", { profile, method: "POST", body: { ...JSON.parse(key), id: start?.id ?? 0 }, signal: control.signal })
+      api<CollectionPreview>("/collections/preview", { profile, method: "POST", body: { ...JSON.parse(key), id: start?.id ?? 0 }, signal: control.signal })
         .then((data) => setPreview({ data, loading: false }))
         .catch((error: Error) => { if (!control.signal.aborted) setPreview({ error: error.message, loading: false }); });
     }, 350);
@@ -38,6 +38,9 @@ export function CollectionEditor({ start, onDone }: { start?: Collection; onDone
   }, [key, profile]);
 
   const found = (kind: "search" | "person", term: string) => preview.data?.matches.find((item) => item.kind === kind && item.term === term)?.count;
+  // Hides someone as soon as they are added, before the next suggestions arrive.
+  const alongside = people.length ? (preview.data?.alongside ?? []).filter((other) => !other.addresses.some((address) => people.includes(address))) : [];
+  const [allShown, setAllShown] = useState(false);
   const matched = (value: number | undefined) => <span className={`w-20 shrink-0 text-right text-xs ${value === 0 ? "text-mid" : "text-soft"}`}>
     {value === undefined ? "" : value ? plural(value, "item") : "Nothing"}</span>;
   const withNew = (text: string): Term[] => [...terms, ...splitTerms(text).map(readTerm)
@@ -90,6 +93,14 @@ export function CollectionEditor({ start, onDone }: { start?: Collection; onDone
         {people.length > 1 && <li><Button kind="quiet" className="px-2 py-1" onClick={() => setPeople([])}>Remove all</Button></li>}</ul>}
       <PeopleFinder freeText chosen={people} text={person} onText={setPerson}
         onAdd={(more) => { setPeople([...new Set([...people, ...more])]); if (more.length === 1 && more[0] === person.trim()) setPerson(""); }} />
+      {alongside.length > 0 && <section aria-label="Also on their files" className="mt-3 max-w-xl"><p className="mb-1.5 text-soft">Also on their files. Click to add.</p>
+        <ul className={`flex flex-wrap gap-2 ${preview.loading ? "opacity-60" : ""}`}>{alongside.slice(0, allShown ? undefined : 6).map((other) => <li key={other.value} className="min-w-0">
+          <button type="button" onClick={() => setPeople([...people, other.value])} title={`${other.addresses.join("\n")}\nOn ${plural(other.file_count, "file")}, ${count(other.shared_count)} of them with the people you've added`}
+            className="flex max-w-full items-center gap-2 rounded-md border border-dashed border-line bg-card px-2.5 py-1 text-left hover:border-solid hover:bg-hover">
+            <Plus size={14} className="shrink-0 text-accent" /><span className="min-w-0"><span className="block truncate">{other.name ?? other.value}{other.is_group && " (group)"}</span>
+              <span className="block truncate text-xs text-soft">{other.name && `${other.value}, `}{plural(other.shared_count, "shared file")}</span></span></button></li>)}</ul>
+        {alongside.length > 6 && <Button kind="quiet" className="mt-1 px-1 py-0.5" onClick={() => setAllShown(!allShown)}>{allShown ? "Show fewer" : `Show ${alongside.length - 6} more`}</Button>}
+      </section>}
     </fieldset>
 
     {body.terms.length > 0 && people.length > 0 && <div className="flex flex-wrap items-center gap-2">Include files that match

@@ -127,6 +127,9 @@ export interface Person {
   /** Addresses that look like the same person. */
   suggested: string[];
 }
+/** Someone on the files of the people already in a collection. */
+export interface Companion extends Omit<Suggestion, "likely"> { shared_count: number }
+export interface CollectionPreview extends CollectionDetail { alongside: Companion[] }
 /** Someone found from part of a name or address. */
 export interface Suggestion {
   value: string;
