@@ -1,8 +1,8 @@
-import { ExternalLink, FolderOpen, Globe, Wrench, X } from "lucide-react";
-import { useEffect, useRef } from "react";
-import type { FileDetail } from "../api/client";
+import { ExternalLink, FolderOpen, Globe, RefreshCw, Wrench, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { date, folderOf, kindOf, reasonText, roleText, who } from "../lib/format";
+import { ago, date, folderOf, kindOf, reasonText, roleText, who } from "../lib/format";
 import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
 import { ActionButton, Planned } from "./Actions";
@@ -13,7 +13,7 @@ import { Button, Loaded, RiskBadge } from "./ui";
 
 export function FileDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const state = useData<FileDetail>(`/files/${encodeURIComponent(id)}`);
-  const { openFile, account } = useShared();
+  const { openFile, account, profile, refresh, notify } = useShared();
   const change = useChange();
   const panel = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -21,6 +21,30 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
+  const [checking, setChecking] = useState(false);
+  const busy = useRef(false), wentToDrive = useRef(false);
+  const check = useCallback(async (quiet: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    setChecking(true);
+    try {
+      await api(`/files/${encodeURIComponent(id)}/refresh`, { profile, method: "POST" });
+      if (!quiet) notify("This now matches Drive.");
+      refresh();
+    } catch (error) {
+      notify((error as Error).message, true);
+    } finally {
+      busy.current = false;
+      setChecking(false);
+    }
+  }, [id, profile, notify, refresh]);
+  useEffect(() => { wentToDrive.current = false; }, [id]);
+  useEffect(() => {
+    // Coming back from Drive, where the owner may have changed this file.
+    const back = () => { if (wentToDrive.current && document.visibilityState === "visible") void check(true); };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [check]);
   const file = state.data;
   return <dialog ref={panel} aria-label="File details" onCancel={(event) => { event.preventDefault(); onClose(); }}
     onClick={(event) => event.target === panel.current && onClose()}
@@ -35,12 +59,15 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
           <Button kind={file.on_fix_list ? "plain" : "main"} disabled={file.on_fix_list}
             onClick={() => change("/fix-list", "POST", { items: [{ kind: "file", value: file.id }] }, "Added to your fix list.")}>
             <Wrench size={15} />{file.on_fix_list ? "On your fix list" : "Add to fix list"}</Button>
-          {file.link && <a href={file.link} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5
+          {file.link && <a href={file.link} target="_blank" rel="noreferrer noopener" onClick={() => { wentToDrive.current = true; }} className="inline-flex items-center gap-1.5
             rounded-md border border-line px-3 py-1.5 font-medium hover:bg-hover"><ExternalLink size={15} />Open in Drive</a>}
           <a href={href("folders", { folder: file.is_folder ? file.id : file.breadcrumbs.at(-1)?.id })}
             className="inline-flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 font-medium hover:bg-hover">
             <FolderOpen size={15} />Show folder</a>
         </div>
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-soft"><span aria-live="polite">{checking ? "Checking Drive…" : `Last checked against Drive ${ago(file.checked_at)}.`}</span>
+          <Button kind="quiet" className="py-1" disabled={checking} title="Reads this one from Drive again. Changes nothing there." onClick={() => check(false)}>
+            <RefreshCw size={14} />Refresh</Button></p>
         {previewUrl(file, account) && <div className="mt-4"><Preview file={file} className="h-80" />
           <p className="mt-1.5 text-xs text-soft">Shown by Google with your browser's sign-in. If it's blank or asks for access,
             use Open in Drive.</p></div>}

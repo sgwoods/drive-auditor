@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import copies, names, search
+from . import copies, lookup, names, search
 
 ROLE_RANK = ("CASE p.role WHEN 'owner' THEN 6 WHEN 'organizer' THEN 5 WHEN 'fileOrganizer' THEN 4"
              " WHEN 'writer' THEN 3 WHEN 'commenter' THEN 2 ELSE 1 END")
@@ -270,7 +270,8 @@ def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None
         return None
     found = _with_access(conn, [row])[0]
     saved = copies.whereabouts(conn, [found["copy_id"]]) if found["copy_id"] else {}
-    return {**found, "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {}),
+    synced = conn.execute("SELECT MAX(COALESCE(last_full_sync_at, ''), COALESCE(last_incremental_sync_at, '')) FROM sync_state").fetchone()[0]
+    return {**found, "checked_at": max(row["synced_at"], synced), "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {}),
             "original": _original(conn, file_id) if found["copy_of"] is not None else None}
 
 
@@ -455,7 +456,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
             "trust": {"id": trust["id"], "level": trust["level"], "match_type": trust["match_type"]} if trust else None,
             "groups": memberships.get((group_by, row["value"]), []),
             "on_fix_list": row["value"] in marked, "addresses": linked.get(row["value"], [row["value"]]),
-            "old_addresses": sorted(old.intersection(linked.get(row["value"], [row["value"]]))), "suggested": [],
+            "old_addresses": sorted(old.intersection(linked.get(row["value"], [row["value"]]))), "suggested": [], "near_miss": None,
         })
     if group_by == "email":
         _suggest_links(conn, items)
@@ -506,6 +507,7 @@ SHARED_NAMES = {"info", "admin", "office", "contact", "support", "accounts", "bi
 
 def _suggest_links(conn: sqlite3.Connection, items: list[dict[str, Any]]) -> None:
     """Other addresses that look like the same person: the same full name, or the same long name before the @."""
+    near = lookup.near_misses(conn)
     alike: dict[str, set[str]] = {}
     keys: dict[str, set[str]] = {}
     for row in conn.execute("SELECT DISTINCT p.email_address AS email, p.display_name AS name FROM permissions p"
@@ -523,8 +525,9 @@ def _suggest_links(conn: sqlite3.Connection, items: list[dict[str, Any]]) -> Non
         apart.setdefault(row[0], set()).add(row[1])
     for item in items:
         own = set(item["addresses"])
+        item["near_miss"] = next((near[address] for address in item["addresses"] if address in near), None)
         item["suggested"] = sorted({other for address in own for key in keys.get(address, ()) for other in alike[key]}
-                                   - own - {other for address in own for other in apart.get(address, ())})[:5]
+                                   - own - near.keys() - {other for address in own for other in apart.get(address, ())})[:5]
 
 
 def fix_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:

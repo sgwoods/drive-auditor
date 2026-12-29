@@ -2,7 +2,7 @@ import { Archive, ChevronDown, ChevronRight, ListChecks, Plus, Wrench } from "lu
 import { useEffect, useState, type FormEvent } from "react";
 import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
-import { Addresses, MyAddresses } from "../components/Addresses";
+import { Addresses, MyAddresses, NearMisses } from "../components/Addresses";
 import { PastAccessList, PastPeople } from "../components/PastPeople";
 import { GroupPicker } from "../components/GroupPicker";
 import { LEVELS, PeopleBar } from "../components/PeopleBar";
@@ -40,6 +40,7 @@ function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person:
         <span className="min-w-0"><span className="block truncate font-medium" title={value}>{person.name || value}</span>
           <span className="block truncate text-xs text-soft">{person.name ? value : ""}{person.addresses.length > 1 && ` and ${plural(person.addresses.length - 1, "other address", "other addresses")}`}{person.is_group && kind === "email" && " Group"}
             {kind === "domain" && plural(person.people_count, "person", "people")}</span>
+          {person.near_miss && <span className="block truncate text-xs text-mid">One letter away from {person.near_miss.mine ? "your address" : person.near_miss.email}</span>}
           {person.suggested.length > 0 && <span className="block truncate text-xs text-mid">May also be {person.suggested.join(", ")}</span>}</span></button>
       <span className="basis-40"><a className="text-accent hover:underline" href={href("files", { [kind]: value })}>
         {plural(person.file_count, "file")}</a>
@@ -132,6 +133,7 @@ export function People() {
     {past ? <><p className="mb-3 text-soft">People whose access you removed with Drive Auditor, and what they could open before.</p>
       <PastPeople search={params.search} offset={offset} onPage={(next) => update({ offset: String(next) })} /></> : <>
     <MyAddresses />
+    <NearMisses onOpen={(email) => update({ group: undefined, in: undefined, untrusted: undefined, offset: undefined, search: email, open: email }, true)} />
     <p className="mb-2 text-soft"><strong className="font-medium text-ink">A group holds people</strong>, so you can filter by them here and in Files. To gather files,
       use a <a className="text-accent hover:underline" href={href("collections")}>collection</a>.</p>
     <div role="group" aria-label="Groups" className="mb-4 flex flex-wrap items-center gap-2">

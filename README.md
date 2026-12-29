@@ -112,6 +112,16 @@ Afterwards, **Past access** on the same page lists everyone you've removed and w
 Drive Auditor, not ones made in Drive itself. If Google only gives part of an address as someone's name, open them and type the
 name you want to see.
 
+## After changing something in Drive
+
+The panel for a file says how recently it matched Drive. **Refresh** reads that one item again. If you used **Open in Drive** from the panel, it
+refreshes by itself when you come back. For anything else you changed in Drive, press **Update**.
+
+## Nearly matching addresses
+
+**People** lists addresses one letter away from yours or from someone you trust, because a typing mistake may have given a stranger access.
+**See what they can open** shows their files, where you can remove them. If you know who it is, choose **It's someone I know**.
+
 ## Your own access
 
 Drive Auditor never removes or lowers your own access. It recognises you by the id Google gives your account, whichever of your addresses a file

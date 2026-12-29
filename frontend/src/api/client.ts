@@ -256,6 +256,8 @@ export interface FileDetail extends DriveFile {
   original: Original | null;
   copy_path: string | null;
   copy_folder_id: string | null;
+  /** When this was last known to match Drive. */
+  checked_at: string;
   breadcrumbs: { id: string; name: string }[];
 }
 export interface Share {
@@ -317,7 +319,10 @@ export interface Person {
   old_addresses: string[];
   /** Addresses that look like the same person. */
   suggested: string[];
+  near_miss: NearMiss | null;
 }
+/** The address this one may be a typing mistake for. */
+export interface NearMiss { email: string; mine: boolean; name?: string | null }
 /** Someone on the files of the people already in a collection. */
 export interface Companion extends Omit<Suggestion, "likely"> { shared_count: number }
 export interface CollectionPreview extends CollectionDetail { alongside: Companion[] }
@@ -332,6 +337,8 @@ export interface Suggestion {
   likely: boolean;
   /** Why this may be the same person, when that was the question. */
   reason?: string;
+  typo?: boolean;
+  near_miss?: NearMiss | null;
 }
 export interface Group {
   id: number;

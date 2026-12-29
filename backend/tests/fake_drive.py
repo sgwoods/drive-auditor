@@ -110,6 +110,11 @@ class SharingDrive(FakeDrive):
 
     def file_details(self, file_id):
         self._fail(("show", file_id))
+        if file_id not in self.made:
+            found = next((entry for entry in self.files if entry["id"] == file_id), None)
+            if found is None:
+                raise DriveError("gone", 404)
+            return found
         made = self.made[file_id]
         return item(file_id, name=made["name"], parent=made["parent"] or "root", folder=file_id.startswith("folder"))
 

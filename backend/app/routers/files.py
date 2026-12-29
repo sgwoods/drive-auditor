@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import collections, queries
+from .. import collections, queries, sync
 from ..auth import now_utc
-from ..deps import Reader, Slug, writer
+from ..drive_client import DriveError, ReauthRequired
+from ..deps import Reader, Slug, prepare, writer
 
 router = APIRouter(prefix="/api")
 Limit = Annotated[int, Query(ge=1, le=200)]
@@ -66,6 +67,21 @@ def file_detail(file_id: str, conn: Reader) -> dict[str, Any]:
     if found is None:
         raise HTTPException(404, "This file is not in the last sync.")
     return found
+
+
+@router.post("/files/{file_id}/refresh")
+def refresh_file(file_id: str, slug: Slug, request: Request) -> dict[str, Any]:
+    """Read this one item from Drive again. Drive itself is not changed."""
+    prepare(slug)
+    try:
+        request.app.state.tasks.refresh_file(slug, file_id)
+    except sync.FileGone as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ReauthRequired as exc:
+        raise HTTPException(409, "Your Google sign-in has ended. Sign in again from the left menu to check Drive.") from exc
+    except DriveError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return {"refreshed": True}
 
 
 @router.get("/links")

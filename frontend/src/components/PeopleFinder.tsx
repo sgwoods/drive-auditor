@@ -26,7 +26,8 @@ export function PeopleFinder({ chosen = [], onAdd, text, onText, freeText = fals
       className="flex w-full items-center gap-3 px-3 py-1.5 text-left enabled:hover:bg-hover disabled:text-soft">
       <span className="min-w-0 flex-1"><span className="block truncate">{person.name ?? person.value}{person.is_group && " (group)"}</span>
         {(person.name || person.addresses.length > 1) && <span className="block truncate text-xs text-soft" title={person.addresses.join("\n")}>
-          {person.addresses.join(", ")}</span>}</span>
+          {person.addresses.join(", ")}</span>}
+        {person.near_miss && <span className="block text-xs text-mid">Check first: one letter away from {person.near_miss.email}</span>}</span>
       <span className="shrink-0 text-xs text-soft">{plural(person.file_count, "file")}</span>
       {isChosen(person) ? <Check size={14} aria-label="Added" /> : <Plus size={14} aria-label={verb} className="text-accent" />}</button></li>;
 

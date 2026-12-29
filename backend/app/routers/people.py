@@ -108,6 +108,12 @@ def alike(conn: Reader, email: Annotated[str, Query(max_length=320)]) -> list[di
     return lookup.alike(conn, email)
 
 
+@router.get("/people/near-misses")
+def near_misses(conn: Reader) -> list[dict[str, Any]]:
+    """Addresses that nearly match the owner's or a trusted person's, which may be typing mistakes."""
+    return lookup.check_these(conn)
+
+
 @router.get("/people/not-same")
 def not_same(conn: Reader, email: Annotated[str, Query(max_length=320)]) -> list[str]:
     """Addresses the owner said belong to someone else than this person."""

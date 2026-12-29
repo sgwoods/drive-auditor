@@ -148,6 +148,37 @@ def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings) 
         return SyncResult(total, changed, removed, _unknown(conn), needs_full, notices.record(conn, before_sync, now))
 
 
+class FileGone(SyncError):
+    """Drive no longer shows this item to the account."""
+
+
+def refresh_one(conn: sqlite3.Connection, client: Any, settings: Settings, file_id: str) -> None:
+    """Bring one item up to date without a sync. An item that is gone is left for the next sync to report."""
+    with exclusive(conn):
+        state = _state(conn, client)
+        before = conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
+        if before is None:
+            raise FileGone("This file is not in the last sync.")
+        try:
+            item = client.file_details(file_id)
+        except DriveError as exc:
+            if exc.status == 404:
+                raise FileGone("You can't open this in Drive any more. It was deleted, or your access was removed. Press Update to refresh your lists.") from exc
+            raise
+        if item.get("trashed"):
+            raise FileGone("This is in the trash in Drive now. Press Update to refresh your lists.")
+        old_access = _access(conn, file_id)
+        _store(conn, client, item, state["account_email"], _now())
+        if before["is_folder"] and _access(conn, file_id) != old_access:
+            # Later changes won't mention this folder again, so what is inside it needs a full sync.
+            conn.execute("UPDATE sync_state SET needs_full_sync = 1")
+        rebuild_paths(conn, state["root_folder_id"])
+        rebuild_sources(conn)
+        if state["my_permission_id"]:
+            own.learn(conn, state["my_permission_id"])
+        rescore(conn, settings)
+
+
 def _parse(value: str | None) -> datetime:
     if not value:
         return datetime.min.replace(tzinfo=timezone.utc)

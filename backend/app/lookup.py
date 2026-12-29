@@ -10,6 +10,7 @@ from typing import Any
 from . import names, search
 
 LIMIT = 25
+DOTS_IGNORED = {"gmail.com", "googlemail.com"}
 
 
 def _slips(wanted: str, word: str) -> int:
@@ -44,6 +45,46 @@ def _rank(wanted: list[str], text: str, words: list[str]) -> int:
     return int(any(found and len(term) >= 4 for term, found in zip(wanted, exact)))
 
 
+def _one_letter_off(address: str, known: str) -> bool:
+    """Whether `address` could be `known` with one letter wrong, missing, extra or swapped."""
+    (local, _, domain), (known_local, _, known_domain) = address.partition("@"), known.partition("@")
+    if domain == known_domain:
+        if domain in DOTS_IGNORED and local.replace(".", "") == known_local.replace(".", ""):
+            return False  # Gmail ignores dots, so this is the same mailbox.
+        return min(len(local), len(known_local)) >= 5 and _slips(local, known_local) == 1
+    return local == known_local and _slips(domain, known_domain) == 1
+
+
+def near_misses(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """Addresses that may be a slip for one of the owner's or of someone they trust, so a stranger may have access.
+
+    An address the owner has judged is left out: one with its own trust level, one linked to a person, or one they said is someone else.
+    """
+    known = {row["email"]: bool(row["mine"]) for row in conn.execute(
+        "SELECT value AS email, label = 'self' AS mine FROM trusted_identities WHERE match_type = 'email' AND level IN ('trusted', 'mostly')"
+        " UNION SELECT l.email, 0 FROM linked_addresses l JOIN trusted_identities t ON t.match_type = 'email' AND t.value = l.main"
+        " AND t.level IN ('trusted', 'mostly') WHERE l.email NOT IN (SELECT value FROM trusted_identities) ORDER BY 2")}
+    if not known:
+        return {}
+    apart = {frozenset(row) for row in conn.execute("SELECT email, other FROM not_same")}
+    found = {}
+    for (email,) in conn.execute(
+            "SELECT DISTINCT email_address FROM permissions WHERE type = 'user' AND deleted = 0 AND email_address IS NOT NULL"
+            " AND email_address NOT IN (SELECT value FROM trusted_identities) AND email_address NOT IN (SELECT email FROM linked_addresses)"
+            " ORDER BY 1"):
+        meant = [other for other in known if other != email and _one_letter_off(email, other) and frozenset((email, other)) not in apart]
+        if meant:
+            other = max(meant, key=lambda each: known[each])  # The owner's own address matters most.
+            found[email] = {"email": other, "mine": known[other]}
+    return found
+
+
+def check_these(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    found = near_misses(conn)
+    called = names.best(conn, {near["email"]: [near["email"]] for near in found.values()})
+    return [{**_with_count(conn, {"value": email}), "near": {**near, "name": called.get(near["email"])}} for email, near in found.items()]
+
+
 def _everyone(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     """Everyone on your files except you. Linked addresses are one entry."""
     found: dict[str, dict[str, Any]] = {}
@@ -58,8 +99,10 @@ def _everyone(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
         person["addresses"].append(row["email"])
         person["is_group"] = person["is_group"] or bool(row["is_group"])
     called = names.best(conn, {person["value"]: person["addresses"] for person in found.values()})
+    near = near_misses(conn)
     for person in found.values():
         person["name"] = called.get(person["value"])
+        person["near_miss"] = near.get(person["value"])
     return found
 
 
@@ -179,7 +222,10 @@ def alike(conn: sqlite3.Connection, email: str, limit: int = 8) -> list[dict[str
                 best = max(best, _same_person(mine, theirs, letters))
         if theirs:
             best = max([best, *(_same_person(theirs, mine, letters) for letters in my_letters)])
+        slip = next(((a, b) for a in person["addresses"] for b in me["addresses"] if _one_letter_off(a, b)), None)
+        if slip:
+            best = (max(best[0], 2), f"One letter away from {slip[1]}, so it may be a typing mistake that reached a stranger")
         if best[0]:
             found.append((best, person))
     found.sort(key=lambda entry: (-entry[0][0], entry[1]["value"]))
-    return [{**_with_count(conn, person), "likely": rank >= 3, "reason": reason} for (rank, reason), person in found[:limit]]
+    return [{**_with_count(conn, person), "likely": rank >= 3 and not reason.startswith("One letter"), "typo": reason.startswith("One letter"), "reason": reason} for (rank, reason), person in found[:limit]]

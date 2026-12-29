@@ -7,7 +7,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, config, db, deps, main, search, sync, tasks
+from app import auth, config, db, deps, lookup, main, search, sync, tasks
 from app.access import COOKIE, Access
 from app.drive_client import ReauthRequired
 from test_sync import (ANYONE, ME, NOW, OWNER, FakeCredentials, FakeDrive, change, home, item,  # noqa: F401
@@ -210,7 +210,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
     changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.old_accounts, main.people, main.plans, main.profiles)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
-        "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
+        "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge",
         "/api/fix-list", "/api/fix-list/{item_id}",
         "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/notices",
@@ -926,3 +926,88 @@ def test_lists_and_searches_can_cover_only_some_addresses(api, drive):
     assert found(api, "", people=old) == found(api, f"with:{old}") == found(api, "with:school.example") == {"Old one"}
     assert found(api, "", people=f"{old},{new}") == {"Old one", "New one", "Theirs too"}
     assert found(api, "owner:school.example") == found(api, f"owner:{old}") == set() and found(api, "owner:home.example") == {"Theirs too"}
+
+
+def test_refreshing_one_file(api, drive):
+    def details(file_id):
+        drive.reads = getattr(drive, "reads", 0) + 1
+        if file_id == "gone":
+            raise sync.DriveError("no", 404)
+        return next(file for file in drive.files if file["id"] == file_id)
+    drive.file_details = details
+    before = api.get("/api/files/draft").json()
+    assert before["risk"] and before["checked_at"]
+
+    position = next(i for i, file in enumerate(drive.files) if file["id"] == "draft")
+    drive.files[position] = item("draft", "Final", parent="open", permissions=(OWNER, KIM))
+    assert api.post("/api/files/draft/refresh").status_code == 200
+    after = api.get("/api/files/draft").json()
+    assert (after["name"], after["path"], after["risk"]) == ("Final", "/Open/Final", 0)
+    assert {p["email"] for p in after["permissions"]} == {ME, "kim@friend.example"}
+    assert after["checked_at"] >= before["checked_at"]
+    assert api.get("/api/files/flyer").json()["permissions"][0]["source_id"] == "open"  # The rest is untouched.
+
+    def needs_full():
+        with sqlite3.connect(config.db_path("me")) as conn:
+            return conn.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0]
+    assert api.post("/api/files/plans/refresh").status_code == 200 and not needs_full()
+    drive.files[1] = item("plans", "Plans", parent="team", folder=True, permissions=(OWNER,))
+    assert api.post("/api/files/plans/refresh").status_code == 200 and needs_full()  # What's inside may have changed too.
+
+    reads = drive.reads
+    assert api.post("/api/files/unknown/refresh").status_code == 404 and drive.reads == reads
+    with sqlite3.connect(config.db_path("me")) as conn:
+        conn.execute("UPDATE files SET id = 'gone' WHERE id = 'diary'")
+    response = api.post("/api/files/gone/refresh")
+    assert response.status_code == 404 and "Update" in response.json()["detail"]
+    assert api.get("/api/files/gone").status_code == 200  # Left for the next sync to report.
+    drive.files[position]["trashed"] = True
+    assert "trash" in api.post("/api/files/draft/refresh").json()["detail"]
+
+    def expired(file_id):
+        raise ReauthRequired("Sign in again.")
+    drive.file_details = expired
+    assert api.post("/api/files/flyer/refresh").status_code == 409
+
+
+def test_a_refresh_waits_its_turn(api):
+    runner = api.app.state.tasks
+    runner._latest["me"] = "busy"
+    runner._tasks["busy"] = tasks.Task("job", "me", id="busy")
+    assert api.post("/api/files/draft/refresh").status_code == 409
+
+
+def test_addresses_one_letter_off_are_flagged(api, drive, monkeypatch):
+    monkeypatch.setattr(lookup, "DOTS_IGNORED", {"mail.example"})
+    mine, theirs = ME, "robin.lane@home.example"
+    local, _, domain = mine.partition("@")
+    near_me = f"{mine}s"  # The domain has one letter too many.
+    robin = {**user(theirs), "displayName": "Robin Lane"}
+    drive.files += [item("a", "Notes", permissions=(OWNER, robin, user(near_me))),
+                    item("b", "List", permissions=(OWNER, {**user("robin.lan@home.example"), "displayName": "Robin Lane"}, user("robni.lane@home.example"))),
+                    item("c", "Far", permissions=(OWNER, user("robin.lake.b@home.example"), user("rubin.lane@else.example"))),
+                    item("d", "Mail", permissions=(OWNER, user("pat.moss@mail.example"), user("patmoss@mail.example")))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+
+    def flagged():
+        return {entry["value"]: entry["near"]["email"] for entry in api.get("/api/people/near-misses").json()}
+    assert flagged() == {near_me: mine}  # Robin isn't trusted yet.
+    for email in (theirs, "pat.moss@mail.example"):
+        assert api.put("/api/trusted", json={"match_type": "email", "value": email, "level": "mostly"}).status_code in (200, 201, 204)
+    assert flagged() == {near_me: mine, "robin.lan@home.example": theirs, "robni.lane@home.example": theirs}  # Gmail ignores dots.
+
+    people = {p["value"]: p for p in api.get("/api/people", params={"limit": 200}).json()["items"]}
+    assert people[near_me]["near_miss"]["mine"] and people["robin.lan@home.example"]["near_miss"]["email"] == theirs
+    assert people[theirs]["near_miss"] is None and people[theirs]["suggested"] == []
+    likely = {p["value"]: p for p in api.get("/api/people/alike", params={"email": theirs}).json()}
+    assert likely["robin.lan@home.example"]["typo"] and not likely["robin.lan@home.example"]["likely"]
+    assert api.get("/api/people/suggest", params={"q": "robin.lan@home"}).json()[0]["near_miss"]
+
+    known = {"email": "robni.lane@home.example", "other": theirs}
+    assert api.post("/api/people/not-same", json=known).status_code == 204
+    assert api.post("/api/people/links", json={"email": theirs, "other": "robin.lan@home.example"}).status_code == 204
+    assert flagged() == {near_me: mine}
+    assert api.delete("/api/people/not-same", params=known).status_code == 204
+    assert "robni.lane@home.example" in flagged()
+    assert api.put("/api/trusted", json={"match_type": "email", "value": near_me, "level": "uncertain"}).status_code in (200, 201, 204)
+    assert near_me not in flagged()

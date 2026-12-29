@@ -82,9 +82,24 @@ def run_job(slug: str, job_id: str, task: Task) -> dict[str, Any]:
             auth.save_credentials(slug, credentials)
 
 
+def refresh_file(slug: str, file_id: str) -> None:
+    """Read one item from Drive again and save it. Reads only."""
+    settings = config.load_settings()
+    credentials = auth.load_credentials(slug)
+    token_before = credentials.token
+    conn = db.connect(config.db_path(slug))
+    try:
+        sync.refresh_one(conn, DriveClient(credentials, settings.read_requests_per_second), settings, file_id)
+    finally:
+        conn.close()
+        if credentials.token != token_before:
+            auth.save_credentials(slug, credentials)
+
+
 class TaskRunner:
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._working: dict[str, threading.Lock] = {}  # Held for each profile while its database follows Drive.
         self._tasks: dict[str, Task] = {}
         self._latest: dict[str, str] = {}
 
@@ -100,6 +115,22 @@ class TaskRunner:
                 task.stage, task.count = stage, count
             return asdict(run_sync(profile, mode, progress))
         return self._start(f"sync_{mode}", profile, work, automatic=automatic)
+
+    def refresh_file(self, profile: str, file_id: str) -> None:
+        """Quick enough to wait for. Other work that starts meanwhile waits its turn."""
+        with self._lock:
+            current = self.latest(profile)
+            if current and current.status == "running":
+                raise Busy("This account is busy with a sync, a sign-in or a change. Try again when it ends.")
+            working = self._working.setdefault(profile, threading.Lock())
+        lock = hold(shared=True)
+        if lock is None:
+            raise Busy("Drive Auditor is about to restart. Try again in a moment.")
+        try:
+            with working:
+                refresh_file(profile, file_id)
+        finally:
+            os.close(lock)
 
     def start_sign_in(self, profile: str, label: str | None, changes: bool | None = None) -> Task:
         return self._start("sign_in", profile, lambda task: {"email": auth.sign_in(profile, label, changes)["email"]})
@@ -129,13 +160,15 @@ class TaskRunner:
             task = Task(kind, profile, job_id=job_id, automatic=automatic)
             self._tasks[task.id] = task
             self._latest[profile] = task.id
-        threading.Thread(target=self._run, args=(task, work, lock), daemon=True).start()
+            working = self._working.setdefault(profile, threading.Lock())
+        threading.Thread(target=self._run, args=(task, work, lock, working), daemon=True).start()
         return task
 
     @staticmethod
-    def _run(task: Task, work: Callable[[Task], dict[str, Any]], lock: int) -> None:
+    def _run(task: Task, work: Callable[[Task], dict[str, Any]], lock: int, working: threading.Lock) -> None:
         try:
-            task.result = work(task)
+            with working:
+                task.result = work(task)
             task.status = "completed"
         except EXPECTED as exc:
             task.message = str(exc)

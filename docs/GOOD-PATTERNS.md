@@ -124,6 +124,13 @@ copies** records where each one came from.
 **Do:** when you've finished making changes, choose **Go back to read-only**.  
 **Why:** a sign-in that can't change anything can't be misused to change anything.
 
+### P18. Look for addresses that are nearly right
+
+**Do:** check any address one letter away from yours or from someone you trust, such as `robin.lan@example.com` beside `robin.lane@example.com`.  
+**Why:** one wrong letter can share a file with a stranger, and the names look the same at a glance.  
+**In the tool:** **People** lists them under **Check these addresses**.  
+**Watch out:** don't link a nearly matching address to the person it resembles until they confirm that it's theirs.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

@@ -1,6 +1,6 @@
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import type { Person, Suggestion } from "../api/client";
+import type { NearMiss, Person, Suggestion } from "../api/client";
 import { useChange, useData } from "../lib/data";
 import { plural } from "../lib/format";
 import { PeopleFinder } from "./PeopleFinder";
@@ -66,6 +66,22 @@ export function MyAddresses() {
         onClick={() => change(`/people/mine?email=${encodeURIComponent(email)}`, "DELETE", undefined, `${email} no longer counts as yours.`)}><X size={14} /></button>}</span>)}</p>;
 }
 
+/** Addresses one letter away from the owner's or a trusted person's, which may have let in a stranger. */
+export function NearMisses({ onOpen }: { onOpen: (email: string) => void }) {
+  const change = useChange();
+  const found = useData<{ value: string; file_count: number; near: NearMiss }[]>("/people/near-misses").data ?? [];
+  if (!found.length) return null;
+  return <section aria-label="Check these addresses" className="mb-4 rounded-md border border-line bg-card">
+    <p className="border-b border-line bg-mid-bg px-4 py-2 text-mid"><strong className="font-medium">Check {found.length === 1 ? "this address" : "these addresses"}.</strong> One
+      letter away from someone you trust, so a typing mistake may have given a stranger access.</p>
+    <ul className="max-h-72 overflow-y-auto">{found.map(({ value, file_count, near }) => <li key={value} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2.5 last:border-0">
+      <span className="min-w-0 flex-1 basis-60"><span className="block font-medium [overflow-wrap:anywhere]">{value}</span>
+        <span className="block text-xs text-soft [overflow-wrap:anywhere]">{near.mine ? "Yours is" : near.name ? `${near.name} is` : "You trust"} {near.email}. On {plural(file_count, "file")}.</span></span>
+      <Button onClick={() => onOpen(value)}>See what they can open</Button>
+      <Button kind="quiet" title="Stops flagging this address. Nothing changes in Drive." onClick={() => change("/people/not-same", "POST", { email: value, other: near.email },
+        `${value} won't be flagged again. To undo this, open them below.`)}>It's someone I know</Button></li>)}</ul></section>;
+}
+
 /** Likely other addresses of the same person, and a box to find any other. Linking is always the owner's choice. */
 function MoreAddresses({ person, text, onText, onLink }: { person: Person; text: string; onText: (text: string) => void; onLink: (other: string) => void }) {
   const state = useData<Suggestion[]>("/people/alike", { email: person.value });
@@ -84,7 +100,7 @@ function MoreAddresses({ person, text, onText, onLink }: { person: Person; text:
         <p className="border-b border-line bg-paper px-3 py-1.5 text-soft">These may also be {who}. Link the ones you're sure of.</p>
         <ul aria-label="May be the same person">{state.data.map((other) => <li key={other.value} className="flex items-center gap-3 border-b border-line px-3 py-1.5 last:border-0">
           <span className="min-w-0 flex-1"><span className="block [overflow-wrap:anywhere]">{other.addresses.join(", ")}</span>
-            <span className="block text-xs text-soft">{other.name && `${other.name}. `}<span className={other.likely ? "text-mid" : ""}>{other.reason}</span>, on {plural(other.file_count, "file")}</span></span>
+            <span className="block text-xs text-soft">{other.name && `${other.name}. `}<span className={other.likely || other.typo ? "text-mid" : ""}>{other.reason}</span>, on {plural(other.file_count, "file")}</span></span>
           <Button className="py-1" aria-label={`Link ${other.value}`} onClick={() => onLink(other.value)}><Plus size={14} />Link</Button>
           <Button kind="quiet" className="py-1" aria-label={`${other.value} is not them`} title="Stops suggesting this address for them. You can undo it."
             onClick={() => change("/people/not-same", "POST", { email: person.value, other: other.value }, `${other.value} won't be suggested for ${who} again.`)}>Not them</Button></li>)}</ul></div>}
