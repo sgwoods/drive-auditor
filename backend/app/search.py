@@ -44,6 +44,8 @@ STATES = {
     "public": ANYONE.format(extra=""),
     "public-edit": ANYONE.format(extra=WRITERS),
     "findable": ANYONE.format(extra=" AND p.allow_file_discovery = 1"),
+    "old-account": ("(f.owned_by_me = 0 AND f.owner_email IN (SELECT email FROM old_accounts)) OR EXISTS (SELECT 1 FROM permissions p"
+                    " WHERE p.file_id = f.id AND p.role != 'owner' AND p.deleted = 0 AND +p.email_address IN (SELECT email FROM old_accounts))"),
     "on-purpose": f"f.id IN ({KEPT})",
     "external": EXTERNAL,
     "shared": "f.shared = 1",

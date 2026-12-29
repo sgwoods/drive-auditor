@@ -19,6 +19,8 @@ export function AccessSummary({ file, domain }: { file: DriveFile; domain?: stri
     {people.length > 0 && <span title={people.map((p) => p.email ?? p.domain).join("\n")}>
       {distinct === 1 ? people[0]!.person ?? people[0]!.domain : plural(distinct, "person or group", "people or groups")}{colleagues.length > 0 && " in all"}
     </span>}
+    {people.some((p) => p.old) && <span className="text-xs text-mid" title={people.filter((p) => p.old).map((p) => p.email).join("\n")}>
+      {plural(people.filter((p) => p.old).length, "address", "addresses")} no longer used</span>}
     {closed.length > 0 && <span className="text-soft" title={closed.map((p) => p.email ?? p.name).join("\n")}>
       {plural(closed.length, "closed account")}</span>}
   </span>;

@@ -26,7 +26,7 @@ class Plan(BaseModel):
     action: Literal["remove", "change_role", "copy"]
     new_role: Literal["reader", "commenter"] | None = None
     link: bool = False
-    emails: list[str] = Field(default=[], max_length=50)
+    emails: list[str] = Field(default=[], max_length=200)
     domain: str | None = None
     permission_id: str | None = None
     file_ids: list[str] | None = Field(default=None, max_length=500)

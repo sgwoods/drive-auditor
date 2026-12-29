@@ -290,6 +290,7 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
     access: dict[str, list[dict[str, Any]]] = {file_id: [] for file_id in ids}
     for p in conn.execute(
             f"SELECT p.*, s.name AS source_name, s.full_path AS source_path, ({search.EXTERNAL_PERMISSION}) AS external,"
+            " p.email_address IN (SELECT email FROM old_accounts) AS old,"
             f" {search.PERSON} AS person FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
             f" WHERE p.file_id IN ({marks}) ORDER BY p.deleted, p.type != 'anyone', {ROLE_RANK} DESC,"
             " p.email_address", ids):
@@ -297,7 +298,7 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
             "permission_id": p["permission_id"], "type": p["type"], "role": p["role"],
             "email": p["email_address"], "domain": p["domain"], "name": p["display_name"], "person": p["person"],
             "findable": bool(p["allow_file_discovery"]), "expires": p["expiration_time"],
-            "external": bool(p["external"]), "closed": bool(p["deleted"]), "source_id": p["source_file_id"],
+            "external": bool(p["external"]), "closed": bool(p["deleted"]), "old": bool(p["old"]), "source_id": p["source_file_id"],
             "source_name": p["source_name"], "source_path": p["source_path"],
         })
     kept = {row[0]: "self" if row[1] else "above" for row in conn.execute(
@@ -347,6 +348,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
         " p.domain, p.display_name AS person, MAX(p.allow_file_discovery) AS findable, s.name, s.full_path AS path,"
         " s.is_folder, s.mime_type, s.owned_by_me, s.can_share, s.owner_email, s.web_view_link,"
         " MAX(p.deleted) AS closed, COUNT(*) AS item_count, MAX(f.risk_score) AS max_risk, SUM(f.risk_score >= 50) AS high_risk_count,"
+        " COALESCE(p.email_address IN (SELECT email FROM old_accounts), 0) AS old,"
         " EXISTS (SELECT 1 FROM kept_public k WHERE k.file_id = s.id) AS kept,"
         f" EXISTS (SELECT 1 FROM fix_list x WHERE x.kind = 'file' AND x.value = s.id) AS on_fix_list{body}"
         " ORDER BY max_risk DESC, item_count DESC, fold(s.full_path), p.permission_id LIMIT ? OFFSET ?",
@@ -355,7 +357,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
     for row in rows:
         item = dict(row)
         item["link"] = _safe_link(item.pop("web_view_link"))
-        for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list", "kept"):
+        for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list", "kept", "old"):
             item[key] = bool(item[key])
         items.append(item)
     return {"total": total, "items": items}
@@ -395,6 +397,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
                             " JOIN people_groups g ON g.id = m.group_id ORDER BY fold(g.name)"):
         memberships.setdefault((row["match_type"], row["value"]), []).append({"id": row["id"], "name": row["name"]})
     marked = {row[0] for row in conn.execute("SELECT value FROM fix_list WHERE kind = ?", (group_by,))}
+    old = {row[0] for row in conn.execute("SELECT email FROM old_accounts")}
     linked: dict[str, list[str]] = {}
     for row in conn.execute("SELECT email, main FROM linked_addresses ORDER BY email != main, email"):
         linked.setdefault(row["main"], []).append(row["email"])
@@ -411,7 +414,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
             "trust": {"id": trust["id"], "level": trust["level"], "match_type": trust["match_type"]} if trust else None,
             "groups": memberships.get((group_by, row["value"]), []),
             "on_fix_list": row["value"] in marked, "addresses": linked.get(row["value"], [row["value"]]),
-            "suggested": [],
+            "old_addresses": sorted(old.intersection(linked.get(row["value"], [row["value"]]))), "suggested": [],
         })
     if group_by == "email":
         _suggest_links(conn, items)

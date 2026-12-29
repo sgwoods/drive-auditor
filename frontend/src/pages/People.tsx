@@ -50,8 +50,8 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
     {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses key={person.name} person={person} />}<div className="mb-2 flex flex-wrap items-center
       justify-between gap-2"><span className="flex flex-wrap items-center gap-2"><span className="text-soft">Where this access starts</span>
         <Toggle on={mine} onChange={(on) => { setMine(on); setOffset(0); }}>Only what I own</Toggle></span><span className="flex flex-wrap gap-2">
-        {kind === "email" && <Button onClick={() => change("/old-accounts", "POST", target, `Added ${value} to your old accounts.`)}>
-          <Archive size={14} />Add to old accounts</Button>}
+        {kind === "email" && person.old_addresses.length < person.addresses.length && <Button onClick={() => change("/old-accounts", "POST", target, `Added ${value} to your old accounts.`)}>
+          <Archive size={14} />{person.addresses.length > 1 ? "Add all addresses to old accounts" : "Add to old accounts"}</Button>}
         {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
           request={{ action: "change_role", new_role: "reader", owned_only: mine, ...target }} />}
         <ActionButton action="removeMine" request={{ action: "remove", owned_only: true, ...target }} />

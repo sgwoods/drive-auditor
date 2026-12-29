@@ -121,7 +121,10 @@ export interface OldAccount {
   can_open: number;
   /** Of `can_open`, how many Google won't let this account change. */
   stuck: number;
+  /** At a public mail service, so the person or their family can close it. Otherwise an organization runs it. */
+  personal: boolean;
 }
+export interface AtDomain { email: string; name: string | null; file_count: number; listed: boolean }
 export interface Dashboard {
   last_full_sync_at: string | null;
   needs_full_sync: boolean;
@@ -161,6 +164,8 @@ export interface Permission {
   person: string | null;
   /** Google has closed this account, so it can no longer open the file. */
   closed: boolean;
+  /** The address is on the old accounts list. */
+  old: boolean;
   source_id: string | null;
   source_name: string | null;
   source_path: string | null;
@@ -213,6 +218,8 @@ export interface Share {
   closed: boolean;
   max_risk: number;
   on_fix_list: boolean;
+  /** The address is on the old accounts list. */
+  old: boolean;
   kept: boolean;
 }
 /** A folder where public access starts, or that directly holds files with links of their own. */
@@ -245,6 +252,8 @@ export interface Person {
   on_fix_list: boolean;
   /** Every address linked as this person, the main one first. */
   addresses: string[];
+  /** Which of them you marked as no longer used. */
+  old_addresses: string[];
   /** Addresses that look like the same person. */
   suggested: string[];
 }

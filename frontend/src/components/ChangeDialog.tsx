@@ -162,7 +162,10 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
         {preview && !copying && job.others.length > 0 && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid [overflow-wrap:anywhere]">
           {plural(job.others.reduce((sum, item) => sum + item.count, 0), "item")} here {job.others.length === 1 && job.others[0]!.count === 1 ? "belongs" : "belong"} to other
           people: {job.others.slice(0, 4).map((item) => `${item.owner || "a shared drive"} (${count(item.count)})`).join(", ")}{job.others.length > 4
-            && ` and ${plural(job.others.length - 4, "other owner")}`}. {job.owned_only ? "They're inside your folders, so they lose what your folders gave." : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
+            && ` and ${plural(job.others.length - 4, "other owner")}`}. The owners keep their files and
+          their own access. {job.owned_only ? `These files are inside your folders. ${job.link ? "The public link on your folders" : "The people you're changing"} would ${job.new_role
+            ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
+            : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
         {job.places.length > 0 && <ul className="mt-3 max-h-72 overflow-y-auto rounded-md border border-line">
           {job.places.map((place) => <Place key={place.id} place={place} preview={preview} copying={copying} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, copying ? "more file" : "more place")}</li>}</ul>}

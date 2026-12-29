@@ -10,7 +10,7 @@ import { useRoute } from "../lib/route";
 
 const SHARING: [string, string][] = [
   ["is:public-edit", "Anyone can edit"], ["is:public", "Anyone with the link"], ["is:external", "Shared outside"],
-  ["is:closed", "Closed accounts"], ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"],
+  ["is:closed", "Closed accounts"], ["is:old-account", "Old accounts"], ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"],
 ];
 const TYPES: [string, string][] = [
   ["type:folder", "Folders"], ["type:document", "Documents"], ["type:spreadsheet", "Spreadsheets"],

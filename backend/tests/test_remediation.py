@@ -787,3 +787,20 @@ def test_people_stay_findable_after_they_are_removed(api, drive):
     assert listed("/api/people/past")[0]["name"] == "Kimberley Poe"
     api.put("/api/people/name", json={**name, "name": ""})
     assert listed("/api/people/past")[0]["name"] == "Kim Poe"
+
+
+def test_one_address_can_be_out_of_use(api, drive):
+    ready(api)
+    assert api.post("/api/people/links", json={"email": "sam@partner.example", "other": KIM["emailAddress"]}).status_code == 204
+    before = api.get("/api/files", params={"search": "is:old-account"}).json()["total"]
+    assert api.post("/api/old-accounts", json={"emails": ["sam@partner.example"], "exact": True}).json() == {"added": 1}
+    person = api.get("/api/people", params={"search": "sam@"}).json()["items"][0]
+    assert len(person["addresses"]) == 2 and person["old_addresses"] == ["sam@partner.example"]
+    letter = api.get("/api/files/letter").json()["permissions"]
+    assert {p["email"]: p["old"] for p in letter if p["role"] != "owner"} == {KIM["emailAddress"]: False, "sam@partner.example": True}
+    assert before == 0 < api.get("/api/files", params={"search": "is:old-account"}).json()["total"]
+    assert any(row["old"] for row in api.get("/api/shares", params={"email": "sam@partner.example"}).json()["items"])
+    assert api.get("/api/old-accounts").json()[0]["personal"] is False
+    at = api.get("/api/old-accounts/at/other.example").json()
+    assert [(row["email"], row["listed"]) for row in at] == [(LEE, False)]
+    assert api.get("/api/old-accounts/at/partner.example").json()[0]["listed"]

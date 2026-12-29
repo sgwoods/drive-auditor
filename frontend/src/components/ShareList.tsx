@@ -41,6 +41,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
                 : onePerson ? roleText[share.role].replace(/^./, (first) => first.toUpperCase())
                 : share.type === "anyone" ? `Anyone ${roleText[share.role]}` : `${who(share)} ${roleText[share.role]}`}</p>
             {share.findable && <p className="text-xs text-mid">Can be found by searching</p>}
+            {share.old && <p className="text-xs text-mid">Address no longer used</p>}
             {share.kept && <p className="text-xs text-accent">Public on purpose</p>}
             {!share.can_share && <p className="text-xs text-soft">You can't change this sharing</p>}
           </div>

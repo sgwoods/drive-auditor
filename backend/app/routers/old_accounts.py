@@ -11,14 +11,15 @@ from .. import names
 from ..auth import now_utc
 from ..copies import COPYABLE, HAS_COPY
 from ..deps import Reader, Slug, writer
-from .people import _identity, _others
+from .people import OPEN_DOMAINS, _identity, _others
 
 router = APIRouter(prefix="/api/old-accounts")
 
 
 class Accounts(BaseModel):
-    emails: list[str] = Field(default=[], max_length=50)
+    emails: list[str] = Field(default=[], max_length=200)
     group: str | None = Field(default=None, max_length=40)
+    exact: bool = False  # Only these addresses, because the person still uses their others.
 
 
 class Update(BaseModel):
@@ -38,8 +39,21 @@ def old_accounts(conn: Reader) -> list[dict[str, Any]]:
         f"  WHERE {named} AND s.can_share = 0) AS stuck"
         " FROM old_accounts o ORDER BY o.email")]
     called = names.best(conn, {row["email"]: [row["email"], *_others(conn, "email", row["email"])] for row in rows})
-    rows = [{**row, "name": called.get(row["email"])} for row in rows]
+    rows = [{**row, "name": called.get(row["email"]), "personal": row["email"].partition("@")[2] in OPEN_DOMAINS} for row in rows]
     return sorted(rows, key=lambda row: (row["closed_at"] is not None, row["name"] is None, (row["name"] or "").casefold()))
+
+
+@router.get("/at/{domain}")
+def at_domain(domain: str, conn: Reader) -> list[dict[str, Any]]:
+    """Every address at one domain, so the owner can pick out the ones no longer used."""
+    rows = [dict(row) for row in conn.execute(
+        "SELECT i.email, COUNT(DISTINCT i.file_id) AS file_count, i.email IN (SELECT email FROM old_accounts) AS listed FROM ("
+        " SELECT email_address AS email, file_id FROM permissions WHERE domain = :domain AND type = 'user' AND role != 'owner' AND deleted = 0"
+        " UNION SELECT owner_email, id FROM files WHERE owned_by_me = 0 AND substr(owner_email, instr(owner_email, '@') + 1) = :domain) i"
+        " WHERE i.email IS NOT NULL AND i.email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self')"
+        " GROUP BY i.email ORDER BY file_count DESC, i.email", {"domain": domain.strip().lower()})]
+    called = names.best(conn, {row["email"]: [row["email"]] for row in rows})
+    return [{**row, "listed": bool(row["listed"]), "name": called.get(row["email"])} for row in rows]
 
 
 @router.post("", status_code=201)
@@ -49,7 +63,8 @@ def add(body: Accounts, slug: Slug) -> dict[str, int]:
         if body.group:
             chosen |= {row[0] for row in conn.execute("SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id"
                                                       " WHERE m.match_type = 'email' AND g.name = ?", (body.group,))}
-        chosen |= {other for email in chosen for other in _others(conn, "email", email)}
+        if not body.exact:
+            chosen |= {other for email in chosen for other in _others(conn, "email", email)}
         mine = {row[0] for row in conn.execute("SELECT value FROM trusted_identities WHERE label = 'self'")}
         if chosen & mine:
             raise HTTPException(409, "Your own address can't go on this list.")

@@ -119,7 +119,9 @@ Google makes the copies, so their contents never pass through this Mac. Open com
 comments don't. Copies use your storage. A file that already has a copy isn't copied again unless you delete the copy, and
 **History** links each original to its copy.
 
-**Old accounts** lists accounts nobody should be using any more. For each one it shows how many of their files you've copied, how many
+**Old accounts** lists addresses nobody uses any more, such as old work accounts. Mark a single address from the person's row on
+**People**, or choose a domain here and tick the former ones. On **Files**, the **Old accounts** filter shows everything they can still
+open or own. For each one it shows how many of their files you've copied, how many
 files they can still open, and your own mark that the account is closed. Drive Auditor never closes an account itself.
 
 The version and build time are at the bottom of the left menu. The last part of the version is the number of commits, and an old
