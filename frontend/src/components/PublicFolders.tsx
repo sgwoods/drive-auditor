@@ -4,7 +4,7 @@ import type { Page, Params, PublicFolder } from "../api/client";
 import { useData } from "../lib/data";
 import { count, folderOf, plural } from "../lib/format";
 import { href } from "../lib/route";
-import { FolderContents, ItemName } from "./FolderContents";
+import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { PickBar, usePicked } from "./PickBar";
 import { Card, Loaded, Message, PAGE_SIZE, Pager } from "./ui";
@@ -23,8 +23,8 @@ export function PublicFolders({ query, offset, onPage }: { query: Params; offset
         <HoverCard id={folder.id} className="min-w-0 flex-1 basis-64">
           <ItemName id={folder.id} name={folder.name} mime={folder.mime_type} isFolder open={open === folder.id}
             onToggle={() => setOpen(open === folder.id ? undefined : folder.id)} />
-          <p className="truncate text-xs text-soft" title={folder.path}>{folderOf(folder.path)}
-            {!folder.owned_by_me && `, owned by ${folder.owner_email ?? "a shared drive"}`}</p>
+          <p className="truncate text-xs text-soft" title={folder.path}>{folderOf(folder.path)}</p>
+          <Owner mine={folder.owned_by_me} email={folder.owner_email} />
         </HoverCard>
         <div className="basis-60"><p>{folder.starts_here ? "The folder itself is public" : "The folder isn't public"}</p>
           {folder.own_links > 0 && <p className="text-xs text-soft">{plural(folder.own_links, "file")} in it {folder.own_links === 1 ? "has its" : "have their"} own link</p>}</div>

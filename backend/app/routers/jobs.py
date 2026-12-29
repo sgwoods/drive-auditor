@@ -31,6 +31,7 @@ class Plan(BaseModel):
     permission_id: str | None = None
     file_ids: list[str] | None = Field(default=None, max_length=500)
     group: str | None = Field(default=None, max_length=40)
+    owned_only: bool = False
 
 
 class Confirm(BaseModel):

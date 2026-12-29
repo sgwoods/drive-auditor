@@ -43,6 +43,11 @@ class Link(BaseModel):
     other: str = Field(max_length=320)
 
 
+class Name(BaseModel):
+    email: str = Field(max_length=320)
+    name: str = Field(max_length=80)
+
+
 class FixItem(BaseModel):
     kind: Literal["file", "email", "domain"]
     value: str = Field(max_length=320)
@@ -69,6 +74,27 @@ def people(conn: Reader, group_by: Literal["email", "domain"] = "email", untrust
 @router.get("/people/suggest")
 def suggest(conn: Reader, q: Annotated[str, Query(max_length=100)]) -> list[dict[str, Any]]:
     return lookup.people(conn, q)
+
+
+@router.get("/people/past")
+def past_people(conn: Reader, search: Annotated[str, Query(max_length=200)] = "", limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.past_people(conn, search, limit, offset)
+
+
+@router.get("/people/past-access")
+def past_access(conn: Reader, email: Annotated[str, Query(max_length=320)], limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.past_access(conn, email, limit, offset)
+
+
+@router.put("/people/name", status_code=204)
+def set_name(body: Name, slug: Slug) -> None:
+    """Choose what to call someone here. An empty name goes back to Google's."""
+    email, name = _identity("email", body.email), " ".join(body.name.split())
+    with writer(slug) as conn:
+        for address in (email, *_others(conn, "email", email)):
+            conn.execute("DELETE FROM person_names WHERE email = ? AND chosen = 1", (address,))
+            if name:
+                conn.execute("INSERT INTO person_names (email, name, chosen) VALUES (?, ?, 1)", (address, name))
 
 
 @router.get("/trusted")
@@ -131,8 +157,8 @@ def link(body: Link, slug: Slug) -> None:
         for address in (email, other):
             if conn.execute("SELECT 1 FROM trusted_identities WHERE label = 'self' AND value = ?", (address,)).fetchone():
                 raise HTTPException(409, "Your own address can't be linked to someone else's.")
-            if not conn.execute("SELECT 1 FROM permissions WHERE email_address = ? UNION SELECT 1 FROM files"
-                                " WHERE owner_email = ?", (address, address)).fetchone():
+            if not conn.execute("SELECT 1 FROM permissions WHERE email_address = ? UNION SELECT 1 FROM files WHERE owner_email = ?"
+                                " UNION SELECT 1 FROM audit_log WHERE target_email = ?", (address,) * 3).fetchone():
                 raise HTTPException(404, f"{address} isn't on any of your files.")
         main, joining = main_of(email), main_of(other)
         if main == joining:

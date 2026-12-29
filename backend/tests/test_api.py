@@ -213,7 +213,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
         "/api/fix-list", "/api/fix-list/{item_id}",
-        "/api/old-accounts", "/api/public-on-purpose",
+        "/api/people/name", "/api/old-accounts", "/api/public-on-purpose",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}

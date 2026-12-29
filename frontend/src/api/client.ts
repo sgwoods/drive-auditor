@@ -36,6 +36,8 @@ export interface ChangeRequest {
   domain?: string;
   permission_id?: string;
   file_ids?: string[];
+  /** Only where the access starts on something this account owns. */
+  owned_only?: boolean;
 }
 export interface JobSummary {
   id: string;
@@ -47,6 +49,7 @@ export interface JobSummary {
   link: boolean;
   who: string[];
   everywhere: boolean;
+  owned_only: boolean;
   total: number;
   skipped_count: number;
   succeeded: number;
@@ -90,6 +93,22 @@ export interface Job extends JobSummary {
   archive: string;
   problems: { file_id: string; name: string; path: string; status: string; message: string | null }[];
   last_sync_at: string | null;
+}
+/** Someone whose access this tool removed. `still` counts files they can open today. */
+export interface PastPerson { value: string; name: string | null; addresses: string[]; removed: number; still: number; last: string }
+export interface PastAccess {
+  file_id: string;
+  name: string;
+  path: string | null;
+  email: string;
+  role: Role;
+  ended: string;
+  job_id: string;
+  mime_type: string | null;
+  exists_now: boolean;
+  owned_by_me: boolean;
+  owner_email: string | null;
+  has_again: boolean;
 }
 /** An account the owner wants to close, with what is left to do first. */
 export interface OldAccount {

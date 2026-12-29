@@ -220,7 +220,17 @@ CREATE TABLE kept_public (
     created_at TEXT NOT NULL
 );
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7]
+# Names you chose, and names of people whose access was removed, so they can still be found.
+SCHEMA_V8 = """
+CREATE TABLE person_names (
+    email TEXT NOT NULL,
+    name TEXT NOT NULL,
+    chosen INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (email, chosen)
+);
+CREATE INDEX idx_audit_person ON audit_log(target_email);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8]
 
 
 class DatabaseError(Exception):

@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, search, sync
+from . import copies, names, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -49,6 +49,7 @@ class Request:
     domain: str | None = None
     permission_id: str | None = None
     file_ids: list[str] | None = None  # None means everywhere.
+    owned_only: bool = False  # Only where the access starts on something this account owns.
     group: str | None = None  # Only for copies: everyone in one of the owner's own groups.
 
     def job_type(self) -> str:
@@ -62,7 +63,7 @@ class Request:
 def _check(request: Request) -> None:
     if request.action == "copy":
         if sum(map(bool, (request.emails, request.group, request.file_ids))) != 1 or request.link or request.domain \
-                or request.permission_id or request.new_role:
+                or request.permission_id or request.new_role or request.owned_only:
             raise JobError("Choose whose files to copy, or which files.")
         return
     if request.group:
@@ -140,6 +141,11 @@ def _keeps_own_access(account: str, target: Any, others: Iterable[Any], email: s
     return target["type"] == "user" or any((other[email] or "").lower() == account for other in others)
 
 
+def _starts_on_own(found: dict[str, dict[str, sqlite3.Row]], row: sqlite3.Row) -> bool:
+    origin = found.get(row["source_file_id"], {}).get(row["permission_id"])
+    return origin is not None and bool(origin["owned_by_me"])
+
+
 def _why_not(row: sqlite3.Row, account: str, conn: sqlite3.Connection) -> str | None:
     """Why the access that starts at this item can't be changed, if it can't."""
     if row["drive_id"] and row["inherited"]:
@@ -168,6 +174,8 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         return _plan_copies(conn, request)
     found = _matching(conn, request)
     rows = _selected(conn, request, found)
+    if request.owned_only:
+        rows = [row for row in rows if row["owned_by_me"] or _starts_on_own(found, row)]
     if request.new_role:
         rows = [row for row in rows if RANK.get(row["role"], 9) > RANK[request.new_role]]
     if not rows:
@@ -181,7 +189,8 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         key = (row["source_file_id"], row["permission_id"])
         if key not in blocked:
             origin = found.get(key[0], {}).get(key[1])
-            blocked[key] = _why_not(origin, account, conn) if origin else "not_allowed"
+            blocked[key] = ("not_allowed" if origin is None else "others_folder" if request.owned_only and not origin["owned_by_me"]
+                            else _why_not(origin, account, conn))
         reason = blocked[key]
         action = "skip" if reason else "check" if row["source_file_id"] != row["file_id"] else (
             "update_permission" if request.new_role else "delete_permission")
@@ -246,6 +255,14 @@ def _tidy(conn: sqlite3.Connection, settings: Settings) -> None:
     sync.rescore(conn, settings)
 
 
+def _remember_name(conn: sqlite3.Connection, file_id: str, permission_id: str) -> None:
+    """Google only gives a name along with access, so keep the best one before the last access goes."""
+    row = conn.execute("SELECT email_address FROM permissions WHERE file_id = ? AND permission_id = ?", (file_id, permission_id)).fetchone()
+    if row and row[0]:
+        for email, name in names.best(conn, {row[0]: [row[0]]}).items():
+            conn.execute("INSERT OR IGNORE INTO person_names (email, name) VALUES (?, ?)", (email, name))
+
+
 def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: str | None, live: dict[str, Any] | None) -> None:
     """Record one result everywhere at once: the job, the history and the local copy of Drive."""
     now = sync._now()
@@ -261,6 +278,7 @@ def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: s
              item["target_type"], item["target_email"], item["old_role"], item["new_role"], status, message))
         key = (item["file_id"], item["permission_id"])
         if live is None:
+            _remember_name(conn, *key)
             conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id = ?", key)
             conn.execute("UPDATE files SET shared = EXISTS (SELECT 1 FROM permissions WHERE file_id = files.id"
                          " AND role != 'owner') WHERE id = ? AND owned_by_me = 1", key[:1])
@@ -470,7 +488,7 @@ def summary(job: sqlite3.Row) -> dict[str, Any]:
         "id": job["id"], "type": job["job_type"], "status": job["status"], "message": job["message"],
         "action": request["action"], "new_role": request["new_role"], "link": request["link"],
         "who": [name for name in request["who"] if name] if not request["link"] else [],
-        "everywhere": request["file_ids"] is None, "total": job["actionable_items"], "skipped_count": job["total_items"] - job["actionable_items"],
+        "everywhere": request["file_ids"] is None, "owned_only": request.get("owned_only", False), "total": job["actionable_items"], "skipped_count": job["total_items"] - job["actionable_items"],
         "succeeded": job["succeeded_items"], "failed": job["failed_items"],
         "created_at": job["created_at"], "started_at": job["started_at"], "completed_at": job["completed_at"],
     }

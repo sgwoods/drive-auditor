@@ -26,6 +26,12 @@ export function ItemName({ id, name, mime, isFolder, open, onToggle }: {
   </span>;
 }
 
+/** Who owns an item, on every row, so yours stand apart from other people's. */
+export function Owner({ mine, email }: { mine: boolean; email: string | null }) {
+  return mine ? <p className="mt-0.5"><span className="rounded bg-tint px-1.5 py-0.5 text-xs font-medium text-accent">You own this</span></p>
+    : <p className="mt-0.5 truncate text-xs text-mid" title={email ?? ""}>Owned by {email ?? "a shared drive"}</p>;
+}
+
 function Differs({ value }: { value: Difference }) {
   const list = (people: Difference["extra"]) => people.map((p) => `${who(p)} ${roleText[p.role]}`).join("\n");
   const parts = [value.extra.length > 0 && `${value.extra.length} added`, value.missing.length > 0 && `${value.missing.length} missing`];
@@ -42,7 +48,7 @@ function Row({ file }: { file: DriveFile }) {
       <RiskBadge value={file.risk} />
       <HoverCard id={file.id} className="min-w-0 flex-1 basis-56">
         <ItemName id={file.id} name={file.name} mime={file.mime_type} isFolder={file.is_folder} open={open} onToggle={() => setOpen(!open)} />
-        {!file.owned_by_me && <p className="truncate text-xs text-soft">Owned by {file.owner_email ?? "a shared drive"}</p>}
+        <Owner mine={file.owned_by_me} email={file.owner_email} />
       </HoverCard>
       <div className="basis-56"><AccessSummary file={file} />{file.differs && <Differs value={file.differs} />}</div>
     </div>

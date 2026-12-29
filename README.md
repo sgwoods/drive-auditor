@@ -88,6 +88,15 @@ needs it, and records the result. You can pause, continue or stop. If Drive Audi
 
 There is no undo button. History keeps who had what access, so you can share again in Drive.
 
+## Removing someone, and looking back
+
+Open a person on **People** and choose **Remove from what I own**. It covers everything you own and anything inside your folders, for
+all of their linked addresses. **Remove everywhere** also covers other people's files where Google lets you change the sharing.
+
+Afterwards, **Past access** on the same page lists everyone you've removed and what they could open. It covers removals made with
+Drive Auditor, not ones made in Drive itself. If Google only gives part of an address as someone's name, open them and type the
+name you want to see.
+
 ## Cleaning up public links in bulk
 
 On **Links**, tick the rows you want, or use **Select all**, then choose **Stop link sharing**. One preview covers everything you

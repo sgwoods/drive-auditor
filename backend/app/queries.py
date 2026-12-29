@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import search
+from . import names, search
 
 ROLE_RANK = ("CASE p.role WHEN 'owner' THEN 6 WHEN 'organizer' THEN 5 WHEN 'fileOrganizer' THEN 4"
              " WHEN 'writer' THEN 3 WHEN 'commenter' THEN 2 ELSE 1 END")
@@ -28,6 +28,10 @@ BELOW = ("WITH RECURSIVE below(id) AS ({start} UNION"
 
 def scalar(conn: sqlite3.Connection, sql: str, values: tuple = ()) -> int:
     return conn.execute(sql, values).fetchone()[0] or 0
+
+
+REMOVED = ("a.target_email LIKE '%@%' AND a.new_role IS NULL AND a.status IN ('succeeded', 'removed_via_parent')"
+           " AND a.action IN ('delete_permission', 'check')")
 
 
 def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -369,8 +373,9 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     if text:
         address = "p.email_address" if group_by == "email" else "p.domain"
         conditions.append(f"{key} IN (SELECT {key} FROM permissions p WHERE instr(fold({address}), ?) > 0"
-                          " OR instr(fold(p.display_name), ?) > 0)")
-        values += [search.fold(search.person(text))] * 2
+                          " OR instr(fold(p.display_name), ?) > 0"
+                          " OR p.email_address IN (SELECT email FROM person_names WHERE instr(fold(name), ?) > 0))")
+        values += [search.fold(search.person(text))] * 3
     if untrusted_only:
         conditions.append(search.EXTERNAL_PERMISSION)
     if group:
@@ -379,7 +384,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     body = f" FROM permissions p JOIN files f ON f.id = p.file_id WHERE {' AND '.join(conditions)} GROUP BY {key}"
     total = scalar(conn, f"SELECT COUNT(*) FROM (SELECT 1{body})", tuple(values))
     rows = conn.execute(
-        f"SELECT {key} AS value, MAX(p.display_name) AS name, COUNT(DISTINCT p.file_id) AS file_count,"
+        f"SELECT {key} AS value, COUNT(DISTINCT p.file_id) AS file_count,"
         f" COUNT(DISTINCT p.source_file_id) AS source_count, COUNT(DISTINCT {search.PERSON}) AS people_count,"
         f" MAX({ROLE_RANK}) AS rank, MAX(f.risk_score) AS max_risk, MAX(p.type = 'group') AS is_group, MIN(p.deleted) AS closed,"
         f" COUNT(*) AS share_count{body}"
@@ -393,13 +398,14 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     linked: dict[str, list[str]] = {}
     for row in conn.execute("SELECT email, main FROM linked_addresses ORDER BY email != main, email"):
         linked.setdefault(row["main"], []).append(row["email"])
+    called = names.best(conn, {row["value"]: linked.get(row["value"], [row["value"]]) for row in rows}) if group_by == "email" else {}
     items = []
     for row in rows:
         domain = row["value"].rpartition("@")[2]
         trust = labels.get((group_by, row["value"])) or labels.get(("domain", domain))
         items.append({
             "value": row["value"], "kind": group_by, "domain": domain,
-            "name": row["name"] if group_by == "email" else None,
+            "name": called.get(row["value"]),
             "file_count": row["file_count"], "source_count": row["source_count"], "people_count": row["people_count"],
             "highest_role": ROLES[row["rank"]], "max_risk": row["max_risk"], "is_group": bool(row["is_group"]), "closed": bool(row["closed"]),
             "trust": {"id": trust["id"], "level": trust["level"], "match_type": trust["match_type"]} if trust else None,
@@ -410,6 +416,45 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
     if group_by == "email":
         _suggest_links(conn, items)
     return {"total": total, "items": items}
+
+
+def past_people(conn: sqlite3.Connection, text: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """Everyone whose access this tool has removed somewhere, with how much of it they have again or still have."""
+    people: dict[str, dict[str, Any]] = {}
+    for row in conn.execute(
+            f"SELECT {search.PERSON} AS main, GROUP_CONCAT(DISTINCT p.email_address) AS emails, COUNT(DISTINCT p.file_id) AS files, MAX(p.timestamp) AS last"
+            f" FROM (SELECT a.target_email AS email_address, a.file_id, a.timestamp FROM audit_log a WHERE {REMOVED}) p GROUP BY main"):
+        people[row["main"]] = {"value": row["main"], "addresses": {row["main"], *row["emails"].split(",")}, "removed": row["files"], "last": row["last"]}
+    for row in conn.execute("SELECT email, main FROM linked_addresses"):
+        if row["main"] in people:
+            people[row["main"]]["addresses"].add(row["email"])
+    called = names.best(conn, {main: person["addresses"] for main, person in people.items()})
+    wanted, found = search.fold(search.person(text)), []
+    for main, person in people.items():
+        addresses = sorted(person["addresses"], key=lambda address: (address != main, address))
+        if wanted in search.fold(" ".join([called.get(main, ""), *addresses])):
+            found.append({**person, "addresses": addresses, "name": called.get(main)})
+    found.sort(key=lambda person: person["last"], reverse=True)
+    page = found[offset:offset + limit]
+    for person in page:
+        person["still"] = scalar(conn, "SELECT COUNT(DISTINCT file_id) FROM permissions WHERE role != 'owner' AND deleted = 0"
+                                 " AND email_address IN (SELECT value FROM json_each(?))", (json.dumps(person["addresses"]),))
+    return {"total": len(found), "items": page}
+
+
+def past_access(conn: sqlite3.Connection, email: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """What someone could open before this tool removed them, most recent first."""
+    email = email.strip().lower()
+    body = (f" FROM audit_log a LEFT JOIN files f ON f.id = a.file_id WHERE {REMOVED}"
+            f" AND a.target_email IN ({search.SAME_PERSON}) GROUP BY a.file_id, a.target_email")
+    rows = conn.execute(
+        "SELECT a.file_id, COALESCE(f.name, a.file_name) AS name, COALESCE(f.full_path, a.file_path) AS path, a.target_email AS email,"
+        " a.old_role AS role, MAX(a.timestamp) AS ended, a.job_id, f.mime_type, COALESCE(f.is_folder, 0) AS is_folder, f.id IS NOT NULL AS exists_now,"
+        " f.owned_by_me, f.owner_email, EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = a.file_id AND p.deleted = 0"
+        f"  AND p.email_address = a.target_email) AS has_again{body} ORDER BY ended DESC, fold(path) LIMIT ? OFFSET ?",
+        (email, email, limit, offset)).fetchall()
+    return {"total": scalar(conn, f"SELECT COUNT(*) FROM (SELECT 1{body})", (email, email)), "items": [
+        {**dict(row), **{key: bool(row[key]) for key in ("is_folder", "exists_now", "has_again", "owned_by_me")}} for row in rows]}
 
 
 SHARED_NAMES = {"info", "admin", "office", "contact", "support", "accounts", "billing", "hello", "sales", "team"}

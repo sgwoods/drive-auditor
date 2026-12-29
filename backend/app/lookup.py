@@ -7,7 +7,7 @@ import sqlite3
 from functools import lru_cache
 from typing import Any
 
-from . import search
+from . import names, search
 
 LIMIT = 25
 
@@ -59,10 +59,11 @@ def people(conn: sqlite3.Connection, text: str) -> list[dict[str, Any]]:
             " GROUP BY p.email_address ORDER BY p.email_address"):
         person = found.setdefault(row["main"], {"value": row["main"], "name": None, "is_group": False, "addresses": []})
         person["addresses"].append(row["email"])
-        person["name"] = person["name"] or (row["name"] if row["name"] != row["email"] else None)
         person["is_group"] = person["is_group"] or bool(row["is_group"])
+    called = names.best(conn, {person["value"]: person["addresses"] for person in found.values()})
     matches = []
     for person in found.values():
+        person["name"] = called.get(person["value"])
         text = search.fold(" ".join([person["name"] or "", *person["addresses"]]))
         # The part after the @ is only matched exactly, or every example.com would look like a misspelling.
         spelled = search.fold(" ".join([person["name"] or "", *(a.partition("@")[0] for a in person["addresses"])]))
@@ -100,9 +101,10 @@ def alongside(conn: sqlite3.Connection, entries: list[str], limit: int = 12) -> 
         " WHERE i.email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self')"
         " GROUP BY COALESCE(l.main, i.email) HAVING shared_count > 0", values).fetchall()
     chosen = [search.fold(entry) for entry in entries]
+    called = names.best(conn, {row["value"]: row["addresses"].split(",") for row in rows})
     people = []
     for row in rows:
-        person = {**dict(row), "addresses": sorted(row["addresses"].split(",")), "is_group": bool(row["is_group"])}
+        person = {**dict(row), "addresses": sorted(row["addresses"].split(",")), "name": called.get(row["value"]), "is_group": bool(row["is_group"])}
         text = search.fold(" ".join([person["name"] or "", *person["addresses"]]))
         if any(entry in person["addresses"] if search.ADDRESS.fullmatch(entry) else entry in text for entry in chosen):
             continue

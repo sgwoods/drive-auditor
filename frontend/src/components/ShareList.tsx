@@ -4,7 +4,7 @@ import type { Page, Params, Share } from "../api/client";
 import { useChange, useData } from "../lib/data";
 import { folderOf, plural, roleText, who } from "../lib/format";
 import { href } from "../lib/route";
-import { FolderContents, ItemName } from "./FolderContents";
+import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { ActionButton } from "./Actions";
 import { PickBar, usePicked } from "./PickBar";
@@ -32,8 +32,8 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
           <HoverCard id={share.source_id} className="min-w-0 flex-1 basis-64">
             <ItemName id={share.source_id} name={share.name} mime={share.mime_type} isFolder={share.is_folder}
               open={open === key} onToggle={() => setOpen(open === key ? undefined : key)} />
-            <p className="truncate text-xs text-soft" title={share.path}>{folderOf(share.path)}
-              {!share.owned_by_me && `, owned by ${share.owner_email ?? "a shared drive"}`}</p>
+            <p className="truncate text-xs text-soft" title={share.path}>{folderOf(share.path)}</p>
+            <Owner mine={share.owned_by_me} email={share.owner_email} />
           </HoverCard>
           <div className="basis-44">
             <p className={share.type === "anyone" && share.role === "writer" ? "font-medium text-high" : ""}>

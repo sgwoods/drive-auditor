@@ -10,6 +10,8 @@ const ACTIONS = {
     text: "Takes this access away where it starts, so it also ends for everything below that folder." },
   removeEverywhere: { icon: UserMinus, label: "Remove everywhere",
     text: "Takes away their access to every file you're allowed to change. Files you can't change are listed separately." },
+  removeMine: { icon: UserMinus, label: "Remove from what I own",
+    text: "Takes away their access to everything you own, and to anything inside your folders. Files in other people's folders stay as they are." },
   changeRole: { icon: UserCog, label: "Change access",
     text: "Switches between viewing, commenting and editing, for example from can edit to can view." },
   matchFolder: { icon: FolderSync, label: "Match folder sharing",

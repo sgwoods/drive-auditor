@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
 import { Addresses } from "../components/Addresses";
+import { PastAccessList, PastPeople } from "../components/PastPeople";
 import { GroupPicker } from "../components/GroupPicker";
 import { PeopleFinder } from "../components/PeopleFinder";
 import { ActionButton } from "../components/Actions";
@@ -16,6 +17,7 @@ const LEVELS: Record<string, string> = { trusted: "Trusted", mostly: "Mostly tru
 function PersonRow({ person, groups, open, onToggle }: { person: Person; groups: Group[]; open: boolean; onToggle: () => void }) {
   const change = useChange();
   const [offset, setOffset] = useState(0);
+  const [mine, setMine] = useState(false);
   const { trust, kind, value } = person;
   const target = kind === "email" ? { emails: person.addresses.length ? person.addresses : [value] } : { domain: value };
   return <li className="border-b border-line last:border-0">
@@ -45,25 +47,29 @@ function PersonRow({ person, groups, open, onToggle }: { person: Person; groups:
         onClick={() => change("/fix-list", "POST", { items: [{ kind, value }] }, `Added ${value} to your fix list.`)}>
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
     </div>
-    {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses person={person} />}<div className="mb-2 flex flex-wrap items-center
-      justify-between gap-2"><p className="text-soft">Where this access starts</p><span className="flex flex-wrap gap-2">
+    {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses key={person.name} person={person} />}<div className="mb-2 flex flex-wrap items-center
+      justify-between gap-2"><span className="flex flex-wrap items-center gap-2"><span className="text-soft">Where this access starts</span>
+        <Toggle on={mine} onChange={(on) => { setMine(on); setOffset(0); }}>Only what I own</Toggle></span><span className="flex flex-wrap gap-2">
         {kind === "email" && <Button onClick={() => change("/old-accounts", "POST", target, `Added ${value} to your old accounts.`)}>
           <Archive size={14} />Add to old accounts</Button>}
         {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
-          request={{ action: "change_role", new_role: "reader", ...target }} />}
+          request={{ action: "change_role", new_role: "reader", owned_only: mine, ...target }} />}
+        <ActionButton action="removeMine" request={{ action: "remove", owned_only: true, ...target }} />
         <ActionButton action="removeEverywhere" request={{ action: "remove", ...target }} /></span></div>
-      <ShareList path="/shares" query={{ [kind]: value }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
-        empty="No shares found." /></div>}
+      <ShareList path="/shares" query={{ [kind]: value, owned_only: mine }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
+        empty={mine ? "Nothing you own is shared with them." : "No shares found."} />
+      {kind === "email" && <PastAccessList email={value} title />}</div>}
   </li>;
 }
 
 export function People() {
   const { params, update } = useRoute();
+  const past = params.group === "past";
   const group = params.group === "domain" ? "domain" : "email";
   const offset = Number(params.offset) || 0;
   const change = useChange();
   const [deleting, setDeleting] = useState(false);
-  const state = useData<Page<Person>>("/people",
+  const state = useData<Page<Person>>(past ? null : "/people",
     { group_by: group, untrusted_only: params.untrusted === "1", search: params.search, group: params.in, limit: PAGE_SIZE, offset });
   const groups = useData<Group[]>("/groups").data ?? [];
   const isOpen = (person: Person) => Boolean(params.open) && (person.value === params.open || person.addresses.includes(params.open!));
@@ -72,13 +78,15 @@ export function People() {
     <Heading title="People">Everyone who has been given access by name, including accounts Google has since closed.
       Trust levels and groups are private notes on this Mac. Trust lowers the risk score, and neither changes anything in Drive.</Heading>
     <div className="mb-4 flex flex-wrap items-center gap-2">
-      <Tabs label="Group by" value={group} options={[["email", "People"], ["domain", "Domains"]]}
-        onChange={(value) => update({ group: value === "domain" ? value : undefined, offset: undefined, open: undefined }, true)} />
+      <Tabs label="Group by" value={past ? "past" : group} options={[["email", "People"], ["domain", "Domains"], ["past", "Past access"]]}
+        onChange={(value) => update({ group: value === "email" ? undefined : value, offset: undefined, open: undefined }, true)} />
       <SearchBox value={params.search ?? ""} placeholder={group === "email" ? "Search by name or address" : "Search domains"}
         onSearch={(search) => update({ search, offset: undefined }, true)} />
-      <Toggle on={params.untrusted === "1"} onChange={(on) => update({ untrusted: on ? "1" : undefined, offset: undefined }, true)}>
-        Not trusted only</Toggle>
+      {!past && <Toggle on={params.untrusted === "1"} onChange={(on) => update({ untrusted: on ? "1" : undefined, offset: undefined }, true)}>
+        Not trusted only</Toggle>}
     </div>
+    {past ? <><p className="mb-3 text-soft">People whose access you removed with Drive Auditor, and what they could open before.</p>
+      <PastPeople search={params.search} offset={offset} onPage={(next) => update({ offset: String(next) })} /></> : <>
     <div role="group" aria-label="Groups" className="mb-4 flex flex-wrap items-center gap-2">
       {groups.map((item) => <Toggle key={item.id} on={params.in === item.name}
         onChange={(on) => { setDeleting(false); update({ in: on ? item.name : undefined, offset: undefined }, true); }}>
@@ -102,9 +110,10 @@ export function People() {
         onToggle={() => update({ open: isOpen(person) ? undefined : person.value }, true)} />)}</ul>
         : <Message title={params.in ? `No one in ${params.in} matches.` : "No one matches."}>{params.in && "To add people, turn the group off and use Groups beside their name."}</Message>}
       {state.data?.total === 0 && group === "email" && !params.in && params.untrusted !== "1" && params.search && <div className="px-4 pb-6">
-        <p className="mb-2 text-soft">Close matches</p><PeopleFinder listOnly text={params.search} onText={(search) => update({ search }, true)}
+        <p className="mb-3"><button type="button" className="text-accent hover:underline" onClick={() => update({ group: "past" }, true)}>
+          Look in past access</button></p><p className="mb-2 text-soft">Close matches</p><PeopleFinder listOnly text={params.search} onText={(search) => update({ search }, true)}
           onAdd={([value]) => update({ search: value, open: value })} /></div>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={(next) => update({ offset: String(next) })} />
-    </Loaded></Card>
+    </Loaded></Card></>}
   </>;
 }

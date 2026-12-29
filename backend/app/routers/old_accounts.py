@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .. import names
 from ..auth import now_utc
 from ..copies import COPYABLE, HAS_COPY
 from ..deps import Reader, Slug, writer
@@ -28,16 +29,17 @@ class Update(BaseModel):
 @router.get("")
 def old_accounts(conn: Reader) -> list[dict[str, Any]]:
     named = "p.email_address = o.email AND p.role != 'owner' AND p.deleted = 0"
-    return [dict(row) for row in conn.execute(
+    rows = [dict(row) for row in conn.execute(
         "SELECT o.email, o.note, o.closed_at,"
-        " COALESCE((SELECT MAX(owner_display_name) FROM files WHERE owner_email = o.email),"
-        "  (SELECT MAX(display_name) FROM permissions WHERE email_address = o.email)) AS name,"
         f" (SELECT COUNT(*) FROM files f WHERE f.owner_email = o.email AND {COPYABLE}) AS owned,"
         f" (SELECT COUNT(*) FROM files f WHERE f.owner_email = o.email AND {COPYABLE} AND {HAS_COPY}) AS copied,"
         f" (SELECT COUNT(DISTINCT p.file_id) FROM permissions p WHERE {named}) AS can_open,"
         " (SELECT COUNT(DISTINCT p.file_id) FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
         f"  WHERE {named} AND s.can_share = 0) AS stuck"
-        " FROM old_accounts o ORDER BY o.closed_at IS NOT NULL, name IS NULL, fold(name), o.email")]
+        " FROM old_accounts o ORDER BY o.email")]
+    called = names.best(conn, {row["email"]: [row["email"], *_others(conn, "email", row["email"])] for row in rows})
+    rows = [{**row, "name": called.get(row["email"])} for row in rows]
+    return sorted(rows, key=lambda row: (row["closed_at"] is not None, row["name"] is None, (row["name"] or "").casefold()))
 
 
 @router.post("", status_code=201)

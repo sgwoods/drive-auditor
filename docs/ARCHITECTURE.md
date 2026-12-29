@@ -28,6 +28,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `search.py`, `queries.py`, `lookup.py` | Search filters, the lists behind each page, and finding people by part of a name |
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
+| `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Run by `remediation.py` |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
@@ -48,6 +49,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `collections`, `collection_files`, `fix_list` | Your notes about files |
 | `copies` | Which copy came from which original |
 | `old_accounts` | Your checklist of accounts to close |
+| `person_names` | Names you chose, and names of people whose access was removed |
 | `kept_public` | What you marked as public on purpose |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 

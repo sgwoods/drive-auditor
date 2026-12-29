@@ -16,6 +16,7 @@
 | Google sign-ins, the OAuth client and the backup recovery code | The macOS Keychain, never a file |
 | File details, sharing, your notes and the change history | `~/.drive-auditor/`, which only your user can open |
 | Encrypted copies of the same databases | The backup folder you choose, iCloud Drive by default |
+| People you removed | Their name, address and what they could open stay in the database on this Mac, so you can look back |
 | File contents | Nowhere on this Mac. The tool doesn't download them. Copies you ask for are made by Google, inside your Drive |
 
 Apart from Google, and the encrypted files in your backup folder, nothing is sent anywhere. There are no analytics. The planned

@@ -128,6 +128,17 @@ def keep(conn, *file_ids):  # noqa: F811
     conn.executemany("INSERT INTO kept_public (file_id, created_at) VALUES (?, '')", [(file_id,) for file_id in file_ids])
 
 
+def test_removing_someone_from_only_what_you_own(synced, drive):
+    job_id = remediation.plan(synced, Request("remove", emails=["sam@partner.example"], owned_only=True))
+    found = items(synced, job_id)
+    assert found["trip"]["action"] == found["letter"]["action"] == "delete_permission"
+    assert "open-theirs" not in found and "shared" not in found
+    assert found["mine-inside"]["skip_reason"] == "others_folder"  # Yours, but the access comes from Lee's folder.
+    assert found["lees"]["action"] == "check"  # Lee's file loses what your folder gave.
+    run(synced, drive, job_id)
+    assert not has(drive, "letter", SAM) and has(drive, "open-theirs", SAM)
+
+
 def test_what_is_public_on_purpose_is_left_alone(synced, drive):
     keep(synced, "ticket")
     job_id = remediation.plan(synced, link_off("trip", "letter"))
@@ -734,3 +745,45 @@ def test_public_folders_and_marks(api, drive):
     assert [api.get(f"/api/files/{file_id}").json()["kept"] for file_id in ("trip", "beach", "letter")] == ["self", "above", None]
     assert api.get("/api/files", params={"search": "is:on-purpose"}).json()["total"] == 6
     assert mark(False, "trip", "ticket") == 204 and folders() == everything
+
+
+def full_sync(api):
+    started = api.post("/api/sync/full").json()["sync_id"]
+    for _ in range(200):
+        task = api.app.state.tasks.get(started)
+        if task.status != "running":
+            return task
+        time.sleep(0.02)
+    raise AssertionError("The sync never finished.")
+
+
+def test_people_stay_findable_after_they_are_removed(api, drive):
+    ready(api)
+    kim = KIM["emailAddress"]
+    drive.direct["letter"][KIM["id"]]["displayName"] = "Kim Poe"
+    drive.add("note", user("kim@work.example"))
+    next(iter(drive.direct["note"].values()))["displayName"] = "kim"
+    assert full_sync(api).status == "completed"
+    assert api.post("/api/people/links", json={"email": "kim@work.example", "other": kim}).status_code == 204
+
+    def listed(path="/api/people", search="kim"):
+        return api.get(path, params={"search": search}).json()["items"]
+    assert [(row["value"], row["name"]) for row in listed()] == [("kim@work.example", "Kim Poe")]  # Not the bare "kim".
+    assert listed("/api/people/past") == []
+
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "emails": [kim, "kim@work.example"], "owned_only": True}).json()
+    assert shown["owned_only"] and shown["total"] == 2
+    assert finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": 2})).status == "completed"
+    assert full_sync(api).status == "completed"
+    assert listed() == []
+    past = listed("/api/people/past", "poe")
+    assert [(row["name"], row["removed"], row["still"], row["addresses"]) for row in past] == [("Kim Poe", 2, 0, ["kim@work.example", kim])]
+    access = api.get("/api/people/past-access", params={"email": kim}).json()
+    assert access["total"] == 2 and {(row["file_id"], row["email"], row["role"], row["has_again"]) for row in access["items"]} == {
+        ("letter", kim, "reader", False), ("note", "kim@work.example", "reader", False)}
+
+    name = {"email": kim, "name": " Kimberley  Poe "}
+    assert api.put("/api/people/name", json=name).status_code == 204
+    assert listed("/api/people/past")[0]["name"] == "Kimberley Poe"
+    api.put("/api/people/name", json={**name, "name": ""})
+    assert listed("/api/people/past")[0]["name"] == "Kim Poe"
