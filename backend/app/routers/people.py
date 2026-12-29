@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import config, queries, sync
+from .. import config, lookup, queries, sync
 from ..auth import now_utc
 from ..deps import Reader, Slug, writer
 from .files import Limit, Offset
@@ -64,6 +64,11 @@ def people(conn: Reader, group_by: Literal["email", "domain"] = "email", untrust
            offset: Offset = 0) -> dict[str, Any]:
     return queries.people(conn, group_by=group_by, untrusted_only=untrusted_only, text=search, group=group,
                           limit=limit, offset=offset)
+
+
+@router.get("/people/suggest")
+def suggest(conn: Reader, q: Annotated[str, Query(max_length=100)]) -> list[dict[str, Any]]:
+    return lookup.people(conn, q)
 
 
 @router.get("/trusted")

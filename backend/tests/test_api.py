@@ -204,7 +204,7 @@ def test_the_service_offers_no_way_to_change_drive(api):
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
         "/api/fix-list", "/api/fix-list/{item_id}",
-        "/api/collections", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}
+        "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}
 
 
 # Views
@@ -515,6 +515,47 @@ def test_several_addresses_can_be_one_person(api, drive):
     assert set(rows()) >= {home, work, other}
     assert api.delete("/api/people/links", params={"email": work}).status_code == 404
     assert link(ME, home) == 409 and link("nobody@nowhere.example", home) == 404 and link(home, home) == 409
+
+
+def test_people_are_suggested_from_a_half_remembered_name(api, drive):
+    def person(email, name=None):
+        return {**user(email), **({"displayName": name} if name else {})}
+
+    owner = [{"emailAddress": "rowan.thorne@club.example", "displayName": "Rowan Thorne"}]
+    drive.files += [
+        item("a", "A", permissions=(OWNER, person("rowan@home.example", "Rowan Thorne"), person("coach7@club.example", "Rowan Thorne"),
+                                    person("rthorne@school.example"), person("rowan.lee@home.example", "Rowan Lee"))),
+        item("b", "B", permissions=(OWNER, person("rowan@home.example", "Rowan Thorne"), person("bea@thorne.example", "Bea Pike"))),
+        item("c", "C", ownedByMe=False, permissions=None, shared=True, owners=owner)]
+    drive.permissions["c"] = sync.DriveError("no", 403)
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+
+    def suggest(text):
+        return {p["value"]: p["likely"] for p in api.get("/api/people/suggest", params={"q": text}).json()}
+
+    full = {"rowan@home.example", "coach7@club.example", "rowan.thorne@club.example"}
+    found_people = suggest("rowan thorne")
+    assert {value for value, likely in found_people.items() if likely} == full
+    assert {value for value, likely in found_people.items() if not likely} == {
+        "rthorne@school.example", "rowan.lee@home.example", "bea@thorne.example"}
+    for misspelled in ("Rowen Thorn", "rowna thorne", "Rowan Thornne", "rowan thor"):
+        assert full <= {value for value, likely in suggest(misspelled).items() if likely}, misspelled
+    assert set(suggest("coach7")) == {"coach7@club.example"}
+    assert "sam@partner.example" in suggest("partner.ex") and suggest("partnr.example") == {}
+    assert suggest(ME) == suggest("zzzz") == suggest(" ") == suggest("a") == {}
+    counts = {p["value"]: p["file_count"] for p in api.get("/api/people/suggest", params={"q": "thorne"}).json()}
+    assert counts["rowan@home.example"] == 2 and counts["rowan.thorne@club.example"] == 1
+    api.post("/api/people/links", json={"email": "rowan@home.example", "other": "coach7@club.example"})
+    linked = next(p for p in api.get("/api/people/suggest", params={"q": "coach7"}).json())
+    assert linked["value"] == "rowan@home.example" and len(linked["addresses"]) == 2
+
+
+def test_a_collection_can_be_tried_before_saving(api):
+    draft = {"terms": ["budget", "word:open"], "people": ["sam@partner.example"], "match": "either"}
+    result = api.post("/api/collections/preview", json=draft).json()
+    assert [m["count"] for m in result["matches"]] == [1, 1, 3] and result["item_count"] == 6
+    assert api.get("/api/collections").json() == []
+    assert api.post("/api/collections/preview", json={"terms": ["is:nonsense"]}).status_code == 422
 
 
 def test_a_collection_that_uses_a_deleted_group_says_so(api):

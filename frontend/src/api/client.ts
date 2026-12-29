@@ -127,6 +127,16 @@ export interface Person {
   /** Addresses that look like the same person. */
   suggested: string[];
 }
+/** Someone found from part of a name or address. */
+export interface Suggestion {
+  value: string;
+  name: string | null;
+  is_group: boolean;
+  addresses: string[];
+  file_count: number;
+  /** Everything typed matches, allowing for misspellings. */
+  likely: boolean;
+}
 export interface Group {
   id: number;
   name: string;

@@ -4,6 +4,7 @@ import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
 import { Addresses } from "../components/Addresses";
 import { GroupPicker } from "../components/GroupPicker";
+import { PeopleFinder } from "../components/PeopleFinder";
 import { Planned } from "../components/Planned";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, RiskBadge, SearchBox, Tabs, Toggle } from "../components/ui";
 import { useChange, useData } from "../lib/data";
@@ -92,6 +93,9 @@ export function People() {
         open={isOpen(person)}
         onToggle={() => update({ open: isOpen(person) ? undefined : person.value }, true)} />)}</ul>
         : <Message title={params.in ? `No one in ${params.in} matches.` : "No one matches."}>{params.in && "To add people, turn the group off and use Groups beside their name."}</Message>}
+      {state.data?.total === 0 && group === "email" && !params.in && params.untrusted !== "1" && params.search && <div className="px-4 pb-6">
+        <p className="mb-2 text-soft">Close matches</p><PeopleFinder listOnly text={params.search} onText={(search) => update({ search }, true)}
+          onAdd={([value]) => update({ search: value, open: value })} /></div>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={(next) => update({ offset: String(next) })} />
     </Loaded></Card>
   </>;

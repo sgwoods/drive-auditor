@@ -24,6 +24,11 @@ class Collection(BaseModel):
     include_inside: bool = True
 
 
+class Draft(Collection):
+    name: str = Field(default="", max_length=60)
+    id: int = 0
+
+
 class Items(BaseModel):
     ids: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=200)
     state: Literal["added", "removed", "automatic"]
@@ -31,7 +36,7 @@ class Items(BaseModel):
 
 def _clean(body: Collection, conn: sqlite3.Connection) -> tuple[str, str, str, str, bool]:
     name = " ".join(body.name.split())
-    if not name:
+    if not name and not isinstance(body, Draft):
         raise HTTPException(422, "Give the collection a name.")
     terms, people = (list(dict.fromkeys(entry.strip() for entry in entries if entry.strip()))
                      for entries in (body.terms, body.people))
@@ -68,6 +73,15 @@ def add(body: Collection, reading: Reader, slug: Slug) -> dict[str, int]:
                                        (*saved, now_utc())).lastrowid or 0}
         except sqlite3.IntegrityError as exc:
             raise _taken(saved[0]) from exc
+
+
+@router.post("/preview")
+def preview(body: Draft, conn: Reader) -> dict[str, Any]:
+    """What a collection would hold, before it is saved."""
+    name, terms, people, match, inside = _clean(body, conn)
+    with collections.LOCK:
+        return collections.detail(conn, {"id": body.id, "name": name, "terms": terms, "people": people, "match": match,
+                                         "include_inside": inside})
 
 
 @router.put("/{collection_id}", status_code=204)

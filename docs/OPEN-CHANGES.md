@@ -29,6 +29,7 @@ Where the build differs from `DESIGN.md`, and design questions for later phases.
 | Trust | One mark with a label (`family`, `work`) | `trusted_identities.level`: trusted, mostly or uncertain. Mostly trusted editors add 10 points instead of 20 | The owner wants shades of trust. |
 | Groups | Not covered | `people_groups` and `group_members`, with `/api/groups` and the `group:` filter | Who someone is and how far to trust them are separate questions, and Phase 3 actions can start from a group. |
 | Collections | Not covered | `collections` and `collection_files`, with `/api/collections` and a `collection` filter on `/api/files` | Old related items can be reviewed together. A collection is a saved list of searches plus choices made by hand, so it changes nothing in Drive. |
+| Finding people | Not covered | `GET /api/people/suggest` finds people from part of a name, allowing for misspellings, and `POST /api/collections/preview` counts matches before saving | The owner rarely remembers a full address or spelling. The preview saves nothing. |
 | Several addresses | Not covered | `linked_addresses`, with `/api/people/links`. Trust and groups are saved for each address | One person can have several accounts. Likely matches are suggested, and only the owner links them. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
 

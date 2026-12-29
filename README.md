@@ -46,6 +46,8 @@ Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a wh
 
 Only this computer can open the page, and only while `make run` is running.
 
+A collection can use words, people or both. Type part of a name or address to find people, even if the spelling is off, and add all of their addresses at once. Nothing needs a typed command, though the ones above work there too.
+
 If someone uses several addresses, open them on the People page and link the addresses. Trust, groups, filters and collections then treat them as one person.
 
 Each person or domain can be trusted, mostly trusted or uncertain. If someone you haven't marked, or marked as uncertain, can

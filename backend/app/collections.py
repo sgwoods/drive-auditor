@@ -11,6 +11,7 @@ from . import queries, search
 
 # Each search calls back into Python for every file. Two such queries at once take far longer than one after the other.
 LOCK = threading.Lock()
+Row = sqlite3.Row | dict[str, Any]
 
 
 def _searches(conn: sqlite3.Connection, terms: list[str]) -> list[tuple[str, list[object]]]:
@@ -29,7 +30,7 @@ def _people(entries: list[str]) -> list[tuple[str, list[object]]]:
     return [search.involves(entry) for entry in entries]
 
 
-def members(conn: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, list[object]]:
+def members(conn: sqlite3.Connection, row: Row) -> tuple[str, list[object]]:
     """A query for the ids in a collection."""
     sides = [side for side in (_searches(conn, json.loads(row["terms"])), _people(json.loads(row["people"]))) if side]
     joined = " AND " if row["match"] == "both" else " OR "
@@ -55,7 +56,7 @@ def check(conn: sqlite3.Connection, terms: list[str]) -> None:
     _searches(conn, terms)
 
 
-def summary(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+def summary(conn: sqlite3.Connection, row: Row) -> dict[str, Any]:
     result = {"id": row["id"], "name": row["name"], "terms": json.loads(row["terms"]),
               "people": json.loads(row["people"]), "match": row["match"],
               "include_inside": bool(row["include_inside"]), "error": None,
@@ -78,7 +79,7 @@ def every(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [summary(conn, row) for row in conn.execute("SELECT * FROM collections ORDER BY fold(name)").fetchall()]
 
 
-def detail(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+def detail(conn: sqlite3.Connection, row: Row) -> dict[str, Any]:
     """The collection, how much each search finds on its own, and what was put in or taken out by hand."""
     result = summary(conn, row)
     result["matches"] = [] if result["error"] else [
