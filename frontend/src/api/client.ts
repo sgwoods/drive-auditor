@@ -33,6 +33,8 @@ export interface ChangeRequest {
   /** `copy` makes own copies of files that other people own, chosen by owner, by group or by file. */
   action: "remove" | "change_role" | "copy" | "leave";
   group?: string;
+  /** With `copy` and a person or domain: everything they can open, not only what they own. */
+  reach?: boolean;
   new_role?: "reader" | "commenter";
   link?: boolean;
   emails?: string[];

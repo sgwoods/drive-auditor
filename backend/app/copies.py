@@ -48,6 +48,22 @@ def choose(conn: sqlite3.Connection, emails: list[str], group: str | None, file_
         values = [json.dumps(file_ids)]
     else:
         where, values = "f.owner_email IN (SELECT value FROM json_each(?))", [json.dumps([e.strip().lower() for e in emails])]
+    return _uncopied(conn, where, values)
+
+
+def choose_reached(conn: sqlite3.Connection, emails: list[str], domain: str | None) -> tuple[list[sqlite3.Row], int]:
+    """Files someone else owns that these people, or anyone at this domain, own or were given access to."""
+    if domain:
+        domain = domain.strip().lower()
+        given, owner = "+p.domain = ?", "f.owner_email LIKE '%@' || ?"
+        values: list[Any] = [domain, domain]
+    else:
+        given, owner = (f"{column} IN (SELECT value FROM json_each(?))" for column in ("+p.email_address", "f.owner_email"))
+        values = [json.dumps([email.strip().lower() for email in emails])] * 2
+    return _uncopied(conn, f"(EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner' AND {given}) OR {owner})", values)
+
+
+def _uncopied(conn: sqlite3.Connection, where: str, values: list[Any]) -> tuple[list[sqlite3.Row], int]:
     rows = conn.execute(f"SELECT f.*, {HAS_COPY} AS has_copy FROM files f WHERE {COPYABLE} AND {where}"
                         " ORDER BY f.owner_email, f.full_path", values).fetchall()
     fresh = [row for row in rows if not row["has_copy"]]

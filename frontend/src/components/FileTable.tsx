@@ -1,14 +1,16 @@
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type RowSelectionState } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import type { Collection, DriveFile, Page, Params } from "../api/client";
-import { useChange, useData, useShared } from "../lib/data";
+import type { DriveFile, Page, Params } from "../api/client";
+import { useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
 import { FileIcon } from "./FileIcon";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
-import { ActionButton, Planned } from "./Actions";
+import { Picking, useSelectAll, type Picked } from "../lib/picks";
+import { Planned } from "./Actions";
+import { BulkActions } from "./BulkActions";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 export interface Sort { by: string; descending: boolean }
@@ -19,15 +21,18 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   onOpenFolder?: (id: string) => void; showFolder?: boolean; collection?: { id: number; name: string }; empty: string;
 }) {
   const { openFile, hoverPreview, setHoverPreview } = useShared();
-  const change = useChange();
   const [expanded, setExpanded] = useState<string>();
   const [selected, setSelected] = useState<RowSelectionState>({});
   const chosen = Object.keys(selected).filter((id) => selected[id]);
   const state = useData<Page<DriveFile>>("/files",
     { ...query, sort: sort.by, descending: sort.descending, limit: PAGE_SIZE, offset });
-  const collections = useData<Collection[]>(chosen.length && !collection ? "/collections" : null).data ?? [];
   const queryKey = JSON.stringify(query);
   useEffect(() => setSelected({}), [queryKey]);
+
+  // The same ticks, in the shape that opened folders and Select all use.
+  const picked: Picked = { ids: new Set(chosen), set: (ids) => setSelected(Object.fromEntries([...ids].map((id) => [id, true]))),
+    toggle: (id) => setSelected((now) => ({ ...now, [id]: !now[id] })) };
+  const everything = useSelectAll<DriveFile>("/files", { ...query, sort: sort.by, descending: sort.descending }, state.data?.total ?? 0, (file) => file.id, picked);
 
   const domain = severalDomain(query.search);
   const columns = useMemo(() => [
@@ -77,32 +82,13 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   const widths: Record<string, string> = { select: "w-9", risk: "w-16", people: "w-52", owner: "w-36", modified: "w-28" };
   const sortable = new Set(["name", "risk", "people", "owner", "modified"]);
 
-  async function addToFixList() {
-    const items = chosen.map((value) => ({ kind: "file", value }));
-    if (await change("/fix-list", "POST", { items }, `Added ${plural(items.length, "item")} to your fix list.`)) setSelected({});
-  }
-
-  async function collect(target: { id: number; name: string }, state: "added" | "removed") {
-    if (await change(`/collections/${target.id}/items`, "POST", { ids: chosen, state },
-      `${state === "added" ? "Added" : "Took"} ${plural(chosen.length, "item")} ${state === "added" ? "to" : "out of"} ${target.name}.`)) setSelected({});
-  }
-
   return <Card className="overflow-hidden">
-    <div className="flex min-h-12 items-center justify-between gap-3 border-b border-line px-3 py-2">
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2">
       {chosen.length ? <>
         <span className="font-medium">{count(chosen.length)} selected</span>
         <span className="flex flex-wrap justify-end gap-2">
-          <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: chosen }} />
-          {data.some((file) => selected[file.id] && !file.owned_by_me) && <ActionButton action="ownCopy" label="Make my own copies"
-            request={{ action: "copy", file_ids: chosen }} />}
-          <Planned action="removePerson" /><Planned action="move" />
-          <Button kind="quiet" onClick={() => setSelected({})}>Clear</Button>
-          {collection ? <Button onClick={() => collect(collection, "removed")}>Take out of collection</Button>
-            : collections.length > 0 && <select aria-label="Add to a collection" value="" className="rounded-md border border-line bg-card px-2 py-1.5"
-              onChange={(event) => { const target = collections.find((item) => item.id === Number(event.target.value)); if (target) void collect(target, "added"); }}>
-              <option value="">Add to collection…</option>
-              {collections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
-          <Button kind="main" disabled={chosen.length > 200} onClick={addToFixList}><Wrench size={15} />Add to fix list</Button>
+          <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><Planned action="move" /></BulkActions>
+          {everything.offered && <Button disabled={everything.busy} onClick={everything.all}>{everything.label}</Button>}
         </span>
       </> : <>
         <span className="text-soft">{state.data ? plural(state.data.total, "item") : state.error ? "" : "Loading…"}</span>
@@ -133,7 +119,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
               onClick={cell.column.id === "select" ? (event) => event.stopPropagation() : undefined}>
               {flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}
           </tr>{expanded === row.id && <tr className="border-b border-line"><td colSpan={6} className="bg-paper py-2 pl-10 pr-3">
-            <FolderContents id={row.id} name={row.original.name} /></td></tr>}</Fragment>)}</tbody>
+            <Picking picked={picked} id={row.id}><FolderContents id={row.id} name={row.original.name} /></Picking></td></tr>}</Fragment>)}</tbody>
         </table>
       </div>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={onPage} />

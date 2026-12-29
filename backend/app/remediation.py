@@ -51,6 +51,7 @@ class Request:
     file_ids: list[str] | None = None  # None means everywhere.
     owned_only: bool = False  # Only where the access starts on something this account owns.
     group: str | None = None  # Only for copies: everyone in one of the owner's own groups.
+    reach: bool = False  # Only for copies: everything these people or this domain can open, not only what they own.
 
     def job_type(self) -> str:
         if self.action == "copy":
@@ -64,7 +65,9 @@ class Request:
 
 def _check(request: Request) -> None:
     if request.action == "copy":
-        if sum(map(bool, (request.emails, request.group, request.file_ids))) != 1 or request.link or request.domain \
+        chosen = (request.emails, request.domain) if request.reach else (request.emails, request.group, request.file_ids)
+        if sum(map(bool, chosen)) != 1 or sum(map(bool, (request.emails, request.group, request.file_ids, request.domain))) != 1 or request.link \
+                or request.domain and not request.reach \
                 or request.permission_id or request.new_role or request.owned_only:
             raise JobError("Choose whose files to copy, or which files.")
         return
@@ -72,7 +75,7 @@ def _check(request: Request) -> None:
         if not request.file_ids or request != Request("leave", file_ids=request.file_ids):
             raise JobError("Choose which files to leave.")
         return
-    if request.group:
+    if request.group or request.reach:
         raise JobError("Choose whose access to change.")
     if request.action not in ("remove", "change_role"):
         raise JobError("Choose what to change.")
@@ -210,7 +213,8 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
 
 
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
-    rows, already = copies.choose(conn, request.emails, request.group, request.file_ids)
+    rows, already = (copies.choose_reached(conn, request.emails, request.domain) if request.reach
+                     else copies.choose(conn, request.emails, request.group, request.file_ids))
     if not rows:
         raise JobError("These files already have a copy in your archive folder." if already
                        else "There are no files here that someone else owns, so there's nothing to copy.")

@@ -24,6 +24,8 @@ const ACTIONS = {
     text: "Takes you off a file someone else owns, once Drive confirms you have your own copy. Only the owner can let you back in." },
   ownCopy: { icon: Copy, label: "Make my own copy",
     text: "Saves a copy you own in your archive folder in Drive. The original and its sharing stay as they are." },
+  copyAll: { icon: Copy, label: "Copy what I don't own here",
+    text: "Saves your own copy of every file they own or can open that belongs to someone else, before it can disappear. Files you've already copied are left out." },
 } satisfies Record<string, { icon: LucideIcon; label: string; text: string }>;
 export type Action = keyof typeof ACTIONS;
 

@@ -29,9 +29,10 @@ class Plan(BaseModel):
     emails: list[str] = Field(default=[], max_length=200)
     domain: str | None = None
     permission_id: str | None = None
-    file_ids: list[str] | None = Field(default=None, max_length=500)
+    file_ids: list[str] | None = Field(default=None, max_length=5000)
     group: str | None = Field(default=None, max_length=40)
     owned_only: bool = False
+    reach: bool = False
 
 
 class Confirm(BaseModel):

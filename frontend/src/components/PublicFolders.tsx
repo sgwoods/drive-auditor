@@ -6,7 +6,8 @@ import { count, folderOf, plural } from "../lib/format";
 import { href } from "../lib/route";
 import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
-import { PickBar, usePicked } from "./PickBar";
+import { Picking, usePicked } from "../lib/picks";
+import { PickBar } from "./PickBar";
 import { Card, Loaded, Message, PAGE_SIZE, Pager } from "./ui";
 
 /** Folders to clean up, fullest first. Turning off links on one covers everything inside it. */
@@ -32,7 +33,7 @@ export function PublicFolders({ query, offset, onPage }: { query: Params; offset
           href={href("files", { under: folder.id, under_name: folder.name, search: "is:public" })}>{plural(folder.public_files, "public file")}
           <ChevronRight size={14} /></a> : <span className="text-soft">No files inside</span>}
           {folder.editable > 0 && <p className="text-xs text-high">Anyone can edit {count(folder.editable)}</p>}</div></div>
-        {open === folder.id && <div className="px-4 pb-3 pl-8"><FolderContents id={folder.id} name={folder.name} /></div>}
+        {open === folder.id && <div className="px-4 pb-3 pl-8"><Picking picked={picked} id={folder.id}><FolderContents id={folder.id} name={folder.name} /></Picking></div>}
       </li>)}</ul>}
     <Pager total={state.data?.total ?? 0} offset={offset} onChange={onPage} />
   </Loaded></Card>;

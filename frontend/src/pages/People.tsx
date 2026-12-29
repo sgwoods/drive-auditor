@@ -55,9 +55,10 @@ function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person:
           <Archive size={14} />{person.addresses.length > 1 ? "Add all addresses to old accounts" : "Add to old accounts"}</Button>}
         {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
           request={{ action: "change_role", new_role: "reader", owned_only: mine, ...target }} />}
+        <ActionButton action="copyAll" request={{ action: "copy", reach: true, ...target }} />
         <ActionButton action="removeMine" request={{ action: "remove", owned_only: true, ...target }} />
         <ActionButton action="removeEverywhere" request={{ action: "remove", ...target }} /></span></div>
-      <ShareList path="/shares" query={{ [kind]: value, owned_only: mine }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
+      <ShareList path="/shares" pick whose={target} query={{ [kind]: value, owned_only: mine }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
         empty={mine ? "Nothing you own is shared with them." : "No shares found."} />
       {kind === "email" && <PastAccessList email={value} title />}</div>}
   </li>;

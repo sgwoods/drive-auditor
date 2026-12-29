@@ -958,3 +958,32 @@ def test_a_copy_shows_its_original_and_notices_can_be_cleared(api, drive):
     assert api.delete("/api/notices?up_to=2000-01-01").status_code == 204 and api.get("/api/notices").json()["total"] == 2
     assert api.delete(f"/api/notices?up_to={listed['items'][0]['found_at'].replace('+', '%2B')}").status_code == 204
     assert api.get("/api/notices").json()["total"] == 0
+
+
+def test_copying_everything_a_person_or_domain_can_open(synced, drive):
+    pat = {"id": "p-pat", "type": "user", "role": "reader", "emailAddress": "pat@school.example"}
+    drive.add("album", pat, parent=None, owner="docs@school.example", folder=True, name="Album")
+    for name in ("one", "two"):
+        drive.add(name, parent="album", owner="docs@school.example", name=name)
+    drive.add("pats", parent=None, owner="pat@school.example", name="Pat's own")
+    drive.add("mine", pat, name="Mine")
+    drive.add("unrelated", parent=None, owner="docs@club.example", name="Unrelated")
+    full(synced, client=drive)
+    for choice, expected in (({"emails": ["PAT@school.example"]}, {"one", "two", "pats"}), ({"domain": "school.example"}, {"one", "two", "pats"})):
+        assert set(items(synced, remediation.plan(synced, copy(reach=True, **choice)))) == expected
+    assert set(items(synced, remediation.plan(synced, copy(emails=["pat@school.example"])))) == {"pats"}
+    for wrong in (copy(domain="school.example"), copy(reach=True), copy(reach=True, file_ids=["one"]),
+                  copy(reach=True, emails=["a@b.example"], domain="b.example"),
+                  Request("remove", emails=["pat@school.example"], reach=True)):
+        with pytest.raises(JobError, match="Choose"):
+            remediation.plan(synced, wrong)
+
+
+def test_many_ticked_items_can_be_planned_together(api, drive):
+    for number in range(1200):
+        drive.add(f"n{number}", MYSELF, parent=None, owner=LEE, name=f"File {number}")
+    ready(api)
+    tasks.run_sync("me", "full")
+    shown = api.post("/api/jobs/plan", json={"action": "copy", "file_ids": [f"n{number}" for number in range(1200)]})
+    assert shown.status_code == 201 and shown.json()["total"] == 1200
+    assert api.post("/api/jobs/plan", json={"action": "copy", "file_ids": ["x"] * 5001}).status_code == 422

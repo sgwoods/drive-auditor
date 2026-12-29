@@ -96,7 +96,7 @@ def clear_notices(slug: Slug, up_to: str) -> None:
 
 
 class Kept(BaseModel):
-    ids: list[str] = Field(min_length=1, max_length=500)
+    ids: list[str] = Field(min_length=1, max_length=5000)
     kept: bool
 
 

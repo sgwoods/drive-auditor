@@ -86,7 +86,8 @@ Each pattern has a number that never changes, so you can refer to it.
 
 **Do:** make your own copy of anything important that someone else owns.  
 **Why:** the owner can delete it, stop sharing it or lose their account, and nobody has to tell you.  
-**In the tool:** **Make my own copy**. **My copies** records where each one came from.  
+**In the tool:** tick files and choose **Make my own copies**, or open a person or domain and choose **Copy what I don't own here**. **My
+copies** records where each one came from.  
 **Watch out:** a copy doesn't pick up later changes, and older versions stay with the original.
 
 ### P12. Copy, check, then leave

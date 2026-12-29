@@ -7,13 +7,15 @@ import { href } from "../lib/route";
 import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { ActionButton } from "./Actions";
-import { PickBar, usePicked } from "./PickBar";
+import { Picking, usePicked } from "../lib/picks";
+import type { Whose } from "./BulkActions";
+import { PickBar } from "./PickBar";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 /** Shares grouped by the folder or file they start from, so one change covers each row. */
-export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, onePerson = false, pick = false, empty }: {
+export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, onePerson = false, pick = false, whose, empty }: {
   path: "/links" | "/shares"; query: Params; offset?: number; onPage?: (offset: number) => void; limit?: number;
-  onePerson?: boolean; /** Offer ticks, for links open to anyone. */ pick?: boolean; empty: string;
+  onePerson?: boolean; /** Offer ticks. */ pick?: boolean; /** The person or domain this list is about. */ whose?: Whose; empty: string;
 }) {
   const [open, setOpen] = useState<string>();
   const change = useChange();
@@ -21,7 +23,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
   const picked = usePicked(query, state.data?.total);
   return <Card className="overflow-hidden">
     {pick && state.data && <PickBar<Share> path={path} query={query} total={state.data.total} idOf={(share) => share.source_id}
-      noun="link" picked={picked} kept={query.kept === "true"} />}
+      noun={whose ? "place" : "link"} whose={whose} picked={picked} kept={query.kept === "true"} />}
     <Loaded state={state}>
       {!state.data?.items.length ? <Message title={empty} /> : <ul>
         {state.data.items.map((share) => { const key = `${share.source_id} ${share.permission_id}`; return <li key={key}
@@ -57,7 +59,8 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
             onClick={() => change("/fix-list", "POST", { items: [{ kind: "file", value: share.source_id }] },
               `Added "${share.name}" to your fix list.`)}>
             <Wrench size={14} />{share.on_fix_list ? "On fix list" : "Add to fix list"}</Button></div>
-          {open === key && <div className="px-4 pb-3 pl-8"><FolderContents id={share.source_id} name={share.name} /></div>}
+          {open === key && <div className="px-4 pb-3 pl-8">{pick ? <Picking picked={picked} id={share.source_id}><FolderContents id={share.source_id} name={share.name} /></Picking>
+            : <FolderContents id={share.source_id} name={share.name} />}</div>}
         </li>; })}
       </ul>}
       {onPage && <Pager total={state.data?.total ?? 0} offset={offset} onChange={onPage} />}

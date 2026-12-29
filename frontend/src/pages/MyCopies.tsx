@@ -1,11 +1,11 @@
 import type { OwnCopy, Page } from "../api/client";
 import { ActionButton } from "../components/Actions";
 import { FileIcon } from "../components/FileIcon";
-import { usePicked } from "../components/PickBar";
 import { inDrive, SavedCopy } from "../components/SavedCopy";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox, Tabs } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural } from "../lib/format";
+import { usePicked } from "../lib/picks";
 import { useRoute } from "../lib/route";
 
 function Original({ copy }: { copy: OwnCopy }) {

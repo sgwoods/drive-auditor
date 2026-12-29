@@ -112,10 +112,19 @@ Afterwards, **Past access** on the same page lists everyone you've removed and w
 Drive Auditor, not ones made in Drive itself. If Google only gives part of an address as someone's name, open them and type the
 name you want to see.
 
+## Acting on several files at once
+
+Tick rows on Files, on Links, or in the list under an open person or domain. Folders opened in place have ticks too, and ticking a folder includes
+everything inside it. **Select all** covers every page of the list, up to 5,000 rows. You can then make your own copies, stop link sharing or remove
+that person's access, add the items to a collection, or add them to your fix list. Anything that changes Drive shows one preview first.
+
+Under a person or domain, **Copy what I don't own here** saves every file they own or can open that belongs to someone else. Use it when an old
+school or work account may be deleted, because its files can go with it.
+
 ## Cleaning up public links in bulk
 
 On **Links**, tick the rows you want, or use **Select all**, then choose **Stop link sharing**. One preview covers everything you
-ticked, up to 500 at a time.
+ticked, up to 5,000 at a time.
 
 **Folders with public files** lists folders that are public themselves, and private folders that hold files with their own public
 link. Stopping link sharing on a folder covers everything inside it.

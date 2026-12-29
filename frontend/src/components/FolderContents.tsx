@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Difference, DriveFile, Page } from "../api/client";
 import { useData, useShared } from "../lib/data";
 import { plural, roleText, who } from "../lib/format";
+import { Deeper, InsideTick } from "../lib/picks";
 import { href } from "../lib/route";
 import { AccessSummary } from "./AccessSummary";
 import { FileIcon } from "./FileIcon";
@@ -45,6 +46,7 @@ function Row({ file }: { file: DriveFile }) {
   const [open, setOpen] = useState(false);
   return <li className="border-b border-line last:border-0">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+      <InsideTick id={file.id} name={file.name} />
       <RiskBadge value={file.risk} />
       <HoverCard id={file.id} className="min-w-0 flex-1 basis-56">
         <ItemName id={file.id} name={file.name} mime={file.mime_type} isFolder={file.is_folder} open={open} onToggle={() => setOpen(!open)} />
@@ -52,7 +54,7 @@ function Row({ file }: { file: DriveFile }) {
       </HoverCard>
       <div className="basis-56"><AccessSummary file={file} />{file.differs && <Differs value={file.differs} />}</div>
     </div>
-    {open && <div className="pb-2 pl-6 pr-2"><FolderContents id={file.id} name={file.name} /></div>}
+    {open && <div className="pb-2 pl-6 pr-2"><Deeper id={file.id}><FolderContents id={file.id} name={file.name} /></Deeper></div>}
   </li>;
 }
 
