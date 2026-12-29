@@ -12,6 +12,7 @@ Start here, whether you are a person or an agent.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | What is built, and which module owns what |
 | [docs/PRIVACY-AND-SAFETY.md](docs/PRIVACY-AND-SAFETY.md) | What the tool can see, keep and change, and how to recover |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What is done, what is next, and what is only an idea |
+| [docs/RELEASING.md](docs/RELEASING.md) | The steps for every version, and the command that checks and publishes it |
 | [docs/PUBLIC-HUB.md](docs/PUBLIC-HUB.md) | Publishing this project's status and activity to the public hub |
 | [docs/DESIGN.md](docs/DESIGN.md) | The original design. Where it differs from the build, OPEN-CHANGES.md explains why |
 
@@ -28,6 +29,9 @@ Start here, whether you are a person or an agent.
 
 Each commit on `main` is a release. Its version is `0.1.` and the number of commits, which the page shows at the bottom of the
 left menu.
+
+**Follow [docs/RELEASING.md](docs/RELEASING.md) for every version, before the Mac is switched to it.** `python3 tools/release.py publish`
+runs the checks, pushes, and updates the public hub.
 
 Publish the status and activity on the [public project hub](https://github.com/sgwoods/public) only with `tools/hub.py`, as
 [docs/PUBLIC-HUB.md](docs/PUBLIC-HUB.md) describes. Follow the hub's

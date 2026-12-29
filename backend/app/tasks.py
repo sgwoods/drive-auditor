@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import uuid
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from . import auth, backup, config, db, remediation, secret_store, sync
+from .locks import hold
 from .drive_client import DriveChanger, DriveClient, DriveError, ReauthRequired
 
 log = logging.getLogger(__name__)
@@ -118,16 +120,19 @@ class TaskRunner:
             current = self.latest(profile)
             if current and current.status == "running":
                 raise Busy("This account is already busy with a sync, a sign-in or a change. Try again when it ends.")
+            lock = hold(shared=True)
+            if lock is None:
+                raise Busy("Drive Auditor is about to restart. Try again in a moment.")
             if current:
                 del self._tasks[current.id]
             task = Task(kind, profile, job_id=job_id)
             self._tasks[task.id] = task
             self._latest[profile] = task.id
-        threading.Thread(target=self._run, args=(task, work), daemon=True).start()
+        threading.Thread(target=self._run, args=(task, work, lock), daemon=True).start()
         return task
 
     @staticmethod
-    def _run(task: Task, work: Callable[[Task], dict[str, Any]]) -> None:
+    def _run(task: Task, work: Callable[[Task], dict[str, Any]], lock: int) -> None:
         try:
             task.result = work(task)
             task.status = "completed"
@@ -139,3 +144,5 @@ class TaskRunner:
             log.error("Unexpected %s in %s", type(exc).__name__, task.kind)
             task.message = f"Something unexpected went wrong ({type(exc).__name__})."
             task.status = "failed"
+        finally:
+            os.close(lock)

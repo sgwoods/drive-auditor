@@ -19,6 +19,7 @@ Read `docs/DESIGN.md` in full before planning or writing any code. `docs/ARCHITE
 - Before writing code for a phase, present a brief file-by-file plan and wait for confirmation if anything is ambiguous; otherwise proceed cleanly.
 - After completing each phase, run `pytest` (and `npm run build` for frontend phases) and verify all tests pass before reporting completion.
 - Update `README.md` with exact setup and run commands as features are added, and the documents listed in `AGENTS.md` that the change affects.
+- Follow `docs/RELEASING.md` for every version: tests, a scan for private details, documents, push, public hub, then a short report. Do this before the Mac is restarted into it.
 - Read `docs/OPEN-CHANGES.md` before each phase. It lists where the build differs from the design and what is still open.
 
 ## Shared Standard

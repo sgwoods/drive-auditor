@@ -31,7 +31,7 @@ later table wins where two disagree.
 | Groups | Not covered | `people_groups` and `group_members`, with `/api/groups` and the `group:` filter | Who someone is and how far to trust them are separate questions, and Phase 3 actions can start from a group. |
 | Collections | Not covered | `collections` and `collection_files`, with `/api/collections` and a `collection` filter on `/api/files` | Old related items can be reviewed together. A collection is a saved list of searches plus choices made by hand, so it changes nothing in Drive. |
 | Finding people | Not covered | `GET /api/people/suggest` finds people from part of a name, allowing for misspellings, and `POST /api/collections/preview` counts matches before saving and suggests others on the same files | The owner rarely remembers a full address or spelling. The preview saves nothing. |
-| Several addresses | Not covered | `linked_addresses`, with `/api/people/links`. Trust and groups are saved for each address | One person can have several accounts. Likely matches are suggested, and only the owner links them. |
+| Several addresses | Not covered | `linked_addresses`, with `/api/people/links`. Trust and groups are saved for each address | One person can have several accounts. Likely matches are suggested, and only the owner links them. `/api/people/combine` joins several ticked people with a stated name, level and groups, and `/api/people/many` sets trust or a group for several. |
 | Trusting a domain | Any domain | Refuses public mail domains such as `gmail.com` | It would mark every stranger there as trusted. |
 
 ## How Phase 3 differs from DESIGN.md

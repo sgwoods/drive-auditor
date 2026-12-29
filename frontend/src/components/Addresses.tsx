@@ -32,6 +32,8 @@ export function Addresses({ person }: { person: Person }) {
           {old ? "No longer used" : "Mark as no longer used"}</button>
         {several && <button type="button" aria-label={`Unlink ${address}`} title="Unlink" className="rounded-full p-0.5 text-soft hover:bg-hover hover:text-ink"
           onClick={() => change(`/people/links?email=${encodeURIComponent(address)}`, "DELETE", undefined, `${address} is separate again.`)}><X size={14} /></button>}</span>; })}
+      {person.addresses.length > 2 && <Button kind="quiet" className="py-1" title="Makes every address a separate person again. Each keeps the trust level and groups it has now."
+        onClick={() => change(`/people/links?everyone=true&email=${encodeURIComponent(person.value)}`, "DELETE", undefined, "Every address is separate again.")}>Split all apart</Button>}
       {person.suggested.map((address) => <Button key={address} className="py-1" onClick={() => link(address)}><Plus size={14} />Link {address}</Button>)}
       <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void link(text.trim()); }}>
         <input type="email" value={text} onChange={(event) => setText(event.target.value)} aria-label="Another address" placeholder="Another address"

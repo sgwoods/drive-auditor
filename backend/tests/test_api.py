@@ -211,12 +211,13 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
-        "/api/people/links", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
+        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members",
         "/api/fix-list", "/api/fix-list/{item_id}",
         "/api/people/name", "/api/old-accounts", "/api/public-on-purpose",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
-        "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items"}
+        "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items",
+        "/api/collections/{collection_id}/group"}
 
 
 # Views
@@ -529,6 +530,43 @@ def test_several_addresses_can_be_one_person(api, drive):
     assert link(ME, home) == 409 and link("nobody@nowhere.example", home) == 404 and link(home, home) == 409
 
 
+def test_ticked_people_can_be_combined_and_split_again(api, drive):
+    one, two, three = (f"kit@{place}.example" for place in ("home", "work", "club"))
+    drive.files += [item("a", "A", permissions=(OWNER, user(one, "writer"), user(two))), item("b", "B", permissions=(OWNER, user(three)))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    family = api.get("/api/groups").json()[0]["id"]
+    crew = api.post("/api/groups", json={"name": "Crew"}).json()["id"]
+
+    def rows():
+        return {row["value"]: row for row in api.get("/api/people", params={"search": "kit@"}).json()["items"]}
+
+    def many(**body):
+        return api.put("/api/people/many", json={"match_type": "email", "values": [one, two], **body}).status_code
+
+    def combine(*emails, **body):
+        return api.post("/api/people/combine", json={"emails": emails, "level": None, "groups": [], **body})
+
+    assert many(level="mostly") == many(group=crew) == 204
+    assert [rows()[email]["trust"]["level"] for email in (one, two)] == ["mostly"] * 2 and rows()[three]["trust"] is None
+    assert many(level="none") == 204 and rows()[one]["trust"] is None
+    assert many(group=999) == 404 and many(values=[ME], level="mostly") == 409
+    assert many(match_type="domain", values=["gmail.com"], level="trusted") == 422
+
+    done = combine(one, two, three, name=" Kit  Hale ", level="trusted", groups=[family])
+    assert done.json() == {"value": one, "addresses": [one, two, three]}
+    kit, = rows().values()
+    assert (kit["name"], kit["file_count"], kit["trust"]["level"], [g["id"] for g in kit["groups"]]) == ("Kit Hale", 2, "trusted", [family])
+    assert combine(one, two).status_code == 409 and combine(one, one).status_code == 422
+    assert combine("kim@friend.example", "nobody@nowhere.example").status_code == 404
+    assert combine("kim@friend.example", ME).status_code == 409
+    assert combine("kim@friend.example", "sam@partner.example", groups=[999]).status_code == 404
+    assert api.get("/api/people", params={"search": "kim@"}).json()["items"][0]["addresses"] == ["kim@friend.example"]  # Nothing half done.
+    assert api.post("/api/people/combine", json={"emails": [one, two]}).status_code == 422  # The level and groups are never guessed.
+
+    assert api.delete("/api/people/links", params={"email": two, "everyone": True}).status_code == 204
+    assert {value: (row["name"], row["trust"]["level"]) for value, row in rows().items()} == {email: (None, "trusted") for email in (one, two, three)}
+
+
 def test_people_are_suggested_from_a_half_remembered_name(api, drive):
     def person(email, name=None):
         return {**user(email), **({"displayName": name} if name else {})}
@@ -600,6 +638,22 @@ def test_a_collection_that_uses_a_deleted_group_says_so(api):
     broken, fine = api.get("/api/collections").json()
     assert "crew" in broken["error"] and fine["item_count"] == 1
     assert api.get(f"/api/collections/{broken['id']}").json()["matches"] == []
+
+
+def test_a_collections_people_can_become_a_group(api, drive):
+    home, work = user("pat@home.example"), user("pat@work.example")
+    drive.files += [item("a", "Plan", permissions=(OWNER, home)), item("b", "Rota", permissions=(OWNER, work))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    api.post("/api/people/links", json={"email": "pat@home.example", "other": "pat@work.example"})
+    made = api.post("/api/collections", json={"name": 'My "home" crew', "people": ["PAT@home.example", "robin"]}).json()["id"]
+    group = api.post(f"/api/collections/{made}/group")
+    assert group.status_code == 201 and group.json()["name"] == "My home crew"
+    assert (group.json()["added"], group.json()["left_out"]) == (1, ["robin"])  # "robin" could be anyone.
+    assert set(names(api.get("/api/files", params={"search": 'group:"My home crew"'}))) == {"Plan", "Rota"}
+    assert api.post(f"/api/collections/{made}/group").json()["id"] == group.json()["id"]  # Again adds to the same one.
+    vague = api.post("/api/collections", json={"name": "Vague", "people": ["robin"]}).json()["id"]
+    assert api.post(f"/api/collections/{vague}/group").status_code == 422
+    assert api.post("/api/collections/999/group").status_code == 404
 
 
 def test_family_and_work_labels_become_groups(tmp_path):

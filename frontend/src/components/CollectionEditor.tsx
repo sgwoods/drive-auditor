@@ -103,6 +103,8 @@ export function CollectionEditor({ start, onDone }: { start?: Collection; onDone
       </section>}
     </fieldset>
 
+    {people.length > 0 && !body.terms.length && <p className="max-w-3xl rounded-md bg-tint p-3">This will gather every file these people are on or own. If you
+      want to name the people themselves, such as your family, so you can filter by them, make a group instead. After saving, choose <strong>Make a group of these people</strong>.</p>}
     {body.terms.length > 0 && people.length > 0 && <div className="flex flex-wrap items-center gap-2">Include files that match
       <Tabs label="Words and people" value={match} onChange={setMatch}
         options={[["both", "A word and a person"], ["either", "A word or a person"]]} /></div>}

@@ -61,7 +61,7 @@ def create_app(access: Access) -> FastAPI:
             return PlainTextResponse("Open Drive Auditor at http://127.0.0.1:8765", status_code=403)
         if request.url.path.startswith("/api/") and not access.allows(request.cookies.get(COOKIE)):
             return JSONResponse({"detail": "This browser isn't connected to Drive Auditor yet. Open the link shown in the"
-                                           " terminal window where it's running."}, status_code=401)
+                                           " terminal window where it's running, or run: make restart"}, status_code=401)
         response = await call_next(request)
         response.headers.update(HEADERS)
         if request.url.path.startswith("/api/"):
@@ -84,8 +84,8 @@ def create_app(access: Access) -> FastAPI:
     @app.get("/open")
     def open_page(key: str = "") -> Response:
         if not access.redeem(key):
-            return PlainTextResponse("This link has been used or is from an earlier run. Open the newest link shown in the"
-                                     " terminal window where Drive Auditor is running.", status_code=403)
+            return PlainTextResponse("This link has been used or is from an earlier run. Open the newest link shown in the terminal"
+                                     " window where Drive Auditor is running, or run: make restart", status_code=403)
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(COOKIE, access.session, httponly=True, samesite="strict")
         return response

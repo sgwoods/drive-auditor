@@ -108,6 +108,11 @@ class SharingDrive(FakeDrive):
                 "owners": [{"emailAddress": entry["owner"] or ME, "displayName": "Lee Example"}],
                 "capabilities": {"canCopy": entry["extra"].get("canCopy", True)}}
 
+    def file_details(self, file_id):
+        self._fail(("show", file_id))
+        made = self.made[file_id]
+        return item(file_id, name=made["name"], parent=made["parent"] or "root", folder=file_id.startswith("folder"))
+
     def find_noted(self, key, value):
         return next((made for made, entry in self.made.items() if entry["notes"] == {key: value}), None)
 

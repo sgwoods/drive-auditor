@@ -264,9 +264,9 @@ def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None
     row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
     if row is None:
         return None
-    copy = conn.execute(f"SELECT c.copy_id, {copies.HAS_COPY} AS there FROM files f LEFT JOIN copies c ON c.original_id = f.id"
-                        " WHERE f.id = ?", (file_id,)).fetchone()
-    return {**_with_access(conn, [row])[0], "breadcrumbs": breadcrumbs(conn, file_id), "copy_id": copy["copy_id"] if copy["there"] else None}
+    found = _with_access(conn, [row])[0]
+    saved = copies.whereabouts(conn, [found["copy_id"]]) if found["copy_id"] else {}
+    return {**found, "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {})}
 
 
 def breadcrumbs(conn: sqlite3.Connection, file_id: str) -> list[dict[str, str]]:
@@ -305,6 +305,11 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
         })
     kept = {row[0]: "self" if row[1] else "above" for row in conn.execute(
         f"SELECT id, id IN (SELECT file_id FROM kept_public) FROM ({search.KEPT}) WHERE id IN ({marks})", ids)}
+    copied = {row[0]: row[1] for row in conn.execute(
+        "SELECT c.original_id, c.copy_id FROM copies c JOIN files f ON f.id = c.original_id"
+        f" WHERE f.id IN ({marks}) AND {copies.HAS_COPY}", ids)}
+    copy_of = {row[0]: row[1] for row in conn.execute(
+        f"SELECT copy_id, COALESCE(owner_email, '') FROM copies WHERE copy_id IN ({marks})", ids)}
     marked = {row[0] for row in conn.execute(
         f"SELECT value FROM fix_list WHERE kind = 'file' AND value IN ({marks})", ids)}
     return [{
@@ -314,7 +319,8 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
         "permissions_known": bool(row["permissions_known"]), "size": row["size_bytes"],
         "modified": row["modified_time"], "created": row["created_time"], "link": _safe_link(row["web_view_link"]),
         "risk": row["risk_score"], "reasons": json.loads(row["risk_reasons"] or "[]"),
-        "on_fix_list": row["id"] in marked, "kept": kept.get(row["id"]), "permissions": access[row["id"]],
+        "on_fix_list": row["id"] in marked, "kept": kept.get(row["id"]),
+        "copy_id": copied.get(row["id"]), "copy_of": copy_of.get(row["id"]), "permissions": access[row["id"]],
     } for row in rows]
 
 
@@ -515,7 +521,9 @@ def own_copies(conn: sqlite3.Connection, text: str = "", state: str | None = Non
         " COALESCE(f.owned_by_me, 0) AS owned_by_me"
         f"{body} ORDER BY c.copied_at DESC, c.name LIMIT ? OFFSET ?", (*values, limit, offset))]
     called = names.best(conn, {row["owner"]: [row["owner"]] for row in rows if row["owner"]})
+    saved = copies.whereabouts(conn, [row["copy_id"] for row in rows])
     for row in rows:
+        row.update(saved.get(row["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         row["owner_name"] = called.get(row["owner"])
         for key in ("copy_there", "original_there", "owned_by_me"):
             row[key] = bool(row[key])

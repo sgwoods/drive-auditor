@@ -76,6 +76,8 @@ export interface JobPlace {
   below_others: number;
   reach: "chosen" | "inside" | "above";
   copy_id: string | null;
+  copy_path: string | null;
+  copy_folder_id: string | null;
   owner: string | null;
   owned_by_me: number;
 }
@@ -114,6 +116,8 @@ export interface PastAccess {
 export interface OwnCopy {
   id: string;
   copy_id: string;
+  copy_path: string | null;
+  copy_folder_id: string | null;
   name: string;
   path: string | null;
   owner: string | null;
@@ -205,14 +209,18 @@ export interface DriveFile {
   on_fix_list: boolean;
   /** Marked as public on purpose, itself or through a folder above. */
   kept: "self" | "above" | null;
+  /** Your own copy in Drive, if this tool made one. */
+  copy_id: string | null;
+  /** Set on a copy this tool made: who owns the original, or empty if that isn't known. */
+  copy_of: string | null;
   permissions: Permission[];
   /** Only when listing one folder: how this item's access differs from that folder's. */
   differs?: Difference | null;
 }
 export interface Difference { extra: Permission[]; missing: Permission[] }
 export interface FileDetail extends DriveFile {
-  /** Your own copy in Drive, if this tool made one. */
-  copy_id: string | null;
+  copy_path: string | null;
+  copy_folder_id: string | null;
   breadcrumbs: { id: string; name: string }[];
 }
 export interface Share {

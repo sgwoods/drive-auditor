@@ -22,7 +22,17 @@ make test
 make run      # opens the page in your browser
 ```
 
-Run `make setup` and `make build` again after each update. If `python3` is too old, use `make setup PYTHON=python3.12`.
+If `python3` is too old, use `make setup PYTHON=python3.12`.
+
+### Updating
+
+```sh
+make update
+```
+
+This gets the newest version, installs anything new, builds it, and switches to it in the background, with a fresh page in your browser. It
+waits if a sync, sign-in or change is running. If something fails before the switch, the version you have keeps running. Afterwards
+Drive Auditor no longer needs a terminal window: `make stop` ends it, and `make restart` starts it again or opens a fresh page.
 
 ## Create the Google OAuth client (once)
 
@@ -52,12 +62,16 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a whole word in the name), `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
 `is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
 
-Only this computer can open the page, and only while `make run` is running. Each run makes a new key, and `make run` opens your
+Only this computer can open the page, and only while Drive Auditor is running. Each run makes a new key, and `make run` opens your
 browser with it. To use another browser, open the link shown in the terminal. Each link works once.
 
 A collection can use words, people or both. Type part of a name or address to find people, even if the spelling is off, and add all of their addresses at once. As you add people, it suggests others who are on the same files. Nothing needs a typed command, though the ones above work there too.
 
-If someone uses several addresses, open them on the People page and link the addresses. Trust, groups, filters and collections then treat them as one person.
+**A collection holds files. A group holds people.** Use a group, such as Family, to filter by people on the People and Files pages. If a
+collection already lists the people you want, open it and choose **Make a group of these people**.
+
+If someone uses several addresses, tick them on the People page and choose **Combine into one person**. You choose the name to show, and
+which trust level and groups count if theirs differ. **Split apart** undoes it. With people ticked, you can also set trust or add a group for all of them at once. Trust, groups, filters and collections then treat them as one person.
 
 Each person or domain can be trusted, mostly trusted or uncertain. If someone you haven't marked, or marked as uncertain, can
 edit a file, its risk score goes up by 20. For someone mostly trusted it goes up by 10, and for someone trusted by nothing. A
@@ -120,7 +134,8 @@ Google makes the copies, so their contents never pass through this Mac. Open com
 comments don't. Copies use your storage. A file that already has a copy isn't copied again unless you delete the copy, and
 **History** links each original to its copy.
 
-**My copies** lists every copy, with its original and owner. Once you have a copy, you can leave the original, one file or several
+A new copy shows up straight away, with where it was saved and links to it and its folder. In Files, the original says that you have your
+own copy. **My copies** lists every copy, with its original and owner. Once you have a copy, you can leave the original, one file or several
 ticked files at a time. Drive Auditor first checks in Drive that your copy is there and that the original hasn't changed since. If
 either check fails, you stay on it. Only the owner can let you back in, so stay on anything still in use. The list keeps the
 original's address and owner after you leave. Folders can't be left yet.

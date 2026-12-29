@@ -6,7 +6,7 @@
 | 2. Private web page for browsing | Done |
 | 3. Changes to sharing | Partly done |
 | 4. Questions in plain language, using Gemini | Not started |
-| 5. Packaging | Mostly done: one-command setup and run, and exports of the change history |
+| 5. Packaging | Mostly done: one-command setup, run and update, and exports of the change history |
 
 ## Phase 3
 

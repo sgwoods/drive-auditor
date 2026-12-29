@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import collections, lookup
+from .. import collections, lookup, search
 from ..auth import now_utc
 from ..deps import Reader, Slug, writer
 
@@ -103,6 +103,30 @@ def remove(collection_id: int, slug: Slug) -> None:
     with writer(slug) as conn:
         if not conn.execute("DELETE FROM collections WHERE id = ?", (collection_id,)).rowcount:
             raise HTTPException(404, "This collection is already gone.")
+
+
+@router.post("/{collection_id}/group", status_code=201)
+def make_group(collection_id: int, slug: Slug) -> dict[str, Any]:
+    """Put a collection's people in a group of the same name. Entries that aren't a whole address could mean anyone, so they stay out."""
+    with writer(slug) as conn:
+        row = collections.get(conn, collection_id)
+        if row is None:
+            raise HTTPException(404, "This collection is gone.")
+        people = json.loads(row["people"])
+        addresses = [entry.lower() for entry in people if search.ADDRESS.fullmatch(entry.lower())]
+        if not addresses:
+            raise HTTPException(422, "Add people by their address first, so it's clear who belongs in the group.")
+        name = row["name"].replace('"', "").strip()[:40].strip()
+        if not name:
+            raise HTTPException(422, "Give the collection a name without quotation marks first.")
+        conn.execute("INSERT OR IGNORE INTO people_groups (name, created_at) VALUES (?, ?)", (name, now_utc()))
+        group = conn.execute("SELECT id, name FROM people_groups WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        for address in addresses:
+            conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value)"
+                         f" SELECT ?, 'email', value FROM (SELECT ? AS value UNION {search.LINKED}a.email = ?)",
+                         (group["id"], address, address))
+        return {"id": group["id"], "name": group["name"], "added": len(addresses),
+                "left_out": [entry for entry in people if entry.lower() not in addresses]}
 
 
 @router.post("/{collection_id}/items", status_code=204)

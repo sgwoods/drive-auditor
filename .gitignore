@@ -7,6 +7,7 @@ __pycache__/
 node_modules/
 *.tsbuildinfo
 backend/static/
+backend/static.new/
 
 # Defence in depth. Secrets belong in the Keychain and data in ~/.drive-auditor/.
 .env

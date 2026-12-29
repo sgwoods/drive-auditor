@@ -27,7 +27,9 @@ python3 tools/hub.py verify              # Reads the live site and checks both
 
 ## When to run them
 
-- **Release:** after a push to `main` that people should know about. Update the wording in `tools/hub-status.json` and
+Both run as part of [every version](RELEASING.md), through `tools/release.py publish`. To run one by itself:
+
+- **Release:** after a push to `main`. Update the wording in `tools/hub-status.json` and
   `tools/hub-page.html` first, in the same commit as the change.
 - **Activity:** at a daily or natural stopping point. The hub marks a report as old after 48 hours.
 

@@ -5,6 +5,8 @@ import { size } from "../lib/preview";
 import { ago, count, folderOf, plural, roleText } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
+import { SavedCopy } from "./SavedCopy";
+import { href } from "../lib/route";
 import { Button, Message, Tabs } from "./ui";
 
 export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | "who">): string {
@@ -43,8 +45,7 @@ function Place({ place, preview, copying, leaving }: { place: JobPlace; preview:
         Also applies to {plural(place.below, "item")} inside{place.below_others > 0 && `, ${count(place.below_others)} owned by other people`}</p>}
       {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
       {preview && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
-      {place.copy_id && <a className="text-xs text-accent hover:underline" target="_blank" rel="noreferrer noopener"
-        href={`https://drive.google.com/open?id=${encodeURIComponent(place.copy_id)}`}>Open your copy</a>}
+      {place.copy_id && <SavedCopy id={place.copy_id} path={place.copy_path} folder={place.copy_folder_id} className="mt-0.5 text-xs" />}
       {!preview && (leaving || !place.copy_id) && place.message && <p className="mt-0.5 text-xs text-mid">{place.message}</p>}
     </div>
     <p className="basis-40 text-right text-xs text-soft [overflow-wrap:anywhere]">{leaving ? "You" : place.type === "anyone" ? "Anyone with the link" : place.who ?? "No visible address"}
@@ -189,7 +190,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
             <span className="block text-soft">{whyNot(item)}</span></li>)}</ul></div>}
         {preview && job.total > 0 && !ready && <Setup profile={profile} onAllow={onAllow} />}
-        {!preview && !task && copying && job.succeeded > 0 && <p className="mt-3 text-soft">Press Update in the left menu to see the copies here.</p>}
+        {!preview && !task && copying && job.succeeded > 0 && <p className="mt-3 rounded-md bg-tint p-3">Your copies are in My Drive, in the folder <strong>{job.archive}</strong>.
+          You can find them again under <a className="text-accent hover:underline" href={href("copies")} onClick={onClose}>My copies</a> and in Files.</p>}
         {preview && !copying && !leaving && job.total > 0 && ready && <p className="mt-3 text-xs text-soft">There's no undo button. History records who had what access, so
           you can share again in Drive if you need to. An encrypted backup is saved first.</p>}
       </>}

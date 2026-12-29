@@ -43,6 +43,24 @@ class Link(BaseModel):
     other: str = Field(max_length=320)
 
 
+Emails = Annotated[list[Annotated[str, Field(max_length=320)]], Field(min_length=2, max_length=50)]
+
+
+class Combine(BaseModel):
+    """Several people who turn out to be one. The level and groups are always stated, so nothing is guessed."""
+    emails: Emails
+    name: str = Field(default="", max_length=80)
+    level: Literal["trusted", "mostly", "uncertain"] | None
+    groups: list[int] = Field(max_length=100)
+
+
+class Many(BaseModel):
+    match_type: Literal["email", "domain"]
+    values: list[Annotated[str, Field(max_length=320)]] = Field(min_length=1, max_length=200)
+    level: Literal["trusted", "mostly", "uncertain", "none"] | None = None
+    group: int | None = None
+
+
 class Name(BaseModel):
     email: str = Field(max_length=320)
     name: str = Field(max_length=80)
@@ -89,12 +107,17 @@ def past_access(conn: Reader, email: Annotated[str, Query(max_length=320)], limi
 @router.put("/people/name", status_code=204)
 def set_name(body: Name, slug: Slug) -> None:
     """Choose what to call someone here. An empty name goes back to Google's."""
-    email, name = _identity("email", body.email), " ".join(body.name.split())
+    email = _identity("email", body.email)
     with writer(slug) as conn:
-        for address in (email, *_others(conn, "email", email)):
-            conn.execute("DELETE FROM person_names WHERE email = ? AND chosen = 1", (address,))
-            if name:
-                conn.execute("INSERT INTO person_names (email, name, chosen) VALUES (?, ?, 1)", (address, name))
+        _set_name(conn, [email, *_others(conn, "email", email)], body.name)
+
+
+def _set_name(conn: sqlite3.Connection, addresses: list[str], name: str) -> None:
+    name = " ".join(name.split())
+    for address in addresses:
+        conn.execute("DELETE FROM person_names WHERE email = ? AND chosen = 1", (address,))
+        if name:
+            conn.execute("INSERT INTO person_names (email, name, chosen) VALUES (?, ?, 1)", (address, name))
 
 
 @router.get("/trusted")
@@ -138,10 +161,10 @@ def _others(conn: sqlite3.Connection, match_type: str, value: str) -> list[str]:
         " WHERE a.email = ? AND b.email != a.email", (value,))]
 
 
-def _set_level(conn: sqlite3.Connection, email: str, level: str) -> None:
+def _set_level(conn: sqlite3.Connection, value: str, level: str, match_type: str = "email") -> None:
     conn.execute("INSERT INTO trusted_identities (match_type, value, label, level, created_at)"
-                 " VALUES ('email', ?, 'trusted_external', ?, ?)"
-                 " ON CONFLICT (value) DO UPDATE SET level = excluded.level", (email, level, now_utc()))
+                 " VALUES (?, ?, 'trusted_external', ?, ?)"
+                 " ON CONFLICT (value) DO UPDATE SET level = excluded.level", (match_type, value, level, now_utc()))
 
 
 @router.post("/people/links", status_code=204)
@@ -150,23 +173,7 @@ def link(body: Link, slug: Slug) -> None:
     email, other = _identity("email", body.email), _identity("email", body.other)
     settings = config.load_settings()
     with writer(slug) as conn:
-        def main_of(address: str) -> str:
-            row = conn.execute("SELECT main FROM linked_addresses WHERE email = ?", (address,)).fetchone()
-            return row["main"] if row else address
-
-        for address in (email, other):
-            if conn.execute("SELECT 1 FROM trusted_identities WHERE label = 'self' AND value = ?", (address,)).fetchone():
-                raise HTTPException(409, "Your own address can't be linked to someone else's.")
-            if not conn.execute("SELECT 1 FROM permissions WHERE email_address = ? UNION SELECT 1 FROM files WHERE owner_email = ?"
-                                " UNION SELECT 1 FROM audit_log WHERE target_email = ?", (address,) * 3).fetchone():
-                raise HTTPException(404, f"{address} isn't on any of your files.")
-        main, joining = main_of(email), main_of(other)
-        if main == joining:
-            raise HTTPException(409, "These are already the same person.")
-        for address in {main, joining, email, other}:
-            name = conn.execute("SELECT MAX(display_name) FROM permissions WHERE email_address = ?", (address,)).fetchone()[0]
-            conn.execute("INSERT OR IGNORE INTO linked_addresses (email, main, name) VALUES (?, ?, ?)", (address, main_of(address), name))
-        conn.execute("UPDATE linked_addresses SET main = ? WHERE main = ?", (main, joining))
+        main, joining = _join(conn, email, other)
         everyone = [main, *_others(conn, "email", main)]
         levels = {row["value"]: row["level"] for row in conn.execute(
             "SELECT value, level FROM trusted_identities WHERE match_type = 'email'")}
@@ -180,14 +187,93 @@ def link(body: Link, slug: Slug) -> None:
         sync.rescore(conn, settings)
 
 
+def _main_of(conn: sqlite3.Connection, address: str) -> str:
+    row = conn.execute("SELECT main FROM linked_addresses WHERE email = ?", (address,)).fetchone()
+    return row["main"] if row else address
+
+
+def _join(conn: sqlite3.Connection, email: str, other: str) -> tuple[str, str]:
+    """Link two addresses, and everyone already linked to them. Returns the main address, and the one that joined it."""
+    for address in (email, other):
+        if conn.execute("SELECT 1 FROM trusted_identities WHERE label = 'self' AND value = ?", (address,)).fetchone():
+            raise HTTPException(409, "Your own address can't be linked to someone else's.")
+        if not conn.execute("SELECT 1 FROM permissions WHERE email_address = ? UNION SELECT 1 FROM files WHERE owner_email = ?"
+                            " UNION SELECT 1 FROM audit_log WHERE target_email = ?", (address,) * 3).fetchone():
+            raise HTTPException(404, f"{address} isn't on any of your files.")
+    main, joining = _main_of(conn, email), _main_of(conn, other)
+    if main == joining:
+        raise HTTPException(409, "These are already the same person.")
+    for address in {main, joining, email, other}:
+        name = conn.execute("SELECT MAX(display_name) FROM permissions WHERE email_address = ?", (address,)).fetchone()[0]
+        conn.execute("INSERT OR IGNORE INTO linked_addresses (email, main, name) VALUES (?, ?, ?)", (address, _main_of(conn, address), name))
+    conn.execute("UPDATE linked_addresses SET main = ? WHERE main = ?", (main, joining))
+    return main, joining
+
+
+@router.post("/people/combine")
+def combine(body: Combine, slug: Slug) -> dict[str, Any]:
+    """Make several people one, with the name, trust level and groups that were chosen for them."""
+    emails = list(dict.fromkeys(_identity("email", email) for email in body.emails))
+    if len(emails) < 2:
+        raise HTTPException(422, "Choose at least two people to combine.")
+    settings = config.load_settings()
+    with writer(slug) as conn:
+        for other in emails[1:]:
+            _join(conn, emails[0], other)
+        main = _main_of(conn, emails[0])
+        everyone = [main, *_others(conn, "email", main)]
+        _set_name(conn, everyone, body.name)
+        for address in everyone:
+            if body.level:
+                _set_level(conn, address, body.level)
+            else:
+                conn.execute("DELETE FROM trusted_identities WHERE value = ?", (address,))
+            conn.execute("DELETE FROM group_members WHERE match_type = 'email' AND value = ?", (address,))
+            for group in body.groups:
+                _join_group(conn, group, "email", address)
+        sync.rescore(conn, settings)
+        return {"value": main, "addresses": everyone}
+
+
+def _join_group(conn: sqlite3.Connection, group_id: int, match_type: str, value: str) -> None:
+    if not conn.execute("SELECT 1 FROM people_groups WHERE id = ?", (group_id,)).fetchone():
+        raise HTTPException(404, "This group is gone.")
+    conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value) VALUES (?, ?, ?)", (group_id, match_type, value))
+
+
+@router.put("/people/many", status_code=204)
+def set_many(body: Many, slug: Slug) -> None:
+    """Set the trust level, or add a group, for several people or domains at once."""
+    chosen = [_identity(body.match_type, value) for value in body.values]
+    settings = config.load_settings()
+    with writer(slug) as conn:
+        values = {each for value in chosen for each in (value, *_others(conn, body.match_type, value))}
+        for value in values:
+            if body.level and conn.execute("SELECT 1 FROM trusted_identities WHERE label = 'self' AND value = ?", (value,)).fetchone():
+                raise HTTPException(409, "Your own address always stays trusted.")
+            if body.level == "none":
+                conn.execute("DELETE FROM trusted_identities WHERE value = ?", (value,))
+            elif body.level:
+                _set_level(conn, value, body.level, body.match_type)
+            if body.group is not None:
+                _join_group(conn, body.group, body.match_type, value)
+        if body.level:
+            sync.rescore(conn, settings)
+
+
 @router.delete("/people/links", status_code=204)
-def unlink(email: Annotated[str, Query(max_length=320)], slug: Slug) -> None:
-    """Make an address a separate person again. It keeps its trust level and groups."""
+def unlink(email: Annotated[str, Query(max_length=320)], slug: Slug, everyone: bool = False) -> None:
+    """Make an address a separate person again, or with `everyone`, split a person into all of their addresses.
+    Each keeps its trust level and groups. A name you chose for the whole person goes back to Google's when they're split."""
     email = email.strip().lower()
     with writer(slug) as conn:
         row = conn.execute("SELECT main FROM linked_addresses WHERE email = ?", (email,)).fetchone()
         if row is None:
             raise HTTPException(404, "This address isn't linked.")
+        if everyone:
+            _set_name(conn, [email, *_others(conn, "email", email)], "")
+            conn.execute("DELETE FROM linked_addresses WHERE main = ?", (row["main"],))
+            return
         left = _others(conn, "email", email)
         conn.execute("DELETE FROM linked_addresses WHERE email = ?", (email,))
         if len(left) == 1:

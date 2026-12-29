@@ -51,6 +51,14 @@ def choose(conn: sqlite3.Connection, emails: list[str], group: str | None, file_
     return fresh, len(rows) - len(fresh)
 
 
+def whereabouts(conn: sqlite3.Connection, copy_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Where copies are saved, for those the local list already knows."""
+    marks = ",".join("?" * len(copy_ids))
+    return {row["id"]: {"copy_path": row["full_path"], "copy_folder_id": row["folder"]} for row in conn.execute(
+        "SELECT f.id, f.full_path, (SELECT MIN(parent_id) FROM file_parents WHERE file_id = f.id) AS folder"
+        f" FROM files f WHERE f.id IN ({marks})", copy_ids)}
+
+
 def _short(*parts: str) -> str:
     # Drive limits these notes to 124 bytes.
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:40]
@@ -86,11 +94,28 @@ class Copier:
             place = self._folder(row["name"], _short("folder", owner, row["id"]), place)
         return place
 
+    def _show(self, copy_id: str) -> None:
+        """Add a copy and its folders to the local list now, instead of at the next sync."""
+        state = self._conn.execute("SELECT account_email, root_folder_id FROM sync_state").fetchone()
+        current, seen = copy_id, set[str]()
+        try:
+            while current and current != state["root_folder_id"] and current not in seen:
+                if self._conn.execute("SELECT 1 FROM files WHERE id = ?", (current,)).fetchone():
+                    break
+                seen.add(current)
+                found = self._client.file_details(current)
+                with sync.exclusive(self._conn):
+                    sync._store(self._conn, self._client, found, state["account_email"], sync._now())
+                current = (found.get("parents") or [None])[0]
+        except DriveError:
+            pass  # The copy is made and recorded. The next sync adds whatever is missing here.
+
     def _record(self, item: sqlite3.Row, owner: str, copy_id: str) -> str:
         self._conn.execute("INSERT INTO copies (original_id, copy_id, name, owner_email, copied_at, path) VALUES (?, ?, ?, ?, ?, ?)"
                            " ON CONFLICT (original_id) DO UPDATE SET copy_id = excluded.copy_id, copied_at = excluded.copied_at,"
                            " path = excluded.path, left_at = NULL",
                            (item["file_id"], copy_id, item["file_name"], owner, sync._now(), item["file_path"]))
+        self._show(copy_id)
         return f"Copy: https://drive.google.com/open?id={copy_id}"
 
     def apply(self, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:

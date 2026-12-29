@@ -183,6 +183,10 @@ class DriveChanger(DriveClient):
         return self._execute(self._service.files().get(
             fileId=file_id, supportsAllDrives=True, fields="name,ownedByMe,owners(emailAddress,displayName),capabilities(canCopy)"))
 
+    def file_details(self, file_id: str) -> dict[str, Any]:
+        """One item with everything a sync saves about it."""
+        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields=FILE_FIELDS))
+
     def find_noted(self, key: str, value: str) -> str | None:
         """Something this tool made earlier, found by the note only this tool can see."""
         value = value.replace("\\", "\\\\").replace("'", "\\'")

@@ -437,6 +437,8 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     finally:
         with sync.exclusive(conn):
             set_status(conn, job_id, status, message)
+            if job["job_type"] == "copy_files":
+                sync.rebuild_paths(conn, conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0])
             _tidy(conn, settings)
     return status
 
@@ -476,7 +478,9 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         f" FROM job_items i LEFT JOIN files f ON f.id = i.file_id WHERE i.job_id = ? AND i.{PLACES}"
         " ORDER BY below DESC, i.depth, i.file_path LIMIT 500", (job_id,))]
     chosen = set(json.loads(job["parameters_json"])["file_ids"] or [])
+    saved = copies.whereabouts(conn, [place["copy_id"] for place in places if place["copy_id"]])
     for place in places:
+        place.update(saved.get(place["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         place["reach"] = _reach(conn, place["file_id"], chosen)
     skipped = [dict(row) for row in conn.execute(
         "SELECT i.skip_reason AS reason, f.owner_email AS owner, COALESCE(f.owned_by_me, 0) AS owned_by_me,"

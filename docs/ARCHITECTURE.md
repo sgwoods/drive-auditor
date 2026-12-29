@@ -32,6 +32,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original once its copy is confirmed. Run by `remediation.py` |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
+| `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
 | `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs` and `old_accounts` |
 
 ## Web page, `frontend/src/`

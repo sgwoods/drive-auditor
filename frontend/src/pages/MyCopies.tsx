@@ -2,12 +2,11 @@ import type { OwnCopy, Page } from "../api/client";
 import { ActionButton } from "../components/Actions";
 import { FileIcon } from "../components/FileIcon";
 import { usePicked } from "../components/PickBar";
+import { inDrive, SavedCopy } from "../components/SavedCopy";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox, Tabs } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural } from "../lib/format";
 import { useRoute } from "../lib/route";
-
-const inDrive = (id: string) => `https://drive.google.com/open?id=${encodeURIComponent(id)}`;
 
 function Original({ copy }: { copy: OwnCopy }) {
   const { openFile } = useShared();
@@ -28,7 +27,7 @@ export function MyCopies() {
   const settled = new Set(state.data?.items.filter((copy) => !copy.can_leave).map((copy) => copy.id));
   const ids = [...picked.ids].filter((id) => !settled.has(id));
   return <>
-    <Heading title="My copies">Copies Drive Auditor made of files other people own, with where each one came from. Once you have a copy, you can leave the
+    <Heading title="My copies">Copies Drive Auditor made of files other people own, with where each one came from. They're saved in My Drive, in the folder Drive Auditor archive. Once you have a copy, you can leave the
       original. Tick only the ones you no longer need to follow.</Heading>
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <Tabs label="Which copies" value={params.state ?? "all"} options={[["all", "All"], ["kept", "Still on the original"], ["left", "Left"]]}
@@ -48,10 +47,10 @@ export function MyCopies() {
           <span className="mt-0.5"><FileIcon mime={copy.mime_type ?? ""} /></span>
           <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{copy.name}</p>
             <p className="text-xs text-soft [overflow-wrap:anywhere]">Owned by {copy.owner_name ? `${copy.owner_name} (${copy.owner})` : copy.owner ?? "someone else"}{copy.path && `. Was in ${folderOf(copy.path)}`}</p>
-            <p className="mt-0.5 text-xs"><Original copy={copy} /></p></div>
-          <p className="shrink-0 text-right">{copy.copy_there ? <a className="text-accent hover:underline" href={inDrive(copy.copy_id)} target="_blank"
-            rel="noreferrer noopener">Open your copy</a> : <span className="text-mid">Your copy isn't in Drive any more</span>}
-            <span className="block text-xs text-soft">Copied {date(copy.copied_at)}</span></p></li>)}</ul></>}
+            <p className="mt-0.5 text-xs"><Original copy={copy} /></p>
+            {copy.copy_there ? <SavedCopy id={copy.copy_id} path={copy.copy_path} folder={copy.copy_folder_id} className="mt-1.5 text-xs" />
+              : <p className="mt-1.5 text-xs text-mid">Your copy isn't in Drive any more</p>}</div>
+          <p className="shrink-0 text-right text-xs text-soft">Copied {date(copy.copied_at)}</p></li>)}</ul></>}
       <Pager total={state.data?.total ?? 0} offset={offset} onChange={(next) => update({ offset: next ? String(next) : undefined })} /></Loaded></Card>
   </>;
 }

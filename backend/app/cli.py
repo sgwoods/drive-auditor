@@ -10,7 +10,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import auth, backup, config, db, secret_store, sync, tasks
+from . import auth, backup, config, db, restart, secret_store, sync, tasks
 from .drive_client import DriveError, ReauthRequired
 
 
@@ -123,8 +123,10 @@ def _serve(args: argparse.Namespace) -> int:
     def link(key: str) -> str:
         return f"{address}/open?key={key}"
 
-    access = Access(lambda key: print(f"To use another browser, open this link there:\n  {link(key)}", flush=True))
-    print(f"Drive Auditor is running. Press Control-C to stop.\nIf your browser doesn't open, use this link once:"
+    # In the background the output is a file, and a key doesn't belong in a file.
+    access = Access() if args.background else Access(
+        lambda key: print(f"To use another browser, open this link there:\n  {link(key)}", flush=True))
+    print("Drive Auditor is running in the background." if args.background else f"Drive Auditor is running. Press Control-C to stop.\nIf your browser doesn't open, use this link once:"
           f"\n  {link(access.link_key)}", flush=True)
     if not args.no_browser:
         timer = threading.Timer(1.0, webbrowser.open, [link(access.link_key)])
@@ -132,6 +134,18 @@ def _serve(args: argparse.Namespace) -> int:
         timer.start()
     uvicorn.run(create_app(access), host=HOST, port=PORT, log_level="warning", access_log=False,
                 server_header=False, timeout_graceful_shutdown=2)
+    return 0
+
+
+def _restart(args: argparse.Namespace) -> int:
+    version = restart.restart(args.wait, not args.no_browser)
+    print(f"Drive Auditor {version} is running" + (" and should open in your browser." if not args.no_browser else "."))
+    print("It keeps running in the background. To stop it: make stop")
+    return 0
+
+
+def _stop(args: argparse.Namespace) -> int:
+    print("Drive Auditor has stopped." if restart.stop(args.wait) else "Drive Auditor isn't running.")
     return 0
 
 
@@ -233,7 +247,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = commands.add_parser("serve", help="open the web page, on this computer only")
     serve.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    serve.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     serve.set_defaults(run=_serve)
+    again = commands.add_parser("restart", help="stop the running web page and start this version in the background")
+    again.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    again.set_defaults(run=_restart)
+    ends = commands.add_parser("stop", help="stop the running web page")
+    ends.set_defaults(run=_stop)
+    for command in (again, ends):
+        command.add_argument("--wait", type=_positive, default=600, metavar="SECONDS",
+                             help="how long to wait for a sync or change to finish (default 600)")
 
     saved = commands.add_parser("backup", help="encrypted backups")
     saved_commands = saved.add_subparsers(dest="action", required=True)
@@ -261,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         name = getattr(args, "profile", "<profile>")
         print(f"{exc} Sign in again with: drive-auditor auth add {name}", file=sys.stderr)
     except (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError,
-            secret_store.SecretStoreError, sync.SyncError) as exc:
+            restart.RestartError, secret_store.SecretStoreError, sync.SyncError) as exc:
         print(exc, file=sys.stderr)
     except KeyboardInterrupt:
         print("Stopped. An unfinished sync leaves the previous data unchanged.", file=sys.stderr)

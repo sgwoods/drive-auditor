@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from googleapiclient.discovery import build
 
-from app import auth, backup, cli, config, db, deps, main, remediation, secret_store, sync, tasks
+from app import auth, backup, cli, config, db, deps, main, queries, remediation, search, secret_store, sync, tasks
 from app.access import COOKIE, Access
 from app.drive_client import DriveChanger, DriveError
 from app.remediation import JobError, Request
@@ -401,6 +401,30 @@ def test_a_copy_that_is_gone_can_be_made_again(synced, drive):
     synced.execute("UPDATE copies SET copied_at = '2020-01-01T00:00:00+00:00'")
     full(synced, client=drive)  # This sync doesn't find the copy.
     assert set(items(synced, remediation.plan(synced, copy(file_ids=["lees"])))) == {"lees"}
+
+
+def test_a_new_copy_shows_without_a_sync(synced, drive):
+    before = synced.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+    run(synced, drive, remediation.plan(synced, copy(file_ids=["lees"])))
+    made, path, mine = synced.execute("SELECT f.id, f.full_path, f.owned_by_me FROM files f JOIN copies c ON c.copy_id = f.id").fetchone()
+    assert path == "/" + "/".join(drive.where(made)) and mine
+    assert synced.execute("SELECT COUNT(*) FROM files").fetchone()[0] == before + 4  # The archive, Lee's folder, trip and the copy.
+    listed = {item["id"]: item for item in queries._with_access(synced, synced.execute("SELECT * FROM files").fetchall())}
+    original, own = listed["lees"], listed[made]
+    assert (original["copy_id"], original["copy_of"], own["copy_id"], own["copy_of"]) == (made, None, None, LEE)
+    synced.create_function("fold", 1, search.fold)
+    detail = queries.file_detail(synced, "lees")
+    assert (detail["copy_path"], detail["copy_folder_id"]) == (path, drive.made[made]["parent"])
+    place, = remediation.describe(synced, synced.execute("SELECT * FROM jobs").fetchone())["places"]
+    assert (place["copy_path"], place["copy_folder_id"]) == (path, drive.made[made]["parent"])
+    assert queries.own_copies(synced)["items"][0]["copy_path"] == path
+
+
+def test_a_copy_counts_even_if_it_cant_be_shown_yet(synced, drive):
+    drive.errors["show", "copy-3"] = DriveError("unreachable")
+    job_id = remediation.plan(synced, copy(file_ids=["lees"]))
+    assert run(synced, drive, job_id) == "completed" and statuses(synced, job_id) == {"lees": "succeeded"}
+    assert queries.file_detail(synced, "lees")["copy_id"] == "copy-3" and queries.file_detail(synced, "lees")["copy_path"] is None
 
 
 def test_copying_a_folder_takes_only_other_peoples_files(synced):

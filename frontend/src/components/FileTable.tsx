@@ -51,6 +51,8 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
               if (file.is_folder && onOpenFolder) onOpenFolder(file.id); else openFile(file.id);
             }}>{file.name}</button>}
           {showFolder && <span className="block truncate text-xs text-soft" title={file.path}>{folderOf(file.path)}</span>}
+          {file.copy_id && <span className="block text-xs text-accent">You have your own copy</span>}
+          {file.copy_of !== null && <span className="block truncate text-xs text-accent" title={file.copy_of}>Your copy{file.copy_of && ` of a file owned by ${file.copy_of}`}</span>}
         </div>
         {file.on_fix_list && <Wrench size={14} className="mt-1 shrink-0 text-accent" aria-label="On your fix list" />}
       </HoverCard>,

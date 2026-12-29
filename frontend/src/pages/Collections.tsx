@@ -1,10 +1,10 @@
-import { ArrowLeft, Undo2 } from "lucide-react";
+import { ArrowLeft, Undo2, Users } from "lucide-react";
 import { useState } from "react";
-import type { Collection, CollectionDetail } from "../api/client";
+import { api, type Collection, type CollectionDetail } from "../api/client";
 import { CollectionEditor } from "../components/CollectionEditor";
 import { FileTable } from "../components/FileTable";
 import { Button, Card, Heading, Loaded, Message, SearchBox } from "../components/ui";
-import { useChange, useData } from "../lib/data";
+import { useChange, useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural } from "../lib/format";
 import { size } from "../lib/preview";
 import { href, useRoute } from "../lib/route";
@@ -32,6 +32,18 @@ function One({ id }: { id: number }) {
   const [deleting, setDeleting] = useState(false);
   const state = useData<CollectionDetail>(`/collections/${id}`);
   const found = state.data;
+  const { profile, refresh, notify } = useShared();
+  async function makeGroup() {
+    try {
+      const made = await api<{ name: string; added: number; left_out: string[] }>(`/collections/${id}/group`, { profile, method: "POST" });
+      refresh();
+      notify(`${plural(made.added, "address", "addresses")} added to the group ${made.name}.${made.left_out.length
+        ? ` Left out ${made.left_out.join(", ")}, which could mean more than one person.` : ""}`);
+      window.location.hash = href("people", { in: made.name });
+    } catch (error) {
+      notify((error as Error).message, true);
+    }
+  }
   return <>
     <a href={href("collections")} className="mb-3 inline-flex items-center gap-1 text-accent hover:underline"><ArrowLeft size={14} />All collections</a>
     <Loaded state={state}>{found && <>
@@ -40,7 +52,10 @@ function One({ id }: { id: number }) {
           {found.newest && ` Files last changed between ${date(found.oldest)} and ${date(found.newest)}.`}
           {found.not_mine_count > 0 && ` ${count(found.not_mine_count)} owned by others.`}
           {found.anyone_count > 0 && ` ${count(found.anyone_count)} open to anyone with the link.`}</Heading>
-        <span className="flex gap-2"><Button onClick={() => setEditing(!editing)}>Edit collection</Button>
+        <span className="flex flex-wrap gap-2">{found.people.some((entry) => entry.includes("@")) && <Button onClick={makeGroup}
+          title="Adds the people in this collection to a group on the People page, so you can filter by them. The collection stays as it is.">
+          <Users size={14} />Make a group of these people</Button>}
+          <Button onClick={() => setEditing(!editing)}>Edit collection</Button>
           <Button kind="quiet" onClick={async () => {
             if (!deleting) setDeleting(true);
             else if (await change(`/collections/${id}`, "DELETE", undefined, `Deleted the collection ${found.name}. Your files are untouched.`))
@@ -75,7 +90,8 @@ export function Collections() {
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <Heading title="Collections">Gather related items, wherever they are in Drive, so you can review them together. New files that match join
-        after each sync. Collections are private notes on this Mac and change nothing in Drive.</Heading>
+        after each sync. Collections are private notes on this Mac and change nothing in Drive. <strong className="font-medium text-ink">A collection holds files.</strong> To name
+        a set of people, such as your family, make a <a className="text-accent hover:underline" href={href("people")}>group on the People page</a>.</Heading>
       {!adding && <Button kind="main" onClick={() => setAdding(true)}>New collection</Button>}</div>
     {adding && <CollectionEditor onDone={() => setAdding(false)} />}
     <Card className="overflow-hidden"><Loaded state={state}>
