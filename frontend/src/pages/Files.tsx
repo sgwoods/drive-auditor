@@ -23,7 +23,7 @@ const COMMANDS: [string, string][] = [
   ["group:family", "Shared with or owned by anyone in one of your groups"],
   ['in:"folder name"', "In a folder, or anywhere below it"], ["type:image", "One type of file"],
   ["word:art", "A whole word in the name, so not party"],
-  ["is:public", "Open to anyone with the link"], ["is:unknown", "Google doesn't show the sharing"],
+  ["is:public", "Open to anyone with the link"], ["is:on-purpose", "Marked as public on purpose"], ["is:unknown", "Google doesn't show the sharing"],
   ["-is:mine", "A minus sign leaves something out"],
 ];
 const words = (text: string): string[] => text.match(/(?:[^\s"]|"[^"]*")+/g) ?? [];
@@ -39,6 +39,7 @@ export function Files() {
     : on ? part : part.replace(/^(-?)word:/i, "$1")).join(" ") });
   const groups = (useData<Group[]>("/groups").data ?? []).filter((group) => group.member_count > 0);
   const pivot = params.source_id ? `Shared through "${params.source_name ?? "one folder"}"`
+    : params.under ? `Anywhere inside "${params.under_name ?? "one folder"}"`
     : params.parent_id ? `Directly in "${params.parent_name ?? "one folder"}"`
     : params.email ? `Shared with ${params.email}` : params.domain ? `Shared with ${params.domain}` : null;
   return <>
@@ -66,14 +67,15 @@ export function Files() {
       {(names.length > 0 || whole.length > 0) && <Toggle on={whole.length > 0 && !names.length} onChange={setWhole}>Whole words only</Toggle>}
       <Toggle on={params.risk === "50"} onChange={(on) => set({ risk: on ? "50" : undefined })}>High risk</Toggle>
       {pivot && <Button kind="quiet" onClick={() => set({ source_id: undefined, permission_id: undefined, source_name: undefined,
-        email: undefined, domain: undefined, parent_id: undefined, parent_name: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}
+        email: undefined, domain: undefined, parent_id: undefined, parent_name: undefined,
+        under: undefined, under_name: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}
     </div>
     {person !== undefined && <div className="mb-4"><PeopleFinder verb="Show files for" text={person} onText={setPerson} onAdd={([value]) => {
       set({ search: [...parts.filter((part) => !/^with:/i.test(part)), `with:${value}`].join(" ") });
       setPerson(undefined);
     }} /></div>}
     <FileTable query={{ search, risk_min: params.risk, source_id: params.source_id, permission_id: params.permission_id,
-        email: params.email, domain: params.domain, parent_id: params.parent_id }}
+        email: params.email, domain: params.domain, parent_id: params.parent_id, under: params.under }}
       sort={{ by: params.sort ?? (severalDomain(search) ? "people" : "risk"), descending: params.up !== "1" }} offset={Number(params.offset) || 0}
       onSort={(sort) => set({ sort: sort.by, up: sort.descending ? undefined : "1" })}
       onPage={(offset) => update({ offset: String(offset) })} empty={search && (pivot || params.risk) ? "No files match. Other filters above are still on." : "No files match."} />

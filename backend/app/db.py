@@ -214,7 +214,13 @@ CREATE TABLE old_accounts (
 );
 CREATE INDEX idx_files_owner ON files(owner_email);
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6]
+SCHEMA_V7 = """
+CREATE TABLE kept_public (
+    file_id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7]
 
 
 class DatabaseError(Exception):

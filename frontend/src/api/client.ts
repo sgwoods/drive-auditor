@@ -163,6 +163,8 @@ export interface DriveFile {
   risk: number;
   reasons: string[];
   on_fix_list: boolean;
+  /** Marked as public on purpose, itself or through a folder above. */
+  kept: "self" | "above" | null;
   permissions: Permission[];
   /** Only when listing one folder: how this item's access differs from that folder's. */
   differs?: Difference | null;
@@ -192,6 +194,21 @@ export interface Share {
   closed: boolean;
   max_risk: number;
   on_fix_list: boolean;
+  kept: boolean;
+}
+/** A folder where public access starts, or that directly holds files with links of their own. */
+export interface PublicFolder {
+  id: string;
+  name: string;
+  path: string;
+  mime_type: string;
+  owned_by_me: boolean;
+  owner_email: string | null;
+  can_share: boolean;
+  starts_here: boolean;
+  own_links: number;
+  public_files: number;
+  editable: number;
 }
 export interface Person {
   value: string;

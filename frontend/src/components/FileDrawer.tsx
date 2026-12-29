@@ -1,4 +1,4 @@
-import { ExternalLink, FolderOpen, Wrench, X } from "lucide-react";
+import { ExternalLink, FolderOpen, Globe, Wrench, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
@@ -47,10 +47,15 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
         <div className="flex flex-wrap gap-2">
           {file.can_share && file.permissions.some((p) => p.type === "anyone")
             && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [file.id] }} />}
+          {(file.kept === "self" || (!file.kept && file.permissions.some((p) => p.type === "anyone"))) && <Button
+            onClick={() => change("/public-on-purpose", "POST", { ids: [file.id], kept: !file.kept }, file.kept ? "No longer marked as public on purpose."
+              : "Marked as public on purpose. Link changes will leave it alone.")}><Globe size={14} />{file.kept ? "Not on purpose" : "Public on purpose"}</Button>}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
             : <><Planned action="leave" />{!file.is_folder && <ActionButton action="ownCopy" request={{ action: "copy", file_ids: [file.id] }} />}</>}
         </div>
+        {file.kept && <p className="mt-2 text-soft">{file.kept === "self" ? "You marked this" : "It's inside a folder you marked"} as public on
+          purpose, so link changes leave it alone.</p>}
 
         <h3 className="mb-2 mt-6 font-semibold">Risk <RiskBadge value={file.risk} /></h3>
         {file.reasons.length ? <ul className="list-disc space-y-1 pl-5">{file.reasons.map((reason) =>

@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, sync
+from . import copies, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -154,6 +154,13 @@ def _why_not(row: sqlite3.Row, account: str, conn: sqlite3.Connection) -> str | 
     return None
 
 
+def _kept(conn: sqlite3.Connection, found: dict[str, dict[str, sqlite3.Row]]) -> dict[tuple[str, str], str]:
+    """Where links start that the owner marked as public on purpose, or that something marked depends on."""
+    kept = {row[0] for row in conn.execute(search.KEPT)}
+    return {(row["source_file_id"], row["permission_id"]): "kept" if row["source_file_id"] in kept else "holds_kept"
+            for file_id in kept for row in found.get(file_id, {}).values() if row["type"] == "anyone"}
+
+
 def plan(conn: sqlite3.Connection, request: Request) -> str:
     """Save a dry run and return its id. It replaces any earlier dry run that was never confirmed."""
     _check(request)
@@ -169,7 +176,7 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
     who = request.emails or [request.domain or rows[0]["email_address"] or rows[0]["domain"]]
     account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
     items, active = [], 0
-    blocked: dict[tuple[str, str], str | None] = {}
+    blocked: dict[tuple[str, str], str | None] = {**_kept(conn, found)}
     for row in sorted(rows, key=lambda row: (row["depth"], row["full_path"] or "")):
         key = (row["source_file_id"], row["permission_id"])
         if key not in blocked:

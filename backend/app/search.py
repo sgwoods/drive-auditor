@@ -35,10 +35,15 @@ PEOPLE = ("(SELECT COUNT(DISTINCT " + PERSON + ") FROM permissions p WHERE p.fil
 OPEN_TO = PEOPLE.format(extra=" AND p.deleted = 0")
 PEOPLE_AT = PEOPLE.format(extra=" AND +p.domain = ?")
 
+# What the owner marked as public on purpose, with everything inside marked folders.
+KEPT = ("WITH RECURSIVE kept(id) AS (SELECT file_id FROM kept_public UNION"
+        " SELECT c.file_id FROM kept JOIN file_parents c ON c.parent_id = kept.id) SELECT id FROM kept")
+
 STATES = {
     "public": ANYONE.format(extra=""),
     "public-edit": ANYONE.format(extra=WRITERS),
     "findable": ANYONE.format(extra=" AND p.allow_file_discovery = 1"),
+    "on-purpose": f"f.id IN ({KEPT})",
     "external": EXTERNAL,
     "shared": "f.shared = 1",
     "private": "f.shared = 0 AND f.permissions_known = 1",

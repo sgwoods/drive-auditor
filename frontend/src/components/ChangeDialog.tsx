@@ -16,6 +16,8 @@ export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | 
 
 type Skipped = Job["skipped"][number];
 function whyNot({ reason, owner, owned_by_me }: Skipped): string {
+  if (reason === "kept") return "You marked this as public on purpose, or it's inside something you marked.";
+  if (reason === "holds_kept") return "Something inside is marked as public on purpose, and would lose its link too.";
   if (reason === "own_access") return "Your own access depends on this, so changing it could lock you out.";
   if (reason === "shared_drive") return "This comes from a shared drive. Its managers can change it.";
   if (owned_by_me) return "Google won't let you change this.";
@@ -164,7 +166,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{job.problems.map((item, at) => <li key={at} className="[overflow-wrap:anywhere]">
             <strong>{item.name}</strong> {item.message ?? RESULT[item.status]}</li>)}</ul></div>}
-        {job.skipped.length > 0 && <div className="mt-3"><p className="font-medium">You can't change {count(job.skipped.length)} of these</p>
+        {job.skipped.length > 0 && <div className="mt-3"><p className="font-medium">{plural(job.skipped.length, "place")} {preview ? "would stay" : "stayed"} the same</p>
           <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{job.skipped.map((item) => <li key={`${item.file_id} ${item.reason}`}
             className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
             <span className="block text-soft">{whyNot(item)}</span></li>)}</ul></div>}

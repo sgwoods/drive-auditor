@@ -212,6 +212,50 @@ def type_folders(conn: sqlite3.Connection, kind: str, *, owned_only: bool = Fals
         {**dict(row), "name": row["name"] or SECTIONS.get(row["folder_id"], ("Elsewhere",))[0]} for row in rows]}
 
 
+def public_folders(conn: sqlite3.Connection, *, owned_only: bool = False, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """Folders where public access starts, or that directly hold files with a public link of their own.
+
+    A folder that is only public because of the folder above isn't listed, because it is fixed there.
+    """
+    parents: dict[str, list[str]] = {}
+    for file_id, parent_id in conn.execute("SELECT file_id, parent_id FROM file_parents"):
+        parents.setdefault(file_id, []).append(parent_id)
+    found: dict[str, dict[str, int]] = {}
+
+    def entry(folder: str) -> dict[str, int]:
+        return found.setdefault(folder, {"starts_here": 0, "own_links": 0, "public_files": 0, "editable": 0})
+
+    for row in conn.execute(
+            "SELECT f.id, f.is_folder, f.owned_by_me, MAX(p.source_file_id = f.id) AS starts,"
+            " MAX(p.role IN ('writer', 'fileOrganizer', 'organizer')) AS edit FROM permissions p JOIN files f ON f.id = p.file_id"
+            f" WHERE p.type = 'anyone' AND p.deleted = 0 AND f.id NOT IN ({search.KEPT}) GROUP BY f.id"):
+        if row["is_folder"]:
+            if row["starts"]:
+                entry(row["id"])["starts_here"] = 1
+            continue
+        if row["starts"]:
+            for parent in parents.get(row["id"], ()):
+                entry(parent)["own_links"] += 1
+        above, queue = set(), [row["id"]]
+        while queue:
+            for parent in parents.get(queue.pop(), ()):
+                if parent not in above:
+                    above.add(parent)
+                    queue.append(parent)
+        for folder in above:
+            entry(folder)["public_files"] += 1
+            entry(folder)["editable"] += row["edit"]
+    found = {folder: counts for folder, counts in found.items() if counts["starts_here"] or counts["own_links"]}
+    rows = [{**dict(row), **found[row["id"]]} for row in conn.execute(
+        "SELECT id, name, full_path AS path, mime_type, owned_by_me, owner_email, can_share FROM files"
+        " WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(found)),)) if row["owned_by_me"] or not owned_only]
+    rows.sort(key=lambda row: (-row["public_files"], -row["own_links"], search.fold(row["path"]), row["id"]))
+    for row in rows:
+        for key in ("starts_here", "owned_by_me", "can_share"):
+            row[key] = bool(row[key])
+    return {"total": len(rows), "items": rows[offset:offset + limit]}
+
+
 def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
     if row is None:
@@ -252,6 +296,8 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
             "external": bool(p["external"]), "closed": bool(p["deleted"]), "source_id": p["source_file_id"],
             "source_name": p["source_name"], "source_path": p["source_path"],
         })
+    kept = {row[0]: "self" if row[1] else "above" for row in conn.execute(
+        f"SELECT id, id IN (SELECT file_id FROM kept_public) FROM ({search.KEPT}) WHERE id IN ({marks})", ids)}
     marked = {row[0] for row in conn.execute(
         f"SELECT value FROM fix_list WHERE kind = 'file' AND value IN ({marks})", ids)}
     return [{
@@ -261,7 +307,7 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
         "permissions_known": bool(row["permissions_known"]), "size": row["size_bytes"],
         "modified": row["modified_time"], "created": row["created_time"], "link": _safe_link(row["web_view_link"]),
         "risk": row["risk_score"], "reasons": json.loads(row["risk_reasons"] or "[]"),
-        "on_fix_list": row["id"] in marked, "permissions": access[row["id"]],
+        "on_fix_list": row["id"] in marked, "kept": kept.get(row["id"]), "permissions": access[row["id"]],
     } for row in rows]
 
 
@@ -270,9 +316,9 @@ def _safe_link(link: str | None) -> str | None:
 
 
 def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = None, owned_only: bool = False,
-           external_only: bool = False, email: str | None = None, domain: str | None = None,
+           external_only: bool = False, email: str | None = None, domain: str | None = None, kept: bool | None = None,
            limit: int = 50, offset: int = 0) -> dict[str, Any]:
-    """Shares grouped by where they start, so one shared folder is one row."""
+    """Shares grouped by where they start, so one shared folder is one row. `kept` picks those public on purpose, or the rest."""
     conditions = ["p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
     values: list[Any] = list(types)
     if email:
@@ -286,6 +332,8 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
         conditions.append(search.EXTERNAL_PERMISSION)
     if owned_only:
         conditions.append("s.owned_by_me = 1")
+    if kept is not None:
+        conditions.append(f"s.id {'' if kept else 'NOT '}IN ({search.KEPT})")
     where = " AND ".join(conditions)
     body = (" FROM permissions p JOIN files f ON f.id = p.file_id JOIN files s ON s.id = p.source_file_id"
             f" WHERE {where} GROUP BY p.source_file_id, p.permission_id")
@@ -295,6 +343,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
         " p.domain, p.display_name AS person, MAX(p.allow_file_discovery) AS findable, s.name, s.full_path AS path,"
         " s.is_folder, s.mime_type, s.owned_by_me, s.can_share, s.owner_email, s.web_view_link,"
         " MAX(p.deleted) AS closed, COUNT(*) AS item_count, MAX(f.risk_score) AS max_risk, SUM(f.risk_score >= 50) AS high_risk_count,"
+        " EXISTS (SELECT 1 FROM kept_public k WHERE k.file_id = s.id) AS kept,"
         f" EXISTS (SELECT 1 FROM fix_list x WHERE x.kind = 'file' AND x.value = s.id) AS on_fix_list{body}"
         " ORDER BY max_risk DESC, item_count DESC, fold(s.full_path), p.permission_id LIMIT ? OFFSET ?",
         (*values, limit, offset)).fetchall()
@@ -302,7 +351,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
     for row in rows:
         item = dict(row)
         item["link"] = _safe_link(item.pop("web_view_link"))
-        for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list"):
+        for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list", "kept"):
             item[key] = bool(item[key])
         items.append(item)
     return {"total": total, "items": items}

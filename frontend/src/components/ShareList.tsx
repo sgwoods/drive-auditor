@@ -7,21 +7,27 @@ import { href } from "../lib/route";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { ActionButton } from "./Actions";
+import { PickBar, usePicked } from "./PickBar";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 /** Shares grouped by the folder or file they start from, so one change covers each row. */
-export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, onePerson = false, empty }: {
+export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, onePerson = false, pick = false, empty }: {
   path: "/links" | "/shares"; query: Params; offset?: number; onPage?: (offset: number) => void; limit?: number;
-  onePerson?: boolean; empty: string;
+  onePerson?: boolean; /** Offer ticks, for links open to anyone. */ pick?: boolean; empty: string;
 }) {
   const [open, setOpen] = useState<string>();
   const change = useChange();
   const state = useData<Page<Share>>(path, { ...query, limit, offset });
+  const picked = usePicked(query, state.data?.total);
   return <Card className="overflow-hidden">
+    {pick && state.data && <PickBar<Share> path={path} query={query} total={state.data.total} idOf={(share) => share.source_id}
+      noun="link" picked={picked} kept={query.kept === "true"} />}
     <Loaded state={state}>
       {!state.data?.items.length ? <Message title={empty} /> : <ul>
         {state.data.items.map((share) => { const key = `${share.source_id} ${share.permission_id}`; return <li key={key}
           className="border-b border-line last:border-0"><div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+          {pick && <input type="checkbox" aria-label={`Select ${share.name}`} checked={picked.ids.has(share.source_id)}
+            onChange={() => picked.toggle(share.source_id)} />}
           <RiskBadge value={share.max_risk} />
           <HoverCard id={share.source_id} className="min-w-0 flex-1 basis-64">
             <ItemName id={share.source_id} name={share.name} mime={share.mime_type} isFolder={share.is_folder}
@@ -35,6 +41,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
                 : onePerson ? roleText[share.role].replace(/^./, (first) => first.toUpperCase())
                 : share.type === "anyone" ? `Anyone ${roleText[share.role]}` : `${who(share)} ${roleText[share.role]}`}</p>
             {share.findable && <p className="text-xs text-mid">Can be found by searching</p>}
+            {share.kept && <p className="text-xs text-accent">Public on purpose</p>}
             {!share.can_share && <p className="text-xs text-soft">You can't change this sharing</p>}
           </div>
           <div className="basis-32 text-right">

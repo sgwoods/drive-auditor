@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query
+from pydantic import BaseModel, Field
 
 from .. import collections, queries
-from ..deps import Reader
+from ..auth import now_utc
+from ..deps import Reader, Slug, writer
 
 router = APIRouter(prefix="/api")
 Limit = Annotated[int, Query(ge=1, le=200)]
@@ -67,8 +69,31 @@ def file_detail(file_id: str, conn: Reader) -> dict[str, Any]:
 
 @router.get("/links")
 def links(conn: Reader, type: Literal["anyone", "domain"] = "anyone", role: Role | None = None,
-          owned_only: bool = False, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
-    return queries.shares(conn, types=[type], role=role, owned_only=owned_only, limit=limit, offset=offset)
+          owned_only: bool = False, kept: bool | None = None, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.shares(conn, types=[type], role=role, owned_only=owned_only, kept=kept, limit=limit, offset=offset)
+
+
+@router.get("/public-folders")
+def public_folders(conn: Reader, owned_only: bool = False, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.public_folders(conn, owned_only=owned_only, limit=limit, offset=offset)
+
+
+class Kept(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    kept: bool
+
+
+@router.post("/public-on-purpose", status_code=204)
+def keep_public(body: Kept, slug: Slug) -> None:
+    """A local note that link changes leave these alone. It doesn't share anything."""
+    with writer(slug) as conn:
+        for file_id in body.ids:
+            if not body.kept:
+                conn.execute("DELETE FROM kept_public WHERE file_id = ?", (file_id,))
+            elif conn.execute("SELECT 1 FROM files WHERE id = ?", (file_id,)).fetchone():
+                conn.execute("INSERT OR IGNORE INTO kept_public (file_id, created_at) VALUES (?, ?)", (file_id, now_utc()))
+            else:
+                raise HTTPException(404, "This file is not in the last sync.")
 
 
 @router.get("/shares")

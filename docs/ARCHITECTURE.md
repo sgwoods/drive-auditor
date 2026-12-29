@@ -48,6 +48,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `collections`, `collection_files`, `fix_list` | Your notes about files |
 | `copies` | Which copy came from which original |
 | `old_accounts` | Your checklist of accounts to close |
+| `kept_public` | What you marked as public on purpose |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 
 Your notes and the change history can't be read again from Google, which is why they are backed up.

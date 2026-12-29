@@ -54,6 +54,7 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
 | Own copies | Not covered | Job type `copy_files`, through the same plan, confirm, backup and history. Copies keep their folders under one archive folder | The owner wants to keep files that sit in accounts nobody uses, and not lose track of them. |
 | Lost answers | Retry | A copy or a new folder is never asked for twice. The job pauses, and looks for the first one before going on | A retry could leave two copies. |
+| Public on purpose | Not covered | `kept_public`. Plans that change links skip marked items, everything inside them, and any folder link they depend on | Bulk clean-up needs a way to leave some things public. |
 | Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
 | Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves, leaving a share | |
 

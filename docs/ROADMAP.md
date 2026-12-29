@@ -11,8 +11,9 @@
 ## Phase 3
 
 **Works now:** turn off link sharing, and remove or lower a person's or domain's access, on anything Google lets your account
-manage. Save own copies of files other people own into one archive folder, with a record of each original. Keep a private checklist
-of old accounts to close.
+manage. Clean up public links and folders in bulk, and mark what should stay public. Save own
+copies of files other people own into one archive folder, with a record of each original. Keep a private checklist of old
+accounts to close.
 
 **Planned:**
 

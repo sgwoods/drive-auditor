@@ -124,6 +124,35 @@ def test_owners_are_never_part_of_a_plan(synced):
     assert all(row["old_role"] != "owner" for row in found.values())
 
 
+def keep(conn, *file_ids):  # noqa: F811
+    conn.executemany("INSERT INTO kept_public (file_id, created_at) VALUES (?, '')", [(file_id,) for file_id in file_ids])
+
+
+def test_what_is_public_on_purpose_is_left_alone(synced, drive):
+    keep(synced, "ticket")
+    job_id = remediation.plan(synced, link_off("trip", "letter"))
+    found = items(synced, job_id)
+    assert (found["ticket"]["action"], found["ticket"]["skip_reason"]) == ("skip", "kept")
+    assert found["trip"]["action"] == "delete_permission"  # The ticket has its own link, so it doesn't need the folder's.
+    run(synced, drive, job_id)
+    assert has(drive, "ticket", LINK_EDIT) and not has(drive, "beach", ANYONE)
+
+
+def test_a_folder_keeps_its_link_while_something_inside_needs_it(synced):
+    keep(synced, "beach")
+    found = items(synced, remediation.plan(synced, link_off("trip")))
+    assert {file_id: row["skip_reason"] for file_id, row in found.items()} == {
+        **dict.fromkeys(("trip", "photos", "beach", "map", "lees"), "holds_kept"), "ticket": None}
+    # Marks are about links. People can still be removed.
+    assert items(synced, remediation.plan(synced, Request("remove", emails=["sam@partner.example"])))["trip"]["action"] == "delete_permission"
+
+
+def test_a_marked_folder_covers_everything_inside(synced):
+    keep(synced, "trip")
+    found = items(synced, remediation.plan(synced, link_off("trip")))
+    assert {row["skip_reason"] for row in found.values()} == {"kept"} and "ticket" in found
+
+
 # Changing
 
 def test_link_sharing_ends_everywhere_it_was_shown_to(synced, drive):
@@ -681,3 +710,27 @@ def test_old_accounts_follow_what_is_copied_and_removed(api, drive):
     assert (row(LEE)["closed_at"], row(LEE)["note"]) == (None, "Ask")
     assert api.delete("/api/old-accounts", params=params).status_code == 204
     assert api.delete("/api/old-accounts", params=params).status_code == 404
+
+
+def test_public_folders_and_marks(api, drive):
+    def folders(**params):
+        return {row["id"]: (row["starts_here"], row["own_links"], row["public_files"], row["editable"])
+                for row in api.get("/api/public-folders", params=params).json()["items"]}
+    # Photos is only public because of the trip folder, so it's fixed there and isn't listed.
+    everything = {"trip": (True, 1, 4, 1), "shared": (True, 0, 1, 0)}
+    assert folders() == everything
+    assert set(folders(owned_only=True)) == {"trip"}
+
+    def mark(kept, *ids):
+        return api.post("/api/public-on-purpose", json={"ids": ids, "kept": kept}).status_code
+
+    def links(**params):
+        return {row["source_id"] for row in api.get("/api/links", params=params).json()["items"]}
+    before = links()
+    assert mark(True, "gone") == 404 and mark(True, "ticket") == 204
+    assert folders()["trip"] == (True, 0, 3, 0)
+    assert links(kept=True) == {"ticket"} and links(kept=False) == before - {"ticket"}
+    assert mark(True, "trip") == 204 and "trip" not in folders()
+    assert [api.get(f"/api/files/{file_id}").json()["kept"] for file_id in ("trip", "beach", "letter")] == ["self", "above", None]
+    assert api.get("/api/files", params={"search": "is:on-purpose"}).json()["total"] == 6
+    assert mark(False, "trip", "ticket") == 204 and folders() == everything

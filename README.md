@@ -43,7 +43,7 @@ While the app's publishing status is "Testing", Google ends each sign-in after 7
 | Types | How many images, PDFs, documents and so on you have, and which folders hold them |
 | Collections | Related items gathered from several searches, wherever they are, so you can review them together |
 | People | Everyone given access, by person or domain, how far you trust them, and your own groups such as Family |
-| Links | Public and organization-wide links, grouped by where the sharing starts |
+| Links | Public and organization-wide links, grouped by where the sharing starts, and the folders that hold public files |
 | Fix list | What you want to deal with |
 | Old accounts | A private checklist for accounts you want to close |
 | History | Every change made to sharing and every copy, with a download for spreadsheets |
@@ -87,6 +87,18 @@ than the item you chose. After you confirm, it saves an encrypted backup, reads 
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
 There is no undo button. History keeps who had what access, so you can share again in Drive.
+
+## Cleaning up public links in bulk
+
+On **Links**, tick the rows you want, or use **Select all**, then choose **Stop link sharing**. One preview covers everything you
+ticked, up to 500 at a time.
+
+**Folders with public files** lists folders that are public themselves, and private folders that hold files with their own public
+link. Stopping link sharing on a folder covers everything inside it.
+
+If something should stay public, mark it **Public on purpose**. Link changes then leave it alone, along with everything inside it. If
+its link comes from a folder above, that folder's link stays too, and the preview says why. The mark is a note on this Mac and
+shares nothing by itself.
 
 ## Keeping copies and closing old accounts
 
