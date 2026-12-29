@@ -26,6 +26,8 @@ function whyNot({ reason, owner, owned_by_me }: Skipped): string {
   if (reason === "others_folder") return `You own this, but the access comes from ${owner ? `a folder owned by ${owner}` : "someone else's folder"}. Choose Everything I can change to include it.`;
   if (reason === "kept") return "You marked this as public on purpose, or it's inside something you marked.";
   if (reason === "holds_kept") return "Something inside is marked as public on purpose, and would lose its link too.";
+  if (reason === "own_address") return "This is one of your own addresses, so your access stays.";
+  if (reason === "own_unclear") return "Google doesn't show which of these people is you, so this is left alone.";
   if (reason === "own_access") return "Your own access depends on this, so changing it could lock you out.";
   if (reason === "shared_drive") return "This comes from a shared drive. Its managers can change it.";
   if (owned_by_me) return "Google won't let you change this.";

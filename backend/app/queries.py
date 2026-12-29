@@ -101,7 +101,7 @@ def _inside(parent_id: str) -> tuple[str, tuple]:
 
 def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str | None = None,
           text: str = "", risk_min: int = 0, anyone_only: bool = False, owned_only: bool = False,
-          external_only: bool = False, email: str | None = None, domain: str | None = None,
+          external_only: bool = False, email: str | None = None, domain: str | None = None, people: list[str] | None = None,
           source_id: str | None = None, permission_id: str | None = None,
           only: tuple[str, list[object]] | None = None, sort: str = "risk", descending: bool = True, limit: int = 50, offset: int = 0) -> dict[str, Any]:
     check_groups(conn, text)
@@ -120,6 +120,10 @@ def files(conn: sqlite3.Connection, *, parent_id: str | None = None, under: str 
     if only:
         conditions.append(f"f.id IN ({only[0]})")
         values.extend(only[1])
+    if people:
+        condition, found = search.owned_or_open(people)
+        conditions.append(f"({condition})")
+        values.extend(found)
     if risk_min:
         conditions.append("f.risk_score >= ?")
         values.append(risk_min)
@@ -317,6 +321,8 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
     for p in conn.execute(
             f"SELECT p.*, s.name AS source_name, s.full_path AS source_path, ({search.EXTERNAL_PERMISSION}) AS external,"
             " p.email_address IN (SELECT email FROM old_accounts) AS old,"
+            " (p.permission_id = (SELECT my_permission_id FROM sync_state) OR p.email_address IN"
+            " (SELECT value FROM trusted_identities WHERE label = 'self')) AS mine,"
             f" {search.PERSON} AS person FROM permissions p LEFT JOIN files s ON s.id = p.source_file_id"
             f" WHERE p.file_id IN ({marks}) ORDER BY p.deleted, p.type != 'anyone', {ROLE_RANK} DESC,"
             " p.email_address", ids):
@@ -324,7 +330,7 @@ def _with_access(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict
             "permission_id": p["permission_id"], "type": p["type"], "role": p["role"],
             "email": p["email_address"], "domain": p["domain"], "name": p["display_name"], "person": p["person"],
             "findable": bool(p["allow_file_discovery"]), "expires": p["expiration_time"],
-            "external": bool(p["external"]), "closed": bool(p["deleted"]), "old": bool(p["old"]), "source_id": p["source_file_id"],
+            "external": bool(p["external"]), "closed": bool(p["deleted"]), "old": bool(p["old"]), "mine": bool(p["mine"]), "source_id": p["source_file_id"],
             "source_name": p["source_name"], "source_path": p["source_path"],
         })
     kept = {row[0]: "self" if row[1] else "above" for row in conn.execute(
@@ -353,12 +359,15 @@ def _safe_link(link: str | None) -> str | None:
 
 
 def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = None, owned_only: bool = False,
-           external_only: bool = False, email: str | None = None, domain: str | None = None, kept: bool | None = None,
+           external_only: bool = False, email: str | None = None, emails: list[str] | None = None, domain: str | None = None, kept: bool | None = None,
            limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """Shares grouped by where they start, so one shared folder is one row. `kept` picks those public on purpose, or the rest."""
     conditions = ["p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
     values: list[Any] = list(types)
-    if email:
+    if emails:
+        conditions.append("p.email_address IN (SELECT value FROM json_each(?))")
+        values.append(json.dumps([each.strip().lower() for each in emails]))
+    elif email:
         conditions.append(f"p.email_address IN ({search.SAME_PERSON})")
         values += [email.lower()] * 2
     for column, value in (("role", role), ("domain", domain)):
@@ -509,9 +518,13 @@ def _suggest_links(conn: sqlite3.Connection, items: list[dict[str, Any]]) -> Non
         keys.setdefault(row["email"], set()).update(found)
         for key in found:
             alike.setdefault(key, set()).add(row["email"])
+    apart: dict[str, set[str]] = {}
+    for row in conn.execute("SELECT email, other FROM not_same UNION SELECT other, email FROM not_same"):
+        apart.setdefault(row[0], set()).add(row[1])
     for item in items:
         own = set(item["addresses"])
-        item["suggested"] = sorted({other for address in own for key in keys.get(address, ()) for other in alike[key]} - own)[:5]
+        item["suggested"] = sorted({other for address in own for key in keys.get(address, ()) for other in alike[key]}
+                                   - own - {other for address in own for other in apart.get(address, ())})[:5]
 
 
 def fix_list(conn: sqlite3.Connection) -> list[dict[str, Any]]:

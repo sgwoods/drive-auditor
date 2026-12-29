@@ -66,7 +66,7 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 ## Known limits
 
 - The file listing uses Drive's default search. Shared drive files the account has never opened may be missing.
-- Only the account's own address is trusted at first, so every other person counts as external until they are marked as trusted on the People page.
+- Only the account's own addresses are trusted at first, so every other person counts as external until they are marked as trusted on the People page.
 
 ## Open design questions
 

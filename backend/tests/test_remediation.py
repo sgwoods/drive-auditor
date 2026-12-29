@@ -228,7 +228,7 @@ def test_your_own_way_in_is_never_removed(synced, drive):
     found = items(synced, remediation.plan(synced, link_off("only-by-link")))
     assert found["only-by-link"]["skip_reason"] == "own_access"
     found = items(synced, remediation.plan(synced, Request("remove", permission_id="p-me-too", file_ids=["open-theirs"])))
-    assert found["open-theirs"]["skip_reason"] == "own_access"
+    assert found["open-theirs"]["skip_reason"] == "own_address"
     job_id = remediation.plan(synced, link_off("open-theirs"))
     del drive.direct["open-theirs"]["p-me-too"]  # Lee took it away after the preview.
     run(synced, drive, job_id)
@@ -987,3 +987,104 @@ def test_many_ticked_items_can_be_planned_together(api, drive):
     shown = api.post("/api/jobs/plan", json={"action": "copy", "file_ids": [f"n{number}" for number in range(1200)]})
     assert shown.status_code == 201 and shown.json()["total"] == 1200
     assert api.post("/api/jobs/plan", json={"action": "copy", "file_ids": ["x"] * 5001}).status_code == 422
+
+
+def test_copying_leaves_out_what_the_persons_other_addresses_own(synced, drive):
+    old, new = "pat@school.example", "pat@home.example"
+    drive.add("album", user(old), parent=None, owner="docs@school.example", folder=True, name="Album")
+    drive.add("schools", parent="album", owner="docs@school.example", name="School's")
+    drive.add("still-hers", parent="album", owner=new, name="Still Pat's")
+    drive.add("olds", parent=None, owner=old, name="Old one")
+    full(synced, client=drive)
+    synced.executemany("INSERT INTO linked_addresses (email, main) VALUES (?, ?)", [(old, new), (new, new)])
+
+    def chosen(**choice):
+        return set(items(synced, remediation.plan(synced, copy(**choice))))
+    assert chosen(reach=True, emails=[old]) == chosen(reach=True, domain="school.example") == {"schools", "olds"}
+    assert chosen(reach=True, emails=[old, new], skip_owners=[new]) == {"schools", "olds"}
+    assert chosen(reach=True, emails=[old, new]) == {"schools", "olds", "still-hers"}  # Picked, so it's included.
+    assert chosen(file_ids=["album"], skip_owners=[new]) == {"schools"}
+    assert chosen(file_ids=["album", "still-hers"], skip_owners=[new]) == {"schools", "still-hers"}
+    with pytest.raises(JobError, match="Choose"):
+        remediation.plan(synced, Request("remove", emails=[old], skip_owners=[new]))
+
+
+ALIAS = {**user("me@other-name.example", "writer"), "id": "p-me-too"}  # Another address of the same Google account.
+
+
+def test_every_address_of_this_account_is_recognised_and_kept(synced, drive):
+    before = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]]))
+    drive.add("theirs", ALIAS, SAM, parent=None, owner=LEE, name="Theirs")
+    drive.add("their-folder", ALIAS, SAM, parent=None, owner=LEE, folder=True, name="Folder")
+    drive.add("deep", parent="their-folder", owner=LEE, name="Deep")
+    full(synced, client=drive)
+    assert before
+    assert synced.execute("SELECT label, level FROM trusted_identities WHERE value = 'me@other-name.example'").fetchone()[:] == ("self", "trusted")
+    alias = ALIAS["emailAddress"]
+    everything = [Request("remove", emails=[alias]), Request("remove", domain="other-name.example"),
+                  Request("change_role", new_role="reader", emails=[alias]), Request("remove", emails=[alias], file_ids=["theirs", "their-folder", "deep"]),
+                  Request("remove", permission_id="p-me-too", file_ids=["theirs"])]
+    for request in everything:
+        found = items(synced, remediation.plan(synced, request))
+        assert found and {row["skip_reason"] for row in found.values()} == {"own_address"}, request
+    job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["theirs", "their-folder"]))
+    run(synced, drive, job_id)
+    assert not has(drive, "theirs", SAM) and has(drive, "theirs", ALIAS) and has(drive, "deep", ALIAS)
+
+
+def test_the_account_is_checked_again_in_drive_before_each_change(synced, drive):
+    drive.add("theirs", ALIAS, SAM, parent=None, owner=LEE, name="Theirs")
+    full(synced, client=drive)
+    # As an older version left it: the alias looks like anyone else's address.
+    synced.execute("DELETE FROM trusted_identities WHERE value = ?", (ALIAS["emailAddress"],))
+    synced.execute("UPDATE sync_state SET my_permission_id = 'p-unknown'")
+    job_id = remediation.plan(synced, Request("remove", emails=[ALIAS["emailAddress"]]))
+    assert items(synced, job_id)["theirs"]["action"] == "skip"  # Nobody on the file is known to be the owner.
+    synced.execute("UPDATE job_items SET status = 'pending', action = 'delete_permission', skip_reason = NULL WHERE job_id = ?", (job_id,))
+    run(synced, drive, job_id)
+    assert drive.changed == [] and statuses(synced, job_id) == {"theirs": "skipped"}
+
+
+def test_nobody_is_removed_when_any_of_them_could_be_the_owner(synced, drive):
+    unknown = {**user("someone@unknown.example", "writer")}
+    drive.add("unclear", unknown, SAM, parent=None, owner=LEE, name="Unclear")
+    drive.add("by-link", LINK_EDIT, SAM, parent=None, owner=LEE, name="By link")
+    full(synced, client=drive)
+    found = items(synced, remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]])))
+    assert (found["unclear"]["skip_reason"], found["by-link"]["skip_reason"]) == ("own_unclear", None)
+
+
+def test_an_upgrade_learns_the_account_without_asking_google(api, drive):
+    from app import db, own
+    drive.direct["letter"]["p-me"] = {**user("me@other-name.example"), "id": "p-me"}
+    drive.add("theirs", {**ALIAS, "id": "p-me"}, parent=None, owner=LEE, name="Theirs")
+    tasks.run_sync("me", "full")
+    conn = db.connect(config.db_path("me"))
+    conn.execute("DELETE FROM trusted_identities WHERE value = 'me@other-name.example'")
+    conn.execute("UPDATE sync_state SET my_permission_id = NULL")
+    deps._prepared.clear()
+    mine = api.get("/api/people/mine").json()
+    assert mine == [{"email": "me@example.com", "fixed": True}, {"email": "me@other-name.example", "fixed": True}]
+    assert own.load(conn).permission_id == "p-me"
+    assert api.delete("/api/people/mine", params={"email": "me@other-name.example"}).status_code == 409
+    conn.close()
+
+
+def test_naming_an_address_of_another_account_as_your_own(api, drive):
+    work, sam = "me@work.example", SAM["emailAddress"]
+    drive.add("notes", user(work), name="Notes")
+    drive.add("only-other", user(work), LINK_EDIT, parent=None, owner=LEE, name="Only other")
+    tasks.run_sync("me", "full")
+    assert api.post("/api/people/links", json={"email": sam, "other": work}).status_code == 204
+    assert api.post("/api/people/mine", json={"email": work}).status_code == 204
+    people = {row["value"]: row["addresses"] for row in api.get("/api/people").json()["items"]}
+    assert work not in people and people[sam] == [sam]  # Not part of someone else any more.
+    planned = api.post("/api/jobs/plan", json={"action": "remove", "emails": [work]}).json()
+    assert planned["total"] == 0 and {entry["reason"] for entry in planned["skipped"]} == {"own_address"}
+    assert {p["email"]: p["mine"] for p in api.get("/api/files/notes").json()["permissions"]} == {ME: True, work: True}
+    # It isn't this account's way in, so the link that is stays on.
+    planned = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["only-other"]}).json()
+    assert planned["skipped"][0]["reason"] == "own_access"
+    assert api.delete("/api/people/mine", params={"email": work}).status_code == 204
+    assert api.post("/api/old-accounts", json={"emails": [work], "exact": True}).status_code == 201
+    assert api.post("/api/people/mine", json={"email": work}).status_code == 409

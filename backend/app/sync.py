@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from . import own
 from .config import Settings
 from .drive_client import DriveError
 
@@ -84,6 +85,7 @@ def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
                 progress("files read", count)
         rebuild_paths(conn, root_id)
         rebuild_sources(conn)
+        own.learn(conn, client.my_permission_id())
         rescore(conn, settings)
         total = _count(conn)
         conn.execute(
@@ -137,6 +139,7 @@ def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings) 
                     needs_full |= _access(conn, file_id) != old_access
         rebuild_paths(conn, state["root_folder_id"])
         rebuild_sources(conn)
+        own.learn(conn, client.my_permission_id())
         rescore(conn, settings)
         total = _count(conn)
         conn.execute(

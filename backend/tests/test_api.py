@@ -207,17 +207,18 @@ def test_the_browser_always_checks_for_a_newer_build(api):
 
 
 def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
-    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.old_accounts, main.people, main.profiles)
+    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.old_accounts, main.people, main.plans, main.profiles)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/trusted", "/api/trusted/{identity_id}",
-        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge",
+        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge",
         "/api/fix-list", "/api/fix-list/{item_id}",
         "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/notices",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items",
-        "/api/collections/{collection_id}/group"}
+        "/api/collections/{collection_id}/group",
+        "/api/plans", "/api/plans/{plan_id}", "/api/plans/{plan_id}/steps/{step}", "/api/plans/{plan_id}/retire"}
 
 
 # Views
@@ -511,7 +512,8 @@ def test_several_addresses_can_be_one_person(api, drive):
     assert person["trust"]["level"] == "mostly" and [g["id"] for g in person["groups"]] == [group]
     assert work not in rows() and rows(search="patricia")[home]["file_count"] == 3
     everything = {"At home", "At work", "Both"}
-    assert found(api, f"with:{work}") == found(api, "", email=other) == found(api, "group:family") == everything
+    assert found(api, f"with:{work}") == {"At work", "Both"} and found(api, f"with:{work.split('@')[1]}") == {"At work", "Both"}
+    assert found(api, "with:patricia") == found(api, "", email=other) == found(api, "group:family") == everything
     assert api.get("/api/files/b").json()["risk"] == 10  # trust applies to every address
     assert "Both" not in found(api, "several:work.example")
     assert {p["person"] for p in api.get("/api/files/both").json()["permissions"]} == {ME, home}
@@ -882,3 +884,45 @@ def test_renaming_a_group_keeps_filters_and_collections_working(api):
     assert api.put(f"/api/groups/{group}", json={"name": "KIM+sam & co"}).status_code == 204  # Only the capitals change.
     assert api.put("/api/groups/999", json={"name": "Gone"}).status_code == 404
     assert api.put(f"/api/groups/{group}", json={"name": 'a"b'}).status_code == 422
+
+
+def test_saying_a_suggestion_is_someone_else(api, drive):
+    robin = {**user("robin@one.example"), "displayName": "Robin Lane"}
+    twin = {**user("robin.l@two.example"), "displayName": "Robin Lane"}
+    drive.files += [item("a", "A", permissions=(OWNER, robin)), item("b", "B", permissions=(OWNER, twin)),
+                    item("c", "C", permissions=(OWNER, user("jrobin@three.example")))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+
+    def alike(email="robin@one.example"):
+        return [p["value"] for p in api.get("/api/people/alike", params={"email": email}).json()]
+
+    def on_list():
+        return {row["value"]: row["suggested"] for row in api.get("/api/people", params={"search": "robin"}).json()["items"]}
+    assert alike() == ["robin.l@two.example", "jrobin@three.example"]  # The one that may be a surname comes last.
+    for other in alike():
+        assert api.post("/api/people/not-same", json={"email": "robin@one.example", "other": other}).status_code == 204
+    assert alike() == [] and "robin@one.example" not in alike("robin.l@two.example")
+    assert on_list()["robin@one.example"] == on_list()["robin.l@two.example"] == []
+    said = {"params": {"email": "robin@one.example"}}
+    assert api.get("/api/people/not-same", **said).json() == ["jrobin@three.example", "robin.l@two.example"]
+    assert api.delete("/api/people/not-same", params={**said["params"], "other": "jrobin@three.example"}).status_code == 204
+    assert alike() == ["jrobin@three.example"]
+    link = {"email": "robin@one.example", "other": "robin.l@two.example"}
+    assert api.post("/api/people/links", json=link).status_code == 204  # Changing your mind is fine.
+    assert "robin.l@two.example" not in api.get("/api/people/not-same", **said).json()
+    assert api.post("/api/people/not-same", json=link).status_code == 409
+
+
+def test_lists_and_searches_can_cover_only_some_addresses(api, drive):
+    old, new = "robin@school.example", "robin@home.example"
+    drive.files += [item("a", "Old one", permissions=(OWNER, user(old))), item("b", "New one", permissions=(OWNER, user(new))),
+                    {**item("c", "Theirs too", permissions=()), "ownedByMe": False, "owners": [{"emailAddress": new, "displayName": "Robin"}]}]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    assert api.post("/api/people/links", json={"email": new, "other": old}).status_code == 204
+
+    def shared(**params):
+        return {row["name"] for row in api.get("/api/shares", params=params).json()["items"]}
+    assert shared(email=old) == shared(emails=f"{old},{new}") == {"Old one", "New one"} and shared(emails=old) == {"Old one"}
+    assert found(api, "", people=old) == found(api, f"with:{old}") == found(api, "with:school.example") == {"Old one"}
+    assert found(api, "", people=f"{old},{new}") == {"Old one", "New one", "Theirs too"}
+    assert found(api, "owner:school.example") == found(api, f"owner:{old}") == set() and found(api, "owner:home.example") == {"Theirs too"}

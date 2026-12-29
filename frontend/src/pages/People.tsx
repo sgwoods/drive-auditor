@@ -1,8 +1,8 @@
-import { Archive, ChevronDown, ChevronRight, Plus, Wrench } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, ListChecks, Plus, Wrench } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Group, Page, Person } from "../api/client";
 import { ShareList } from "../components/ShareList";
-import { Addresses } from "../components/Addresses";
+import { Addresses, MyAddresses } from "../components/Addresses";
 import { PastAccessList, PastPeople } from "../components/PastPeople";
 import { GroupPicker } from "../components/GroupPicker";
 import { LEVELS, PeopleBar } from "../components/PeopleBar";
@@ -13,13 +13,25 @@ import { useChange, useData } from "../lib/data";
 import { plural, roleText } from "../lib/format";
 import { href, useRoute } from "../lib/route";
 
+const planLink = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-card px-3 py-1.5 font-medium hover:bg-hover";
+
 function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person: Person; groups: Group[]; open: boolean; onToggle: () => void;
   picked: boolean; onPick: () => void }) {
   const change = useChange();
   const [offset, setOffset] = useState(0);
   const [mine, setMine] = useState(false);
   const { trust, kind, value } = person;
-  const target = kind === "email" ? { emails: person.addresses.length ? person.addresses : [value] } : { domain: value };
+  const everyone = person.addresses.length ? person.addresses : [value];
+  // The addresses out of use come first, because those are the ones to clean up. The choice starts again when the addresses or marks change.
+  const marks = [...everyone, "|", ...person.old_addresses].join();
+  const [choice, setChoice] = useState<{ marks: string; emails: string[] }>();
+  const own = choice?.marks === marks ? choice.emails : undefined;
+  const emails = own ?? (person.old_addresses.length ? everyone.filter((email) => person.old_addresses.includes(email)) : everyone);
+  const several = kind === "email" && everyone.length > 1;
+  const choose = (email: string, on: boolean) => { setOffset(0); setChoice({ marks, emails: everyone.filter((each) => each === email ? on : emails.includes(each)) }); };
+  // Someone still has what their current addresses own, so copying leaves those files out until the owner picks the address.
+  const skipOwners = several ? everyone.filter((email) => own ? !own.includes(email) : !person.old_addresses.includes(email)) : [];
+  const target = kind === "email" ? { emails } : { domain: value };
   return <li className="border-b border-line last:border-0">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
       <input type="checkbox" aria-label={`Select ${person.name ?? value}`} checked={picked} onChange={onPick} />
@@ -48,17 +60,27 @@ function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person:
         onClick={() => change("/fix-list", "POST", { items: [{ kind, value }] }, `Added ${value} to your fix list.`)}>
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
     </div>
-    {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses key={person.name} person={person} />}<div className="mb-2 flex flex-wrap items-center
+    {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses key={person.name} person={person} />}
+      {several && <div role="group" aria-label="Which addresses" className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-card px-3 py-2">
+        <span className="font-medium">The list and buttons below cover</span>
+        {everyone.map((email) => <label key={email} className="inline-flex items-center gap-1.5"><input type="checkbox" checked={emails.includes(email)}
+          disabled={emails.length === 1 && emails[0] === email} onChange={(event) => choose(email, event.target.checked)} />{email}</label>)}
+        {skipOwners.length > 0 && <span className="w-full text-xs text-soft">Copying leaves out files owned by {skipOwners.join(", ")}.{!own && !person.old_addresses.length
+          && <>{" "}<button type="button" className="text-accent hover:underline" onClick={() => setChoice({ marks, emails: everyone })}>Include them</button></>}</span>}</div>}
+      <div className="mb-2 flex flex-wrap items-center
       justify-between gap-2"><span className="flex flex-wrap items-center gap-2"><span className="text-soft">Where this access starts</span>
         <Toggle on={mine} onChange={(on) => { setMine(on); setOffset(0); }}>Only what I own</Toggle></span><span className="flex flex-wrap gap-2">
-        {kind === "email" && person.old_addresses.length < person.addresses.length && <Button onClick={() => change("/old-accounts", "POST", target, `Added ${value} to your old accounts.`)}>
+        <a className={planLink} href={href("plans", { kind: kind === "email" ? "person" : "domain", value, plan: kind === "domain" ? "old-account" : undefined })}>
+          <ListChecks size={14} />Start a plan</a>
+        {kind === "email" && person.old_addresses.length < person.addresses.length && <Button onClick={() => change("/old-accounts", "POST", { emails: everyone }, `Added ${value} to your old accounts.`)}>
           <Archive size={14} />{person.addresses.length > 1 ? "Add all addresses to old accounts" : "Add to old accounts"}</Button>}
         {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
           request={{ action: "change_role", new_role: "reader", owned_only: mine, ...target }} />}
-        <ActionButton action="copyAll" request={{ action: "copy", reach: true, ...target }} />
+        <ActionButton action="copyAll" request={{ action: "copy", reach: true, skip_owners: skipOwners, ...target }} />
         <ActionButton action="removeMine" request={{ action: "remove", owned_only: true, ...target }} />
         <ActionButton action="removeEverywhere" request={{ action: "remove", ...target }} /></span></div>
-      <ShareList path="/shares" pick whose={target} query={{ [kind]: value, owned_only: mine }} onePerson={kind === "email" && person.addresses.length === 1} offset={offset} onPage={setOffset}
+      <ShareList path="/shares" pick whose={target} skipOwners={skipOwners}
+        query={{ ...(several ? { emails: emails.join() } : { [kind]: value }), owned_only: mine }} onePerson={kind === "email" && emails.length === 1} offset={offset} onPage={setOffset}
         empty={mine ? "Nothing you own is shared with them." : "No shares found."} />
       {kind === "email" && <PastAccessList email={value} title />}</div>}
   </li>;
@@ -109,6 +131,7 @@ export function People() {
     </div>
     {past ? <><p className="mb-3 text-soft">People whose access you removed with Drive Auditor, and what they could open before.</p>
       <PastPeople search={params.search} offset={offset} onPage={(next) => update({ offset: String(next) })} /></> : <>
+    <MyAddresses />
     <p className="mb-2 text-soft"><strong className="font-medium text-ink">A group holds people</strong>, so you can filter by them here and in Files. To gather files,
       use a <a className="text-accent hover:underline" href={href("collections")}>collection</a>.</p>
     <div role="group" aria-label="Groups" className="mb-4 flex flex-wrap items-center gap-2">
@@ -121,6 +144,7 @@ export function People() {
           <Button type="submit" disabled={!naming.trim()}>Add</Button><Button kind="quiet" onClick={() => setNaming(undefined)}>Cancel</Button></form>)}
       {chosen && <><a className="px-2 text-accent hover:underline" href={href("files", { search: `group:"${chosen.name}"` })}>
         Files shared with {chosen.name}</a>
+        <a className={planLink} href={href("plans", { kind: "group", value: String(chosen.id) })}><ListChecks size={14} />Start a plan</a>
         <ActionButton action="ownCopy" label="Copy files they own" request={{ action: "copy", group: chosen.name }} />
         <Button onClick={() => change("/old-accounts", "POST", { group: chosen.name }, `Added ${chosen.name} to your old accounts.`)}>
           <Archive size={14} />Add to old accounts</Button>

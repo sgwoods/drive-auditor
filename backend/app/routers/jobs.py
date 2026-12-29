@@ -33,6 +33,7 @@ class Plan(BaseModel):
     group: str | None = Field(default=None, max_length=40)
     owned_only: bool = False
     reach: bool = False
+    skip_owners: list[str] = Field(default=[], max_length=200)
 
 
 class Confirm(BaseModel):

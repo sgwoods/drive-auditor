@@ -77,7 +77,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
               : <span className="font-medium">{who(p)}</span>}
             <span className="flex shrink-0 items-center gap-2">
               <span className={p.type === "anyone" ? "text-mid" : "text-soft"}>{p.closed ? "account closed" : roleText[p.role]}</span>
-              {file.can_share && p.email !== account && p.role !== "owner" && <>
+              {file.can_share && !p.mine && p.role !== "owner" && <>
                 {!p.closed && p.role !== "reader" && <ActionButton action="changeRole" iconOnly request={{ action: "change_role",
                   new_role: "reader", file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} />}
                 <ActionButton action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly request={{ action: "remove",
@@ -87,7 +87,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
             {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}
               <button type="button" className="text-accent hover:underline" onClick={() => openFile(p.source_id!)}>
                 {p.source_name}</button></> : "Shared on this item itself"}
-            {p.closed && ". Can no longer open it"}{p.old && ". You marked this address as no longer used"}{p.external && ". Not marked as trusted"}{p.findable && ". Can be found by searching"}
+            {p.closed && ". Can no longer open it"}{p.mine && p.role !== "owner" && ". This is you"}{p.old && ". You marked this address as no longer used"}{p.external && ". Not marked as trusted"}{p.findable && ". Can be found by searching"}
             {p.expires && `. Ends ${date(p.expires)}`}</p>
         </li>)}</ul>
 

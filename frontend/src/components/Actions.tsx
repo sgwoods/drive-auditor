@@ -37,12 +37,13 @@ export function ActionButton({ action, label, iconOnly = false, request, needs }
   const { icon: Icon, label: usual, text } = ACTIONS[action];
   const name = label ?? usual;
   const tip = useRef<HTMLSpanElement>(null);
-  const [at, setAt] = useState({ left: 0, top: 0 });
+  const [at, setAt] = useState<{ left: number; top: number | "auto"; bottom: number | "auto" }>({ left: 0, top: 0, bottom: "auto" });
   const id = useId();
   const show = (event: SyntheticEvent<HTMLButtonElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     setAt({ left: Math.max(8, Math.min(box.left, window.innerWidth - 296)),
-      top: box.bottom + 130 > window.innerHeight ? box.top - 124 : box.bottom + 6 });
+      // Anchored by its nearest edge, so a long text never covers the button and swallows the click.
+      ...(box.bottom + 170 > window.innerHeight ? { top: "auto", bottom: window.innerHeight - box.top + 6 } : { top: box.bottom + 6, bottom: "auto" }) });
     // The top layer keeps it above the details panel and outside scrolling lists.
     if (!tip.current?.matches(":popover-open")) tip.current?.showPopover();
   };
@@ -54,8 +55,8 @@ export function ActionButton({ action, label, iconOnly = false, request, needs }
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border py-1.5 font-medium
         ${request ? "border-line bg-card hover:bg-hover" : "border-dashed border-line text-soft !cursor-help"} ${iconOnly ? "px-1.5" : "px-2.5"}`}>
       <Icon size={14} aria-hidden />{!iconOnly && name}</button>
-    <span ref={tip} id={id} role="tooltip" {...{ popover: "manual" }} style={{ ...at, right: "auto", bottom: "auto" }}
-      className="fixed m-0 w-72 rounded-md border border-line bg-card p-3 text-left text-xs text-ink shadow-xl">
+    <span ref={tip} id={id} role="tooltip" {...{ popover: "manual" }} style={{ ...at, right: "auto" }}
+      className="pointer-events-none fixed m-0 w-72 rounded-md border border-line bg-card p-3 text-left text-xs text-ink shadow-xl">
       <strong className="block">{name}</strong>{text}
       <span className="mt-1.5 block text-soft">{request ? "You'll see everything it would change, and nothing happens until you confirm."
         : needs ?? "Not available yet."}</span></span>

@@ -41,7 +41,8 @@ export function Files() {
   const pivot = params.source_id ? `Shared through "${params.source_name ?? "one folder"}"`
     : params.under ? `Anywhere inside "${params.under_name ?? "one folder"}"`
     : params.parent_id ? `Directly in "${params.parent_name ?? "one folder"}"`
-    : params.email ? `Shared with ${params.email}` : params.domain ? `Shared with ${params.domain}` : null;
+    : params.email ? `Shared with ${params.email}` : params.domain ? `Shared with ${params.domain}`
+    : params.people ? `Owned by or shared with ${params.people.split(",").join(", ")}` : null;
   return <>
     <Heading title="Files">Search by name, or combine the buttons and commands below to narrow it down.</Heading>
     <div className="mb-3 flex"><SearchBox value={search} placeholder="Search files and folders" onSearch={(text) => set({ search: text })} /></div>
@@ -68,14 +69,14 @@ export function Files() {
       <Toggle on={params.risk === "50"} onChange={(on) => set({ risk: on ? "50" : undefined })}>High risk</Toggle>
       {pivot && <Button kind="quiet" onClick={() => set({ source_id: undefined, permission_id: undefined, source_name: undefined,
         email: undefined, domain: undefined, parent_id: undefined, parent_name: undefined,
-        under: undefined, under_name: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}
+        under: undefined, under_name: undefined, people: undefined })}>{pivot}<X size={14} aria-label="Remove this filter" /></Button>}
     </div>
     {person !== undefined && <div className="mb-4"><PeopleFinder verb="Show files for" text={person} onText={setPerson} onAdd={([value]) => {
       set({ search: [...parts.filter((part) => !/^with:/i.test(part)), `with:${value}`].join(" ") });
       setPerson(undefined);
     }} /></div>}
     <FileTable query={{ search, risk_min: params.risk, source_id: params.source_id, permission_id: params.permission_id,
-        email: params.email, domain: params.domain, parent_id: params.parent_id, under: params.under }}
+        email: params.email, domain: params.domain, people: params.people, parent_id: params.parent_id, under: params.under }}
       sort={{ by: params.sort ?? (severalDomain(search) ? "people" : "risk"), descending: params.up !== "1" }} offset={Number(params.offset) || 0}
       onSort={(sort) => set({ sort: sort.by, up: sort.descending ? undefined : "1" })}
       onPage={(offset) => update({ offset: String(offset) })} empty={search && (pivot || params.risk) ? "No files match. Other filters above are still on." : "No files match."} />

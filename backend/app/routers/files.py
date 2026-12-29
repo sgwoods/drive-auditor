@@ -43,12 +43,13 @@ def files(conn: Reader, parent_id: str | None = None, under: str | None = None,
           search: Annotated[str, Query(max_length=500)] = "",
           risk_min: Annotated[int, Query(ge=0, le=100)] = 0, anyone_only: bool = False, owned_only: bool = False,
           external_only: bool = False, email: str | None = None, domain: str | None = None,
+          people: Annotated[str, Query(max_length=20000)] = "",
           source_id: str | None = None, permission_id: str | None = None, collection: int | None = None,
           sort: Literal["name", "risk", "modified", "path", "size", "owner", "people"] = "risk", descending: bool = True,
           limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
     filters = dict(parent_id=parent_id, under=under, text=search, risk_min=risk_min,
                    anyone_only=anyone_only, owned_only=owned_only, external_only=external_only,
-                   email=email, domain=domain, source_id=source_id, permission_id=permission_id,
+                   people=people.split(",") if people else None, email=email, domain=domain, source_id=source_id, permission_id=permission_id,
                    sort=sort, descending=descending, limit=limit, offset=offset)
     if collection is None:
         return queries.files(conn, **filters)
@@ -114,8 +115,8 @@ def keep_public(body: Kept, slug: Slug) -> None:
 
 
 @router.get("/shares")
-def shares(conn: Reader, email: str | None = None, domain: str | None = None, external_only: bool = False,
+def shares(conn: Reader, email: str | None = None, emails: Annotated[str, Query(max_length=20000)] = "", domain: str | None = None, external_only: bool = False,
            owned_only: bool = False, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
-    types = ["user", "group", "domain"] if email or domain or external_only else ["anyone", "user", "group", "domain"]
-    return queries.shares(conn, types=types, email=email, domain=domain, external_only=external_only,
+    types = ["user", "group", "domain"] if email or emails or domain or external_only else ["anyone", "user", "group", "domain"]
+    return queries.shares(conn, types=types, email=email, emails=emails.split(",") if emails else None, domain=domain, external_only=external_only,
                           owned_only=owned_only, limit=limit, offset=offset)

@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, names, search, sync
+from . import copies, names, own, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -52,6 +52,7 @@ class Request:
     owned_only: bool = False  # Only where the access starts on something this account owns.
     group: str | None = None  # Only for copies: everyone in one of the owner's own groups.
     reach: bool = False  # Only for copies: everything these people or this domain can open, not only what they own.
+    skip_owners: list[str] = field(default_factory=list)  # Only for copies: leave out what these addresses own, unless it was ticked itself.
 
     def job_type(self) -> str:
         if self.action == "copy":
@@ -75,7 +76,7 @@ def _check(request: Request) -> None:
         if not request.file_ids or request != Request("leave", file_ids=request.file_ids):
             raise JobError("Choose which files to leave.")
         return
-    if request.group or request.reach:
+    if request.group or request.reach or request.skip_owners:
         raise JobError("Choose whose access to change.")
     if request.action not in ("remove", "change_role"):
         raise JobError("Choose what to change.")
@@ -140,33 +141,20 @@ def _selected(conn: sqlite3.Connection, request: Request, found: dict[str, dict[
             if file_id in inside or (row["source_file_id"], row["permission_id"]) in origins]
 
 
-def _keeps_own_access(account: str, target: Any, others: Iterable[Any], email: str) -> bool:
-    """Whether this account can still use someone else's item once `target` is gone.
-
-    Losing a link, a group or a domain could lock the owner of this tool out, unless they are also named themselves.
-    """
-    if (target[email] or "").lower() == account:
-        return False
-    return target["type"] == "user" or any((other[email] or "").lower() == account for other in others)
-
-
 def _starts_on_own(found: dict[str, dict[str, sqlite3.Row]], row: sqlite3.Row) -> bool:
     origin = found.get(row["source_file_id"], {}).get(row["permission_id"])
     return origin is not None and bool(origin["owned_by_me"])
 
 
-def _why_not(row: sqlite3.Row, account: str, conn: sqlite3.Connection) -> str | None:
+def _why_not(row: sqlite3.Row, me: own.Own, conn: sqlite3.Connection) -> str | None:
     """Why the access that starts at this item can't be changed, if it can't."""
     if row["drive_id"] and row["inherited"]:
         return "shared_drive"
     if not row["can_share"]:
         return "not_allowed"
-    if not row["owned_by_me"]:
-        others = conn.execute("SELECT email_address FROM permissions WHERE file_id = ? AND permission_id != ?",
-                              (row["file_id"], row["permission_id"]))
-        if not _keeps_own_access(account, row, others, "email_address"):
-            return "own_access"
-    return None
+    others = conn.execute("SELECT permission_id, type, email_address, role FROM permissions WHERE file_id = ? AND permission_id != ? AND deleted = 0",
+                          (row["file_id"], row["permission_id"]))
+    return me.risk((row["permission_id"], row["type"], row["email_address"]), map(tuple, others), bool(row["owned_by_me"]))
 
 
 def _kept(conn: sqlite3.Connection, found: dict[str, dict[str, sqlite3.Row]]) -> dict[tuple[str, str], str]:
@@ -193,7 +181,7 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         raise JobError("There's nothing to change. This access isn't there any more, or it's already that limited.")
     job_id = str(uuid.uuid4())
     who = request.emails or [request.domain or rows[0]["email_address"] or rows[0]["domain"]]
-    account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
+    me = own.load(conn)
     items, active = [], 0
     blocked: dict[tuple[str, str], str | None] = {**_kept(conn, found)}
     for row in sorted(rows, key=lambda row: (row["depth"], row["full_path"] or "")):
@@ -201,7 +189,7 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         if key not in blocked:
             origin = found.get(key[0], {}).get(key[1])
             blocked[key] = ("not_allowed" if origin is None else "others_folder" if request.owned_only and not origin["owned_by_me"]
-                            else _why_not(origin, account, conn))
+                            else _why_not(origin, me, conn))
         reason = blocked[key]
         action = "skip" if reason else "check" if row["source_file_id"] != row["file_id"] else (
             "update_permission" if request.new_role else "delete_permission")
@@ -213,8 +201,8 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
 
 
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
-    rows, already = (copies.choose_reached(conn, request.emails, request.domain) if request.reach
-                     else copies.choose(conn, request.emails, request.group, request.file_ids))
+    rows, already = (copies.choose_reached(conn, request.emails, request.domain, request.skip_owners) if request.reach
+                     else copies.choose(conn, request.emails, request.group, request.file_ids, request.skip_owners))
     if not rows:
         raise JobError("These files already have a copy in your archive folder." if already
                        else "There are no files here that someone else owns, so there's nothing to copy.")
@@ -321,7 +309,14 @@ def _only_inherited(permission: dict[str, Any]) -> bool:
 UNKNOWN: dict[str, Any] = {}  # Leaves the local copy as it is.
 
 
-def _apply(client: Any, item: sqlite3.Row, account: str, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
+OWN_RISKS = {
+    "own_address": "This is one of your own addresses, so it was left alone.",
+    "own_access": "Your own access depends on this, so it was left alone.",
+    "own_unclear": "Google doesn't show which of these people is you, so this was left alone.",
+}
+
+
+def _apply(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
     """Change one item if it still needs it. `wait` means Drive hasn't caught up with a change to the folder above."""
     file_id, permission_id, wanted = item["file_id"], item["permission_id"], item["new_role"]
     below = item["action"] == "check"
@@ -351,9 +346,11 @@ def _apply(client: Any, item: sqlite3.Row, account: str, before_change: Callable
         return "wait", None, live
     if not can_share:
         return "skipped", "Someone else owns this, and only they can change its sharing.", live
-    if not owned and not _keeps_own_access(account, {"emailAddress": None, **live}, [
-            {"emailAddress": None, **entry} for entry in permissions if entry["id"] != permission_id], "emailAddress"):
-        return "skipped", "Your own access depends on this, so it was left alone.", live
+    risk = me.risk((permission_id, live["type"], live.get("emailAddress")), (
+        (entry["id"], entry["type"], entry.get("emailAddress"), entry["role"]) for entry in permissions
+        if entry["id"] != permission_id and not entry.get("deleted")), owned)
+    if risk:
+        return "skipped", OWN_RISKS[risk], live
     before_change()
     try:
         if wanted:
@@ -381,7 +378,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     """Run or continue a confirmed job, one item at a time. Returns how it ended."""
     job = get_job(conn, job_id)
     total = job["actionable_items"]
-    account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
+    me: own.Own | None = None
     copier, leaver = copies.Copier(conn, client), copies.Leaver(conn, client)
 
     def pending() -> list[sqlite3.Row]:
@@ -389,6 +386,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
                             " ORDER BY depth, action = 'check', id", (job_id,)).fetchall()
 
     def one(item: sqlite3.Row, last: bool) -> bool:
+        nonlocal me
         if stop():
             raise Paused
 
@@ -396,10 +394,12 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             # Saved before Drive is asked to change anything, so a crash can't leave a change that nobody knows about.
             conn.execute("UPDATE job_items SET status = 'started' WHERE id = ?", (item["id"],))
 
+        if me is None and item["action"] not in ("copy_file", "leave_file"):
+            me = own.load(conn, client.my_permission_id())  # Asked now, so it never rests on an old sync.
         try:
             status, message, live = (copier.apply(item, started) if item["action"] == "copy_file"
                                      else leaver.apply(item, started) if item["action"] == "leave_file"
-                                     else _apply(client, item, account, started))
+                                     else _apply(client, item, me or own.load(conn), started))
         except DriveError as exc:
             if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & {*STOPS_THE_JOB, FULL}:
                 raise

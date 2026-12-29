@@ -13,9 +13,9 @@ import { PickBar } from "./PickBar";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 /** Shares grouped by the folder or file they start from, so one change covers each row. */
-export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, onePerson = false, pick = false, whose, empty }: {
+export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, onePerson = false, pick = false, whose, skipOwners, empty }: {
   path: "/links" | "/shares"; query: Params; offset?: number; onPage?: (offset: number) => void; limit?: number;
-  onePerson?: boolean; /** Offer ticks. */ pick?: boolean; /** The person or domain this list is about. */ whose?: Whose; empty: string;
+  onePerson?: boolean; /** Offer ticks. */ pick?: boolean; /** The person or domain this list is about. */ whose?: Whose; skipOwners?: string[]; empty: string;
 }) {
   const [open, setOpen] = useState<string>();
   const change = useChange();
@@ -23,7 +23,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
   const picked = usePicked(query, state.data?.total);
   return <Card className="overflow-hidden">
     {pick && state.data && <PickBar<Share> path={path} query={query} total={state.data.total} idOf={(share) => share.source_id}
-      noun={whose ? "place" : "link"} whose={whose} picked={picked} kept={query.kept === "true"} />}
+      noun={whose ? "place" : "link"} whose={whose} skipOwners={skipOwners} picked={picked} kept={query.kept === "true"} />}
     <Loaded state={state}>
       {!state.data?.items.length ? <Message title={empty} /> : <ul>
         {state.data.items.map((share) => { const key = `${share.source_id} ${share.permission_id}`; return <li key={key}

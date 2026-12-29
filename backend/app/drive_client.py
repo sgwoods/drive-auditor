@@ -104,6 +104,10 @@ class DriveClient:
         about = self._execute(self._service.about().get(fields="user(emailAddress)"))
         return about["user"]["emailAddress"].lower()
 
+    def my_permission_id(self) -> str:
+        """The id this account has on everything shared with it by name."""
+        return str(self._execute(self._service.about().get(fields="user(permissionId)"))["user"]["permissionId"])
+
     def root_folder_id(self) -> str:
         return self._execute(self._service.files().get(fileId="root", fields="id"))["id"]
 
@@ -205,10 +209,6 @@ class DriveChanger(DriveClient):
         return self._change(self._service.files().copy(
             fileId=file_id, supportsAllDrives=True, ignoreDefaultVisibility=True, copyComments=True, fields="id",
             body={"name": name, "parents": [parent], "appProperties": notes}), is_refused_for_now)["id"]
-
-    def my_permission_id(self) -> str:
-        """The id this account has on everything shared with it by name."""
-        return str(self._execute(self._service.about().get(fields="user(permissionId)"))["user"]["permissionId"])
 
     def leave_details(self, file_id: str) -> dict[str, Any]:
         """Enough to tell whether a copy is really there and up to date. Google leaves out sharing it won't show."""

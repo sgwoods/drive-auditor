@@ -14,7 +14,8 @@
 manage. Clean up public links and folders in bulk, and mark what should stay public. Save own
 copies of files other people own into one archive folder, see whether each original has changed, then leave the originals. See what changed in
 Drive since the last sync, which runs by itself once a day. Keep a private checklist of old
-accounts to close.
+accounts to close. Follow ready-made plans for a person, a group or a domain. Your own access is recognised under any of your addresses, and is never
+removed.
 
 **Planned:**
 
@@ -25,7 +26,7 @@ accounts to close.
 
 ## Ideas
 
-- Turn the [good patterns](GOOD-PATTERNS.md) into checks the tool can run and guide you through.
+- Turn the [good patterns](GOOD-PATTERNS.md) into checks the tool can run. Four of the most common situations are already guided plans.
 - Use collections to label and tidy email as well.
 - One Workspace Auditor that covers Drive and Gmail.
 

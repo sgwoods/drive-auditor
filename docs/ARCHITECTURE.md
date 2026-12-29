@@ -28,6 +28,8 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `search.py`, `queries.py`, `lookup.py` | Search filters, the lists behind each page, and finding people by part of a name |
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
+| `own.py` | Which access is the owner's own, by Google account id, so it's never taken away |
+| `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original once its copy is confirmed. Run by `remediation.py` |
 | `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
@@ -35,7 +37,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
-| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs` and `old_accounts` |
+| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs`, `old_accounts` and `plans` |
 
 ## Web page, `frontend/src/`
 
@@ -53,6 +55,8 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `copies` | Which copy came from which original, where the original was, and when you left it |
 | `notices` | What syncs found and you haven't cleared yet |
 | `old_accounts` | Your checklist of accounts to close |
+| `plans`, `plan_steps` | Plans you started, and the steps you ticked or skipped |
+| `not_same` | Addresses you said belong to different people |
 | `person_names` | Names you chose, and names of people whose access was removed |
 | `kept_public` | What you marked as public on purpose |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |

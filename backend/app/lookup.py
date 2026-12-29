@@ -145,6 +145,8 @@ def _same_person(name: list[str], other: list[str], letters: str) -> tuple[int, 
             return 4, "Their name is in the address"
         if len(last) >= 3 and letters in (first[0] + last, last + first[0]) or len(first) >= 3 and letters == first + last[0]:
             return 3, "The address looks like their name"
+    if len(first) >= 4 and letters[1:] == first:
+        return 1, f"\u201c{first}\u201d is in the address, but may be a surname there"
     if len(first) >= 4 and first in letters:
         return 2, f"\u201c{first}\u201d is in the address"
     return (1, "Same first name") if other and first == other[0] and len(first) >= 3 else (0, "")
@@ -158,13 +160,15 @@ def alike(conn: sqlite3.Connection, email: str, limit: int = 8) -> list[dict[str
     if me is None:
         return []
 
+    apart = [{row["email"], row["other"]} for row in conn.execute("SELECT email, other FROM not_same")]
+
     def words(person: dict[str, Any]) -> list[str]:
         return re.findall(r"[^\W\d_]+", search.fold(person["name"] or ""))
 
     mine, my_letters = words(me), [_letters(address) for address in me["addresses"]]
     found = []
     for person in everyone.values():
-        if person is me or person["is_group"]:
+        if person is me or person["is_group"] or any({address, mine_too} in apart for address in person["addresses"] for mine_too in me["addresses"]):
             continue
         theirs, best = words(person), (0, "")
         for address in person["addresses"]:

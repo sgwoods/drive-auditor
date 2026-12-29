@@ -248,7 +248,31 @@ CREATE TABLE notices (
     PRIMARY KEY (kind, file_id)
 );
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10]
+# The id Google gives this account on every file, whichever of its addresses was used.
+SCHEMA_V11 = """
+ALTER TABLE sync_state ADD COLUMN my_permission_id TEXT;
+CREATE TABLE plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('person', 'address', 'group', 'domain')),
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (template, kind, value)
+);
+CREATE TABLE plan_steps (
+    plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    step TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('done', 'skipped')),
+    at TEXT NOT NULL,
+    PRIMARY KEY (plan_id, step)
+);
+CREATE TABLE not_same (
+    email TEXT NOT NULL,
+    other TEXT NOT NULL,
+    PRIMARY KEY (email, other)
+);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11]
 
 
 class DatabaseError(Exception):

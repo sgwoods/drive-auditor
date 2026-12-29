@@ -37,13 +37,40 @@ export function Addresses({ person }: { person: Person }) {
       {person.addresses.length > 2 && <Button kind="quiet" className="py-1" title="Makes every address a separate person again. Each keeps the trust level and groups it has now."
         onClick={() => change(`/people/links?everyone=true&email=${encodeURIComponent(person.value)}`, "DELETE", undefined, "Every address is separate again.")}>Split all apart</Button>}
     </div>
+    <MyOwn person={person} />
     <MoreAddresses person={person} text={text} onText={setText} onLink={link} />
   </section>;
+}
+
+/** For when this "person" is really the owner, using another of their addresses. */
+function MyOwn({ person }: { person: Person }) {
+  const change = useChange();
+  const [asking, setAsking] = useState<string>();
+  return <div className="mt-3 flex flex-wrap items-center gap-2 text-soft">{asking === undefined
+    ? <button type="button" className="text-accent hover:underline" onClick={() => setAsking(person.addresses.length > 1 ? "" : person.value)}>This is one of my own addresses</button>
+    : <>{person.addresses.length > 1 && <select aria-label="Which one is yours" value={asking} onChange={(event) => setAsking(event.target.value)}
+        className="rounded-md border border-line bg-card px-2 py-1"><option value="">Which one is yours?</option>{person.addresses.map((email) => <option key={email}>{email}</option>)}</select>}
+      {asking && <span>Is <strong className="font-medium text-ink [overflow-wrap:anywhere]">{asking}</strong> spelled exactly like your address? It will always be trusted, and Drive Auditor will never remove its access.</span>}
+      <Button disabled={!asking} onClick={() => change("/people/mine", "POST", { email: asking }, `${asking} now counts as yours.`)}>Yes, it's mine</Button>
+      <Button kind="quiet" onClick={() => setAsking(undefined)}>Cancel</Button></>}</div>;
+}
+
+/** The addresses that count as the owner's, whose access is never taken away. */
+export function MyAddresses() {
+  const change = useChange();
+  const mine = useData<{ email: string; fixed: boolean }[]>("/people/mine").data ?? [];
+  if (!mine.length) return null;
+  return <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-soft">Your own addresses, which never lose access here:
+    {mine.map(({ email, fixed }) => <span key={email} className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-2.5 py-0.5 text-ink">{email}
+      {!fixed && <button type="button" aria-label={`${email} is not mine`} title="Not mine" className="rounded-full p-0.5 text-soft hover:bg-hover"
+        onClick={() => change(`/people/mine?email=${encodeURIComponent(email)}`, "DELETE", undefined, `${email} no longer counts as yours.`)}><X size={14} /></button>}</span>)}</p>;
 }
 
 /** Likely other addresses of the same person, and a box to find any other. Linking is always the owner's choice. */
 function MoreAddresses({ person, text, onText, onLink }: { person: Person; text: string; onText: (text: string) => void; onLink: (other: string) => void }) {
   const state = useData<Suggestion[]>("/people/alike", { email: person.value });
+  const change = useChange();
+  const apart = useData<string[]>("/people/not-same", { email: person.value }).data ?? [];
   const who = person.name ?? person.value;
   return <div className="mt-3 max-w-xl">
     <label className="block text-soft">Find another address of theirs
@@ -58,6 +85,12 @@ function MoreAddresses({ person, text, onText, onLink }: { person: Person; text:
         <ul aria-label="May be the same person">{state.data.map((other) => <li key={other.value} className="flex items-center gap-3 border-b border-line px-3 py-1.5 last:border-0">
           <span className="min-w-0 flex-1"><span className="block [overflow-wrap:anywhere]">{other.addresses.join(", ")}</span>
             <span className="block text-xs text-soft">{other.name && `${other.name}. `}<span className={other.likely ? "text-mid" : ""}>{other.reason}</span>, on {plural(other.file_count, "file")}</span></span>
-          <Button className="py-1" aria-label={`Link ${other.value}`} onClick={() => onLink(other.value)}><Plus size={14} />Link</Button></li>)}</ul></div>}
+          <Button className="py-1" aria-label={`Link ${other.value}`} onClick={() => onLink(other.value)}><Plus size={14} />Link</Button>
+          <Button kind="quiet" className="py-1" aria-label={`${other.value} is not them`} title="Stops suggesting this address for them. You can undo it."
+            onClick={() => change("/people/not-same", "POST", { email: person.value, other: other.value }, `${other.value} won't be suggested for ${who} again.`)}>Not them</Button></li>)}</ul></div>}
+    {apart.length > 0 && <details className="mt-2 text-soft"><summary className="w-fit cursor-pointer hover:text-ink">{plural(apart.length, "address", "addresses")} you said {apart.length === 1 ? "isn't" : "aren't"} them</summary>
+      <ul className="mt-1">{apart.map((other) => <li key={other} className="flex items-center gap-2"><span className="[overflow-wrap:anywhere]">{other}</span>
+        <Button kind="quiet" className="py-0.5" aria-label={`Suggest ${other} again`} onClick={() => change(`/people/not-same?email=${encodeURIComponent(person.value)}&other=${encodeURIComponent(other)}`,
+          "DELETE", undefined, `${other} can be suggested again.`)}>Undo</Button></li>)}</ul></details>}
   </div>;
 }

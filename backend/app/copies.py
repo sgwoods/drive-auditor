@@ -36,7 +36,12 @@ REFUSED = {"cannotCopyFile", "insufficientFilePermissions", "copyRequiresWriterP
 CANT_LEAVE = {"cannotModifyInheritedPermission", "cannotDeleteInheritedPermission", "insufficientFilePermissions", "forbidden"}
 
 
-def choose(conn: sqlite3.Connection, emails: list[str], group: str | None, file_ids: list[str] | None) -> tuple[list[sqlite3.Row], int]:
+def _lower(emails: list[str]) -> str:
+    return json.dumps([email.strip().lower() for email in emails])
+
+
+def choose(conn: sqlite3.Connection, emails: list[str], group: str | None, file_ids: list[str] | None,
+           skip_owners: list[str] | None = None) -> tuple[list[sqlite3.Row], int]:
     """Files to copy, and how many more already have a copy."""
     if group:
         where = ("f.owner_email IN (SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id"
@@ -46,21 +51,31 @@ def choose(conn: sqlite3.Connection, emails: list[str], group: str | None, file_
         where = ("f.id IN (WITH RECURSIVE below(id) AS (SELECT value FROM json_each(?)"
                  " UNION SELECT p.file_id FROM file_parents p JOIN below b ON p.parent_id = b.id) SELECT id FROM below)")
         values = [json.dumps(file_ids)]
+        if skip_owners:  # A file that was ticked itself is still copied.
+            where += (" AND (COALESCE(f.owner_email, '') NOT IN (SELECT value FROM json_each(?)) OR f.id IN (SELECT value FROM json_each(?)))")
+            values += [_lower(skip_owners), json.dumps(file_ids)]
     else:
-        where, values = "f.owner_email IN (SELECT value FROM json_each(?))", [json.dumps([e.strip().lower() for e in emails])]
+        where, values = "f.owner_email IN (SELECT value FROM json_each(?))", [_lower(emails)]
     return _uncopied(conn, where, values)
 
 
-def choose_reached(conn: sqlite3.Connection, emails: list[str], domain: str | None) -> tuple[list[sqlite3.Row], int]:
-    """Files someone else owns that these people, or anyone at this domain, own or were given access to."""
+def choose_reached(conn: sqlite3.Connection, emails: list[str], domain: str | None,
+                   skip_owners: list[str] | None = None) -> tuple[list[sqlite3.Row], int]:
+    """Files someone else owns that these addresses, or anyone at this domain, own or were given access to.
+
+    Files that belong to another address of the same person are left out, because they still have those.
+    """
     if domain:
         domain = domain.strip().lower()
-        given, owner = "+p.domain = ?", "f.owner_email LIKE '%@' || ?"
-        values: list[Any] = [domain, domain]
+        given, owner, covered = "+p.domain = ?", "f.owner_email LIKE '%@' || ?", "{} LIKE '%@' || ?"
+        values: list[Any] = [domain] * 4
     else:
         given, owner = (f"{column} IN (SELECT value FROM json_each(?))" for column in ("+p.email_address", "f.owner_email"))
-        values = [json.dumps([email.strip().lower() for email in emails])] * 2
-    return _uncopied(conn, f"(EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner' AND {given}) OR {owner})", values)
+        covered, values = "{} IN (SELECT value FROM json_each(?))", [_lower(emails)] * 4
+    others = (f"SELECT b.email FROM linked_addresses a JOIN linked_addresses b ON b.main = a.main WHERE {covered.format('a.email')}"
+              f" AND NOT ({covered.format('b.email')}) UNION SELECT value FROM json_each(?)")
+    return _uncopied(conn, f"(EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner' AND {given}) OR {owner})"
+                           f" AND COALESCE(f.owner_email, '') NOT IN ({others})", [*values, _lower(skip_owners or [])])
 
 
 def _uncopied(conn: sqlite3.Connection, where: str, values: list[Any]) -> tuple[list[sqlite3.Row], int]:
@@ -183,7 +198,7 @@ def why_stay(conn: sqlite3.Connection, row: sqlite3.Row, account: str) -> str | 
 def choose_to_leave(conn: sqlite3.Connection, file_ids: list[str]) -> list[tuple[sqlite3.Row, str | None]]:
     account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
     rows = conn.execute("SELECT f.*, p.permission_id, p.role, p.source_file_id FROM files f LEFT JOIN permissions p ON p.file_id = f.id"
-                        " AND p.email_address = ? AND p.role != 'owner' WHERE f.id IN (SELECT value FROM json_each(?))"
+                        " AND (p.email_address = ? OR p.permission_id = (SELECT my_permission_id FROM sync_state)) AND p.role != 'owner' WHERE f.id IN (SELECT value FROM json_each(?))"
                         " GROUP BY f.id ORDER BY f.owner_email, f.full_path", (account, json.dumps(file_ids))).fetchall()
     return [(row, why_stay(conn, row, account)) for row in rows]
 

@@ -8,10 +8,12 @@ import { ActionButton } from "./Actions";
 import { Button } from "./ui";
 
 export type Whose = Pick<ChangeRequest, "emails" | "domain">;
+/** For copies: addresses whose own files are left out. */
+type Skip = string[];
 
 /** What can be done with everything ticked. With a person or domain, their access can be removed. Otherwise link sharing can be stopped. */
-export function BulkActions({ ids, whose, collection, stopLink = !whose, onDone, children }: {
-  ids: string[]; whose?: Whose; /** The collection on screen, if any. */ collection?: { id: number; name: string }; stopLink?: boolean;
+export function BulkActions({ ids, whose, collection, stopLink = !whose, skipOwners, onDone, children }: {
+  ids: string[]; whose?: Whose; /** The collection on screen, if any. */ collection?: { id: number; name: string }; stopLink?: boolean; skipOwners?: Skip;
   onDone: () => void; children?: React.ReactNode;
 }) {
   const { profile, notify, refresh } = useShared();
@@ -36,7 +38,7 @@ export function BulkActions({ ids, whose, collection, stopLink = !whose, onDone,
   const collect = (target: { id: number; name: string }, state: "added" | "removed") => send(`/collections/${target.id}/items`,
     (part) => ({ ids: part, state }), `${state === "added" ? "Added" : "Took"} ${items} ${state === "added" ? "to" : "out of"} ${target.name}.`);
   return <>
-    <ActionButton action="ownCopy" label="Make my own copies" request={{ action: "copy", file_ids: ids }} />
+    <ActionButton action="ownCopy" label="Make my own copies" request={{ action: "copy", file_ids: ids, skip_owners: skipOwners }} />
     {whose && <ActionButton action="removePerson" label="Remove their access" request={{ action: "remove", file_ids: ids, ...whose }} />}
     {stopLink && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: ids }} />}
     {children}

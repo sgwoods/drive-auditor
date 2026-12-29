@@ -112,6 +112,21 @@ Afterwards, **Past access** on the same page lists everyone you've removed and w
 Drive Auditor, not ones made in Drive itself. If Google only gives part of an address as someone's name, open them and type the
 name you want to see.
 
+## Your own access
+
+Drive Auditor never removes or lowers your own access. It recognises you by the id Google gives your account, whichever of your addresses a file
+uses, and checks it in Drive again just before each change. If you can change a file but Google doesn't show which person on it is you, nobody
+there is removed. It also leaves a link, a group or a domain alone when that could be your only way in.
+
+**People** lists your own addresses. If you have a second Google account, open its address there and choose **This is one of my own addresses**.
+
+## Plans
+
+**Plans** has ready-made steps for common situations: an old work or school account, someone who has died, someone you no longer work with, and
+immediate family. Choose one for a person, one of their addresses, a group or a whole domain. You can skip any step, and it remembers where you
+got to. Steps that change Drive open the usual preview, and starting or deleting a plan changes nothing. A step with a count is done once nothing
+is left, and opens again if a later sync finds more. The steps follow the [good patterns](docs/GOOD-PATTERNS.md).
+
 ## Acting on several files at once
 
 Tick rows on Files, on Links, or in the list under an open person or domain. Folders opened in place have ticks too, and ticking a folder includes
@@ -120,6 +135,11 @@ that person's access, add the items to a collection, or add them to your fix lis
 
 Under a person or domain, **Copy what I don't own here** saves every file they own or can open that belongs to someone else. Use it when an old
 school or work account may be deleted, because its files can go with it.
+
+When someone has several linked addresses, tick which ones the list and its buttons cover. It starts with the ones marked as no longer used, if
+there are any. Copying leaves out files owned by their other addresses, because they still have those.
+
+If a suggested address belongs to someone else, choose **Not them** and it won't be offered for that person again. You can undo it there.
 
 ## Cleaning up public links in bulk
 

@@ -45,6 +45,9 @@ class FakeDrive:
     def account_email(self):
         return self.email
 
+    def my_permission_id(self):
+        return "p-me"
+
     def root_folder_id(self):
         return "root"
 

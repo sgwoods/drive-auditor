@@ -10,7 +10,7 @@ from typing import Annotated
 import sqlite3
 from fastapi import Depends, Header, HTTPException, Query
 
-from . import auth, config, db, remediation, search, sync
+from . import auth, config, db, own, remediation, search, sync
 
 _prepared: set[str] = set()
 _prepare_lock = threading.Lock()
@@ -39,6 +39,11 @@ def prepare(slug: str) -> None:
             if conn.execute("SELECT 1 FROM permissions WHERE source_file_id IS NULL LIMIT 1").fetchone():
                 with sync.exclusive(conn):
                     sync.rebuild_sources(conn)
+            state = conn.execute("SELECT my_permission_id FROM sync_state").fetchone()
+            if state and state[0] is None:
+                with sync.exclusive(conn):
+                    if own.learn(conn):
+                        sync.rescore(conn, config.load_settings())
             remediation.recover(conn, config.load_settings())
         finally:
             conn.close()

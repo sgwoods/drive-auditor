@@ -33,7 +33,7 @@ link, which works once. Requests from other websites are refused.
 - An encrypted backup must succeed first.
 - Each item is read from Drive again just before it changes.
 - Access can be lowered or removed, never raised.
-- The owner's access is never touched. On other people's files, the tool won't remove a link, group or domain that your own access
+- The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
 - You are only taken off someone else's file if Drive confirms, just before, that you own a copy and that the original hasn't
   changed since. Only the owner can let you back in.

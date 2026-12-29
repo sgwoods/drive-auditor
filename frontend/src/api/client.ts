@@ -35,6 +35,8 @@ export interface ChangeRequest {
   group?: string;
   /** With `copy` and a person or domain: everything they can open, not only what they own. */
   reach?: boolean;
+  /** With `copy`: leave out what these addresses own, unless it was ticked itself. */
+  skip_owners?: string[];
   new_role?: "reader" | "commenter";
   link?: boolean;
   emails?: string[];
@@ -216,6 +218,8 @@ export interface Permission {
   closed: boolean;
   /** The address is on the old accounts list. */
   old: boolean;
+  /** One of your own addresses. */
+  mine: boolean;
   source_id: string | null;
   source_name: string | null;
   source_path: string | null;
@@ -421,4 +425,33 @@ export function watchTask(id: string, onUpdate: (task: Task) => void, onLost: ()
     onLost();
   };
   return () => source.close();
+}
+
+export interface PlanTemplate { id: string; title: string; text: string; steps: string[] }
+export interface PlanStep {
+  key: string;
+  title: string;
+  text: string;
+  /** Numbers in docs/GOOD-PATTERNS.md. */
+  patterns: string[];
+  state: "open" | "done" | "skipped";
+  /** Done by itself once nothing is left to do. */
+  settles: boolean;
+}
+export interface Plan {
+  id: number;
+  template: string;
+  title: string;
+  kind: "person" | "address" | "group" | "domain";
+  value: string;
+  /** Null when its group was deleted. */
+  name: string | null;
+  addresses: string[];
+  address_count: number;
+  reach: boolean;
+  everywhere: boolean;
+  whole_domains: string[];
+  facts: { to_copy?: number; copied?: number; open?: number; stuck?: number; not_marked?: number; not_trusted?: number };
+  steps: PlanStep[];
+  finished: boolean;
 }

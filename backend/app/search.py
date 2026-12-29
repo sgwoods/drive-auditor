@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 
@@ -78,6 +79,8 @@ KIND = "CASE " + " ".join(
     for name, kinds in TYPES.items()) + " ELSE 'other' END"
 ALIASES = {"doc": "document", "docs": "document", "sheet": "spreadsheet", "sheets": "spreadsheet",
            "slides": "presentation", "photo": "image"}
+# Any spelling of a name also finds the person's linked addresses. Part of an address, such as a domain, finds only what was typed.
+OWNER_PART = "instr(fold(f.owner_email), ?) > 0"
 OWNER_LIKE = ("instr(fold(f.owner_email), ?) > 0 OR instr(fold(f.owner_display_name), ?) > 0"
               f" OR f.owner_email IN ({LINKED_LIKE})")
 ADDRESS = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -156,6 +159,22 @@ def _domain(term: str) -> str:
     return domain
 
 
+def _exact(text: str) -> tuple[str, str] | None:
+    """For a whole address, or part of one such as a domain: how to match the owner, and how to match someone on the file."""
+    if ADDRESS.fullmatch(text):
+        return "fold(f.owner_email) = ?", "fold(p.email_address) = ?"
+    if re.search(r"[@.]", text) and not re.search(r"\s", text):
+        return OWNER_PART, "instr(fold(p.email_address), ?) > 0"
+    return None
+
+
+def owned_or_open(emails: list[str]) -> tuple[str, list[object]]:
+    """Files that exactly these addresses own or can open."""
+    listed = json.dumps([email.strip().lower() for email in emails])
+    return ("(f.owned_by_me = 0 AND f.owner_email IN (SELECT value FROM json_each(?))) OR EXISTS (SELECT 1 FROM permissions p"
+            " WHERE p.file_id = f.id AND p.role != 'owner' AND +p.email_address IN (SELECT value FROM json_each(?)))"), [listed] * 2
+
+
 def _condition(key: str, term: str) -> tuple[str, list[object]]:
     text = fold(term)
     if key == "":
@@ -167,8 +186,12 @@ def _condition(key: str, term: str) -> tuple[str, list[object]]:
     if key == "owner":
         if text == "me":
             return "f.owned_by_me = 1", []
-        return OWNER_LIKE, [text] * 5
+        exact = _exact(text)
+        return (exact[0], [text]) if exact else (OWNER_LIKE, [text] * 5)
     if key in ("with", "to"):
+        if exact := _exact(text):
+            return (f"(f.owned_by_me = 0 AND {exact[0]}) OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner'"
+                    f" AND ({exact[1]} OR instr(fold(p.display_name), ?) > 0 OR (p.type = 'domain' AND instr(fold(p.domain), ?) > 0)))"), [text] * 4
         # Anyone on the file, including a closed account or another owner. Your own files don't all match your name.
         return (f"(f.owned_by_me = 0 AND ({OWNER_LIKE}))"
                 " OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner'"

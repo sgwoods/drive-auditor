@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import config, lookup, queries, sync
+from .. import config, lookup, own, queries, sync
 from ..auth import now_utc
 from ..deps import Reader, Slug, writer
 from .files import Limit, Offset
@@ -22,6 +22,14 @@ DOMAIN = re.compile(r"[^@\s]+\.[^@\s]+")
 OPEN_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
                 "yahoo.ca", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com",
                 "rogers.com", "bell.net", "sympatico.ca"}
+
+
+SAME_ACCOUNT = ("(t.value = (SELECT account_email FROM sync_state) OR EXISTS (SELECT 1 FROM permissions p, sync_state s"
+                " WHERE p.email_address = t.value AND p.permission_id = s.my_permission_id))")
+
+
+class Mine(BaseModel):
+    email: str = Field(max_length=320)
 
 
 class Trust(BaseModel):
@@ -98,6 +106,70 @@ def suggest(conn: Reader, q: Annotated[str, Query(max_length=100)]) -> list[dict
 @router.get("/people/alike")
 def alike(conn: Reader, email: Annotated[str, Query(max_length=320)]) -> list[dict[str, Any]]:
     return lookup.alike(conn, email)
+
+
+@router.get("/people/not-same")
+def not_same(conn: Reader, email: Annotated[str, Query(max_length=320)]) -> list[str]:
+    """Addresses the owner said belong to someone else than this person."""
+    email = email.strip().lower()
+    mine = json.dumps([email, *_others(conn, "email", email)])
+    return [row[0] for row in conn.execute("SELECT other FROM not_same WHERE email IN (SELECT value FROM json_each(:mine))"
+                                           " UNION SELECT email FROM not_same WHERE other IN (SELECT value FROM json_each(:mine))", {"mine": mine})]
+
+
+@router.post("/people/not-same", status_code=204)
+def set_not_same(body: Link, slug: Slug) -> None:
+    """Stop suggesting one address for this person."""
+    email, other = _identity("email", body.email), _identity("email", body.other)
+    with writer(slug) as conn:
+        if other in (email, *_others(conn, "email", email)):
+            raise HTTPException(409, "This address is linked to them. Unlink it first.")
+        for address in (other, *_others(conn, "email", other)):
+            conn.execute("INSERT OR IGNORE INTO not_same (email, other) VALUES (?, ?)", (email, address))
+
+
+@router.delete("/people/not-same", status_code=204)
+def undo_not_same(email: Annotated[str, Query(max_length=320)], other: Annotated[str, Query(max_length=320)], slug: Slug) -> None:
+    email, other = email.strip().lower(), other.strip().lower()
+    with writer(slug) as conn:
+        everyone = [email, *_others(conn, "email", email)]
+        theirs = [other, *_others(conn, "email", other)]
+        conn.execute("DELETE FROM not_same WHERE (email IN (SELECT value FROM json_each(:a)) AND other IN (SELECT value FROM json_each(:b)))"
+                     " OR (email IN (SELECT value FROM json_each(:b)) AND other IN (SELECT value FROM json_each(:a)))",
+                     {"a": json.dumps(everyone), "b": json.dumps(theirs)})
+
+
+@router.get("/people/mine")
+def my_addresses(conn: Reader) -> list[dict[str, Any]]:
+    """The owner's own addresses. Those of the account itself are fixed."""
+    return [{"email": row[0], "fixed": bool(row[1])} for row in conn.execute(
+        f"SELECT t.value, {SAME_ACCOUNT} FROM trusted_identities t WHERE t.label = 'self' ORDER BY 2 DESC, 1")]
+
+
+@router.post("/people/mine", status_code=204)
+def add_mine(body: Mine, slug: Slug) -> None:
+    """Count another address as the owner's own, so nothing here takes its access away."""
+    email = _identity("email", body.email)
+    settings = config.load_settings()
+    with writer(slug) as conn:
+        if conn.execute("SELECT 1 FROM old_accounts WHERE email = ?", (email,)).fetchone():
+            raise HTTPException(409, "This address is marked as no longer used. Put it back in use first.")
+        own.claim(conn, email)
+        conn.execute("DELETE FROM group_members WHERE match_type = 'email' AND value = ?", (email,))
+        sync.rescore(conn, settings)
+
+
+@router.delete("/people/mine", status_code=204)
+def remove_mine(email: Annotated[str, Query(max_length=320)], slug: Slug) -> None:
+    settings = config.load_settings()
+    with writer(slug) as conn:
+        row = conn.execute(f"SELECT {SAME_ACCOUNT} FROM trusted_identities t WHERE t.label = 'self' AND t.value = ?", (email.strip().lower(),)).fetchone()
+        if row is None:
+            raise HTTPException(404, "This address isn't marked as yours.")
+        if row[0]:
+            raise HTTPException(409, "Google says this address belongs to the account you signed in with.")
+        conn.execute("DELETE FROM trusted_identities WHERE value = ?", (email.strip().lower(),))
+        sync.rescore(conn, settings)
 
 
 @router.get("/people/past")
@@ -206,6 +278,7 @@ def _join(conn: sqlite3.Connection, email: str, other: str) -> tuple[str, str]:
         if not conn.execute("SELECT 1 FROM permissions WHERE email_address = ? UNION SELECT 1 FROM files WHERE owner_email = ?"
                             " UNION SELECT 1 FROM audit_log WHERE target_email = ?", (address,) * 3).fetchone():
             raise HTTPException(404, f"{address} isn't on any of your files.")
+    conn.execute("DELETE FROM not_same WHERE (email = :a AND other = :b) OR (email = :b AND other = :a)", {"a": email, "b": other})
     main, joining = _main_of(conn, email), _main_of(conn, other)
     if main == joining:
         raise HTTPException(409, "These are already the same person.")
@@ -366,6 +439,7 @@ def merge_group(group_id: int, into: int, slug: Slug) -> None:
         conn.execute("INSERT OR IGNORE INTO group_members (group_id, match_type, value)"
                      " SELECT ?, match_type, value FROM group_members WHERE group_id = ?", (into, group_id))
         _follow(conn, names_by_id[group_id], names_by_id[into])
+        conn.execute("UPDATE OR IGNORE plans SET value = ? WHERE kind = 'group' AND value = ?", (str(into), str(group_id)))
         conn.execute("DELETE FROM people_groups WHERE id = ?", (group_id,))
 
 

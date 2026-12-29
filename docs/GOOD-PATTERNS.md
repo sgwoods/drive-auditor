@@ -71,7 +71,7 @@ Each pattern has a number that never changes, so you can refer to it.
 
 **Do:** when someone changes jobs, mark the old address as no longer used and remove its access. Keep the address they use now.  
 **Why:** an address nobody watches can be taken over, and an old employer controls its work accounts.  
-**In the tool:** **Mark as no longer used** on the person, then **Old accounts**.  
+**In the tool:** **Mark as no longer used** on the person, then **Old accounts**, or the **Old work or school account** plan.  
 **Watch out:** this includes your own old addresses. First copy anything they own that you want to keep.
 
 ### P10. Look for clusters
@@ -105,7 +105,7 @@ copies** records where each one came from.
 
 **Do:** copy what an unused account owns first. Then remove its access to your files, and close the account last, if you can.  
 **Why:** Google [may delete an account after two years without use](https://support.google.com/accounts/answer/12418290), and its files can go with it.  
-**In the tool:** **Old accounts** keeps the three steps for each address.
+**In the tool:** the **Someone who has died** plan, or the three steps for each address on **Old accounts**.
 
 ## Keeping it that way
 
