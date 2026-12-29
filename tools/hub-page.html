@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Drive Auditor | Steven Woods Projects</title>
+  <meta name="description" content="@@DESCRIPTION@@">
+  <link rel="stylesheet" href="assets/public-site.css">
+  <script src="assets/project-freshness.js" defer></script>
+</head>
+<body>
+<main class="shell shell--narrow">
+  <header class="hero">
+    <div class="heroTop">
+      <span class="eyebrow">Public project</span>
+      <a class="heroHomeLink" href="index.html">Steven Woods</a>
+    </div>
+    <h1>Drive Auditor</h1>
+    <p>@@DESCRIPTION@@</p>
+    <div class="links">
+      <a class="button" href="https://github.com/sgwoods/drive-auditor">Code and setup</a>
+      <a class="button" href="https://github.com/sgwoods/drive-auditor/blob/main/docs/PRIVACY-AND-SAFETY.md">Privacy and safety</a>
+      <a class="button" href="https://github.com/sgwoods/drive-auditor/blob/main/docs/ARCHITECTURE.md">Architecture</a>
+      <a class="button" href="https://github.com/sgwoods/drive-auditor/blob/main/docs/ROADMAP.md">Roadmap</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <h2>What it does</h2>
+    <ul>
+      <li><b>Finds what is shared.</b> It reads file details and sharing from Google Drive, then scores the risky files, such as those anyone with the link can edit.</li>
+      <li><b>Lets you look at it your way.</b> Browse and search by folder, file, person, link or type, and gather related files into collections.</li>
+      <li><b>Fixes sharing safely.</b> Turn off link sharing, and remove or lower a person's access, one file at a time or in bulk. Each change has a preview, an encrypted backup first, and a record afterwards.</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>How it protects your files</h2>
+    <ul>
+      <li>It runs only on your own Mac. There is no hosted version, so there is nothing to open from this page.</li>
+      <li>It starts read-only. Changing anything needs a separate permission from Google that you choose to give.</li>
+      <li>It never downloads what is in your files. Previews go straight from Google to your browser.</li>
+      <li>Google sign-ins are kept in the macOS Keychain. The rest stays on your Mac, apart from encrypted backups in a folder you choose.</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Current version</h2>
+    <ul>
+      <li><b>@@VERSION@@</b>, public code commit <a href="https://github.com/sgwoods/drive-auditor/commit/@@COMMIT@@"><code>@@SHORT_COMMIT@@</code></a> (@@COMMIT_AT@@)</li>
+      <li>In use, and still being built. The <a href="https://github.com/sgwoods/drive-auditor/blob/main/docs/ROADMAP.md">roadmap</a> shows what works now and what is planned.</li>
+      <li>Status exported @@GENERATED_AT@@</li>
+    </ul>
+  </section>
+
+  <section class="panel" id="repository-freshness"
+           data-project-freshness="drive-auditor"
+           data-source-commit="@@COMMIT@@"
+           data-source-dirty="false" aria-live="polite">
+    <h2>Repository freshness</h2>
+    <p>See <a href="index.html#repository-activity">the latest hub observation</a>.
+       A current repository comparison has not yet been loaded.</p>
+  </section>
+</main>
+</body>
+</html>
