@@ -6,6 +6,7 @@ import { date, folderOf, kindOf, reasonText, roleText, who } from "../lib/format
 import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
 import { ActionButton, Planned } from "./Actions";
+import { OriginalFile } from "./OriginalFile";
 import { SavedCopy } from "./SavedCopy";
 import { Preview } from "./Preview";
 import { Button, Loaded, RiskBadge } from "./ui";
@@ -58,7 +59,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
                 request={file.copy_id ? { action: "leave", file_ids: [file.id] } : undefined} /></>}
         </div>
         {file.copy_id && <SavedCopy id={file.copy_id} path={file.copy_path} folder={file.copy_folder_id} className="mt-3" />}
-        {file.copy_of !== null && <p className="mt-3 text-soft">This is your own copy{file.copy_of && ` of a file owned by ${file.copy_of}`}.</p>}
+        {file.original && <OriginalFile original={file.original} />}
         {file.kept && <p className="mt-2 text-soft">{file.kept === "self" ? "You marked this" : "It's inside a folder you marked"} as public on
           purpose, so link changes leave it alone.</p>}
 

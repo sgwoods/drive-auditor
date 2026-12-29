@@ -2,7 +2,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, watchTask, type Profile, type Task } from "../api/client";
 import { useShared } from "../lib/data";
-import { ago, count } from "../lib/format";
+import { ago, count, plural } from "../lib/format";
 import { Button } from "./ui";
 
 export function ProfileSwitcher({ profiles, current, onChange, onAdd }: {
@@ -45,7 +45,7 @@ export function SyncControl({ profile, onDone, notify }: {
 }) {
   const { task, follow } = useTask((ended) => {
     if (ended.status === "failed") notify(ended.message, true);
-    else notify(ended.kind === "sign_in" ? "Signed in." : ended.kind === "job" ? ended.result?.status === "completed" ? "The change is finished." : ended.result?.status === "paused" ? "The change is paused." : "The change was stopped." : "Sync finished.");
+    else notify(ended.kind === "sign_in" ? "Signed in." : ended.kind === "job" ? ended.result?.status === "completed" ? "The change is finished." : ended.result?.status === "paused" ? "The change is paused." : "The change was stopped." : ended.result?.notices ? `Sync finished. ${plural(ended.result.notices, "change")} to look at on the Overview page.` : "Sync finished.");
     onDone();
   });
   const runningId = profile.task?.id;

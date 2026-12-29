@@ -11,7 +11,12 @@ It is in use and still being built. The [roadmap](docs/ROADMAP.md) shows what's 
 explains what it can see and how to recover, and [architecture](docs/ARCHITECTURE.md) explains how it works. If you want to change
 the code, start with [AGENTS.md](AGENTS.md).
 
+**New here?** Follow [Getting started](docs/GETTING-STARTED.md), from nothing to your first safe fix, including the Google part. Then read
+[Good patterns](docs/GOOD-PATTERNS.md) for the order to do things in and the mistakes to avoid.
+
 ## Set up
+
+This is the short version. You also need a [Google client](docs/GETTING-STARTED.md#3-get-a-client-from-google) before you can sign in.
 
 You need macOS, Python 3.12 or newer (`python3 --version`) and Node 20.19 or newer (`node --version`).
 
@@ -34,20 +39,11 @@ This gets the newest version, installs anything new, builds it, and switches to 
 waits if a sync, sign-in or change is running. If something fails before the switch, the version you have keeps running. Afterwards
 Drive Auditor no longer needs a terminal window: `make stop` ends it, and `make restart` starts it again or opens a fresh page.
 
-## Create the Google OAuth client (once)
-
-1. In the [Google Cloud console](https://console.cloud.google.com/), create a project.
-2. Enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
-3. Set up the [Google Auth Platform](https://console.cloud.google.com/auth/overview) with audience "External", and add each account you will audit as a test user.
-4. Under [Clients](https://console.cloud.google.com/auth/clients), create a client of type "Desktop app" and download its JSON file.
-
-While the app's publishing status is "Testing", Google ends each sign-in after 7 days. Run `auth add` again to renew it.
-
 ## The web page
 
 | Page | What it shows |
 | --- | --- |
-| Overview | Totals, and the riskiest public links |
+| Overview | What changed in Drive since you last looked, totals, and the riskiest public links |
 | Folders | Your folders, with how many items inside are open to anyone with the link |
 | Files | Search and filters, as in Drive |
 | Types | How many images, PDFs, documents and so on you have, and which folders hold them |
@@ -124,6 +120,12 @@ If something should stay public, mark it **Public on purpose**. Link changes the
 its link comes from a folder above, that folder's link stays too, and the preview says why. The mark is a note on this Mac and
 shares nothing by itself.
 
+## Seeing what changed
+
+Each sync compares Drive with the one before. **Overview** then lists other people's files you can't open any more, files a link now opens or lets
+people edit, and originals that changed after you copied them. **Clear the list** when you've dealt with it. It only finds changes when you
+press **Update** or **Full sync**.
+
 ## Keeping copies and closing old accounts
 
 **Make my own copy** saves files that other people own into a folder called **Drive Auditor archive** in your Drive. You can start
@@ -139,6 +141,8 @@ own copy. **My copies** lists every copy, with its original and owner. Once you 
 ticked files at a time. Drive Auditor first checks in Drive that your copy is there and that the original hasn't changed since. If
 either check fails, you stay on it. Only the owner can let you back in, so stay on anything still in use. The list keeps the
 original's address and owner after you leave. Folders can't be left yet.
+
+Click a copy to see its original: who owns it, a link to it, and whether it has changed or gone since you copied it, as of the last sync.
 
 **Old accounts** lists addresses nobody uses any more, such as old work accounts. Mark a single address from the person's row on
 **People**, or choose a domain here and tick the former ones. On **Files**, the **Old accounts** filter shows everything they can still

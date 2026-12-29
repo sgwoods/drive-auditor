@@ -930,3 +930,31 @@ def test_one_address_can_be_out_of_use(api, drive):
     at = api.get("/api/old-accounts/at/other.example").json()
     assert [(row["email"], row["listed"]) for row in at] == [(LEE, False)]
     assert api.get("/api/old-accounts/at/partner.example").json()[0]["listed"]
+
+
+def test_a_copy_shows_its_original_and_notices_can_be_cleared(api, drive):
+    drive.add("report", MYSELF, parent=None, owner=LEE, name="Yearly report", modifiedTime="2020-01-01T00:00:00.000Z")
+    ready(api)
+    tasks.run_sync("me", "full")
+    shown = api.post("/api/jobs/plan", json={"action": "copy", "file_ids": ["report"]}).json()
+    finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}))
+
+    def original():
+        copy, = api.get("/api/own-copies").json()["items"]
+        return api.get(f"/api/files/{copy['copy_id']}").json()["original"], copy["changed"]
+
+    first, changed = original()
+    assert (first["id"], first["name"], first["owner"], first["state"], changed) == ("report", "Yearly report", LEE, "same", False)
+    assert api.get("/api/files/report").json()["original"] is None
+    drive.add(api.get("/api/own-copies").json()["items"][0]["copy_id"], name="Yearly report")  # The next sync finds the copy.
+    drive.items["report"]["extra"]["modifiedTime"] = "2099-01-01T00:00:00.000Z"
+    assert tasks.run_sync("me", "full").notices == 1
+    assert original()[0]["state"] == "changed" and original()[1]
+    del drive.items["report"]
+    tasks.run_sync("me", "full")
+    assert original()[0]["state"] == "gone"
+    listed = api.get("/api/notices").json()
+    assert {(n["kind"], n["there"], bool(n["copy_id"])) for n in listed["items"]} == {("lost", False, True), ("original", False, True)}
+    assert api.delete("/api/notices?up_to=2000-01-01").status_code == 204 and api.get("/api/notices").json()["total"] == 2
+    assert api.delete(f"/api/notices?up_to={listed['items'][0]['found_at'].replace('+', '%2B')}").status_code == 204
+    assert api.get("/api/notices").json()["total"] == 0

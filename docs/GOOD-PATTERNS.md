@@ -1,0 +1,131 @@
+# Good patterns
+
+What has worked for cleaning up years of Google Drive sharing: get safe quickly, lose nothing, and keep hold of things other people could take
+away. All names here are made up.
+
+If you only read one part, read this order:
+
+1. Sync and set up backups.
+2. Turn off links that let **anyone edit**.
+3. Turn off links to **sensitive** files, at the folder where they start.
+4. Remove **old and unused accounts**.
+5. **Copy** what matters to you but belongs to someone else.
+6. Tidy the rest a little at a time.
+
+Each pattern has a number that never changes, so you can refer to it.
+
+## Before you change anything
+
+### P1. Look first, and back up
+
+**Do:** run a full sync, set up backups, and check that one opens. Save the recovery code in a password manager.  
+**Why:** the record of who had access is what lets you put something back.  
+**In the tool:** **Full sync**, then `backup setup` and `backup check`.
+
+### P2. Say who you trust early
+
+**Do:** mark family and close colleagues, and combine each person's addresses, before you judge the risk scores.  
+**Why:** otherwise your partner's access looks as risky as a stranger's, and one person looks like three.  
+**In the tool:** tick people on **People**, then **Combine into one person** or **Set trust**.  
+**Watch out:** two people can share a name. Check the addresses before you combine them.
+
+### P3. Mark what is public on purpose
+
+**Do:** mark the things you meant to publish, such as a club poster.  
+**Why:** a big clean-up then leaves them alone.  
+**In the tool:** **Public on purpose**.
+
+## Getting safe quickly
+
+### P4. Worst first
+
+**Do:** start with links that let anyone edit, then links to sensitive files, then links people can find by searching.  
+**Why:** a handful of links usually carries most of the risk.  
+**In the tool:** **Overview**, then **Links**.
+
+### P5. Try one before many
+
+**Do:** the first time you use any kind of change, do it to one unimportant item, and check the result in Google Drive.  
+**Why:** you learn what it does while it's still easy to put right.
+
+### P6. Fix it at the folder
+
+**Do:** when the sharing starts at a folder, change the folder.  
+**Why:** Google won't remove inherited access from a file inside. One change to "Summer trip" can fix hundreds of photos.  
+**In the tool:** **Links** groups by where the sharing starts. The preview says how many items follow.  
+**Watch out:** everyone who relied on that link loses everything inside. People you added by name keep their access.
+
+### P7. Read the numbers in the preview
+
+**Do:** compare the preview with what you expected. If you meant one file and it says 400 items, stop and look.  
+**Why:** there is no undo button.
+
+### P8. Replace a link with names
+
+**Do:** if a few people still need something, share it with them by name in Drive before you turn off the link.  
+**Why:** you can see who has access, and remove one person without affecting the others.
+
+## People and old accounts
+
+### P9. Treat an old address separately from the person
+
+**Do:** when someone changes jobs, mark the old address as no longer used and remove its access. Keep the address they use now.  
+**Why:** an address nobody watches can be taken over, and an old employer controls its work accounts.  
+**In the tool:** **Mark as no longer used** on the person, then **Old accounts**.  
+**Watch out:** this includes your own old addresses. First copy anything they own that you want to keep.
+
+### P10. Look for clusters
+
+**Do:** look for files shared with several people from one organization you've left.  
+**Why:** they are often old work that ended up in your personal Drive, and they need the same decision.  
+**In the tool:** choose the organization on **People**, or make a **Collection**.
+
+## Never losing anything
+
+### P11. Copy what you'd miss
+
+**Do:** make your own copy of anything important that someone else owns.  
+**Why:** the owner can delete it, stop sharing it or lose their account, and nobody has to tell you.  
+**In the tool:** **Make my own copy**. **My copies** records where each one came from.  
+**Watch out:** a copy doesn't pick up later changes, and older versions stay with the original.
+
+### P12. Copy, check, then leave
+
+**Do:** leave someone else's file only after you've opened your copy and are happy with it. Stay on anything still in use.  
+**Why:** only the owner can let you back in.  
+**In the tool:** **Leave the originals**, which first checks in Drive that your copy exists and is up to date.
+
+### P13. Copy before removing an owner from your folder
+
+**Do:** if a shared folder of yours holds files other people own, copy the ones you need before you change the folder.  
+**Why:** their files stay theirs, and they can move them out at any time.
+
+### P14. Save files from accounts nobody signs in to
+
+**Do:** copy what an unused account owns first. Then remove its access to your files, and close the account last, if you can.  
+**Why:** Google [may delete an account after two years without use](https://support.google.com/accounts/answer/12418290), and its files can go with it.  
+**In the tool:** **Old accounts** keeps the three steps for each address.
+
+## Keeping it that way
+
+### P15. Look again regularly
+
+**Do:** press **Update** every week or so, and read what changed on **Overview**.  
+**Why:** access is taken away and links are turned on without anyone telling you.
+
+### P16. Share folders, not scattered files
+
+**Do:** keep a folder for each group of people, and share the folder with them by name.  
+**Why:** one place then decides who can see everything inside.
+
+### P17. Go back to read-only
+
+**Do:** when you've finished making changes, choose **Go back to read-only**.  
+**Why:** a sign-in that can't change anything can't be misused to change anything.
+
+## Adding a pattern
+
+These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and
+use made-up examples only. If a pattern turns out to be wrong, say so under its number instead of reusing the number.
+
+Later, some of these could become checks that the tool runs for you. The [roadmap](ROADMAP.md) lists that as an idea.

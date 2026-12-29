@@ -236,7 +236,19 @@ ALTER TABLE copies ADD COLUMN path TEXT;
 ALTER TABLE copies ADD COLUMN left_at TEXT;
 UPDATE copies SET path = (SELECT full_path FROM files WHERE id = original_id);
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9]
+SCHEMA_V10 = """
+CREATE TABLE notices (
+    kind TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    path TEXT,
+    owner_email TEXT,
+    inside INTEGER NOT NULL DEFAULT 0,
+    found_at TEXT NOT NULL,
+    PRIMARY KEY (kind, file_id)
+);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10]
 
 
 class DatabaseError(Exception):

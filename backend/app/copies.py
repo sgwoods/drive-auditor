@@ -29,6 +29,9 @@ HAS_COPY = (f"EXISTS (SELECT 1 FROM copies c WHERE c.original_id = f.id AND (c.c
 COPYABLE = f"f.owned_by_me = 0 AND f.is_folder = 0 AND f.trashed = 0 AND f.mime_type != '{SHORTCUT}'"
 # You left it, and it hasn't been shared with you again since.
 GONE_FROM_YOU = f"(c.left_at IS NOT NULL AND (c.left_at >= ({LAST_SYNC}) OR NOT EXISTS (SELECT 1 FROM files o WHERE o.id = c.original_id)))"
+# The last sync saw a change to the original that is newer than your copy.
+CHANGED_SINCE = ("julianday(f.modified_time) > julianday(COALESCE((SELECT mine.created_time FROM files mine WHERE mine.id = c.copy_id),"
+                 " c.copied_at))")
 REFUSED = {"cannotCopyFile", "insufficientFilePermissions", "copyRequiresWriterPermission", "forbidden"}
 CANT_LEAVE = {"cannotModifyInheritedPermission", "cannotDeleteInheritedPermission", "insufficientFilePermissions", "forbidden"}
 

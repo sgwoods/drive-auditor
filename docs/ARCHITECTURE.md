@@ -30,6 +30,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original once its copy is confirmed. Run by `remediation.py` |
+| `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
@@ -49,6 +50,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `trusted_identities`, `linked_addresses`, `people_groups`, `group_members` | Your notes about people |
 | `collections`, `collection_files`, `fix_list` | Your notes about files |
 | `copies` | Which copy came from which original, where the original was, and when you left it |
+| `notices` | What syncs found and you haven't cleared yet |
 | `old_accounts` | Your checklist of accounts to close |
 | `person_names` | Names you chose, and names of people whose access was removed |
 | `kept_public` | What you marked as public on purpose |

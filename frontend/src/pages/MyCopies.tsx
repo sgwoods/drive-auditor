@@ -13,8 +13,8 @@ function Original({ copy }: { copy: OwnCopy }) {
   if (copy.left_at) return <>You left the original on {date(copy.left_at)}. <a className="text-accent hover:underline" href={inDrive(copy.id)}
     target="_blank" rel="noreferrer noopener">Its address</a></>;
   if (!copy.original_there) return <>The original is gone, or you can't open it any more</>;
-  return <button type="button" className="text-accent hover:underline" onClick={() => openFile(copy.id)}>
-    {copy.owned_by_me ? "You own the original now" : "You're still on the original"}</button>;
+  return <>{copy.changed && <span className="text-mid">The original changed after you copied it. </span>}<button type="button" className="text-accent hover:underline" onClick={() => openFile(copy.id)}>
+    {copy.owned_by_me ? "You own the original now" : "You're still on the original"}</button></>;
 }
 
 /** Copies this tool made, where each came from, and leaving the originals one by one. */

@@ -33,7 +33,8 @@ Both run as part of [every version](RELEASING.md), through `tools/release.py pub
   `tools/hub-page.html` first, in the same commit as the change.
 - **Activity:** at a daily or natural stopping point. The hub marks a report as old after 48 hours.
 
-Nothing runs on a schedule. Adding one needs the owner's approval.
+These commands don't run on a schedule. The owner's weekly review (see [Releasing a version](RELEASING.md)) checks that they were run. Adding a
+schedule needs the owner's approval.
 
 ## What each export checks
 

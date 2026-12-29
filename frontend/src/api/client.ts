@@ -11,7 +11,7 @@ export interface Task {
   job_id: string | null;
   message: string;
   needs_sign_in: boolean;
-  result?: { status?: string } | null;
+  result?: { status?: string; notices?: number } | null;
 }
 export interface Profile {
   slug: string;
@@ -112,6 +112,29 @@ export interface PastAccess {
   owner_email: string | null;
   has_again: boolean;
 }
+/** Something a sync found that the owner may want to know. */
+export interface Notice {
+  kind: "lost" | "public" | "public_edit" | "original";
+  id: string;
+  name: string;
+  path: string | null;
+  owner: string | null;
+  inside: number;
+  found_at: string;
+  there: boolean;
+  copy_id: string | null;
+}
+/** The file a copy came from. */
+export interface Original {
+  id: string;
+  name: string;
+  owner: string | null;
+  owner_name: string | null;
+  path: string | null;
+  copied_at: string;
+  modified: string | null;
+  state: "same" | "changed" | "gone" | "left";
+}
 /** A copy this tool made. It stays on the list after you leave the original. */
 export interface OwnCopy {
   id: string;
@@ -127,6 +150,8 @@ export interface OwnCopy {
   left_at: string | null;
   copy_there: boolean;
   original_there: boolean;
+  /** The original has changed since the copy was made. */
+  changed: boolean;
   owned_by_me: boolean;
   can_leave: boolean;
 }
@@ -219,6 +244,7 @@ export interface DriveFile {
 }
 export interface Difference { extra: Permission[]; missing: Permission[] }
 export interface FileDetail extends DriveFile {
+  original: Original | null;
   copy_path: string | null;
   copy_folder_id: string | null;
   breadcrumbs: { id: string; name: string }[];

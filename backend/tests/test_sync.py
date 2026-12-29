@@ -487,3 +487,53 @@ def test_command_line_from_sign_in_to_summary(browser, keychain, monkeypatch, ca
 def test_command_line_reports_errors_plainly(keychain, capsys):
     assert cli.main(["sync", "full", "nobody"]) == 1
     assert "no profile named 'nobody'" in capsys.readouterr().err
+
+
+# What changed between syncs
+
+def found(conn):
+    return {(r["kind"], r["file_id"]): r["inside"] for r in conn.execute("SELECT * FROM notices")}
+
+
+def theirs(file_id, **extra):
+    return item(file_id, ownedByMe=False, owners=[{"emailAddress": "lee@other.example"}], **extra)
+
+
+@pytest.mark.parametrize("how", ["full", "incremental"])
+def test_notices_say_what_you_lost_and_what_became_public(conn, how):
+    start = [theirs("shared", folder=True), theirs("in", parent="shared"), theirs("kept"), item("mine"), item("private"),
+             item("read", permissions=(OWNER, ANYONE)), item("trip", folder=True), item("pic", parent="trip")]
+    assert full(conn, *start).notices == 0 and found(conn) == {}
+    public = item("private", permissions=(OWNER, ANYONE))
+    edit = item("read", permissions=(OWNER, {**ANYONE, "role": "writer"}))
+    trip = item("trip", folder=True, permissions=(OWNER, ANYONE))
+    pic = item("pic", parent="trip", permissions=(OWNER, ANYONE))
+    if how == "full":
+        result = full(conn, theirs("kept"), public, edit, trip, pic)
+    else:
+        result = incremental(conn, change(file_id="shared", removed=True), change(file_id="in", removed=True),
+                             change(file_id="mine", removed=True), *map(change, (public, edit, trip, pic)))
+    expected = {("lost", "shared"): 1, ("public", "private"): 0, ("public_edit", "read"): 0, ("public", "trip"): 0}
+    assert found(conn) == expected and result.notices == 4
+    assert incremental(conn).notices == 0 and found(conn) == expected
+
+
+def test_a_notice_when_a_file_moves_into_a_public_folder_but_not_for_new_files_there(conn):
+    folder = item("open", folder=True, permissions=(OWNER, ANYONE))
+    full(conn, folder, item("a"))
+    incremental(conn, change(item("a", parent="open", permissions=(OWNER, ANYONE))),
+                change(item("new", parent="open", permissions=(OWNER, ANYONE))))
+    assert found(conn) == {("public", "a"): 0}
+
+
+def test_a_notice_when_an_original_changes_after_you_copied_it(conn):
+    full(conn, theirs("a", modifiedTime="2024-01-01T00:00:00.000Z"), theirs("left"))
+    conn.execute("INSERT INTO copies (original_id, copy_id, name, owner_email, copied_at) VALUES"
+                 " ('a', 'a2', 'a', 'lee@other.example', '2024-02-01T00:00:00+00:00')")
+    conn.execute("INSERT INTO copies (original_id, copy_id, name, owner_email, copied_at, left_at) VALUES"
+                 " ('left', 'l2', 'left', 'lee@other.example', '2024-02-01T00:00:00+00:00', '2024-02-02T00:00:00+00:00')")
+    incremental(conn, change(theirs("a", modifiedTime="2024-01-15T00:00:00.000Z")))
+    assert found(conn) == {}
+    # You left the second one yourself, so its absence is no surprise.
+    incremental(conn, change(theirs("a", modifiedTime="2024-03-01T00:00:00.000Z")), change(file_id="left", removed=True))
+    assert found(conn) == {("original", "a"): 0}

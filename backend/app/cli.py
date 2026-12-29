@@ -52,6 +52,8 @@ def _sync(args: argparse.Namespace) -> int:
         print("Reading Drive metadata. Large accounts can take a while.")
     result = tasks.run_sync(args.profile, args.mode, lambda stage, count: print(f"  {count} {stage}", flush=True))
     print(f"Sync finished: {result.total_files} files, {result.changed} read, {result.removed} removed.")
+    if result.notices:
+        print(f"{result.notices} changes to look at. They're on the Overview page.")
     if result.unknown_permissions:
         print(f"Sharing could not be read for {result.unknown_permissions} files. They are not counted as private.")
     if result.needs_full_sync:

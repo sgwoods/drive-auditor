@@ -83,6 +83,18 @@ def own_copies(conn: Reader, search: str = "", state: Literal["left", "kept"] | 
     return queries.own_copies(conn, search, state, limit=limit, offset=offset)
 
 
+@router.get("/notices")
+def notices(conn: Reader, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.notices(conn, limit=limit, offset=offset)
+
+
+@router.delete("/notices", status_code=204)
+def clear_notices(slug: Slug, up_to: str) -> None:
+    """Clear what was on screen. Anything a later sync found stays."""
+    with writer(slug) as conn:
+        conn.execute("DELETE FROM notices WHERE found_at <= ?", (up_to,))
+
+
 class Kept(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=500)
     kept: bool

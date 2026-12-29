@@ -38,7 +38,14 @@ You need `gitleaks`, and the GitHub CLI signed in to an account that may push to
 `~/.drive-auditor/private-words.txt`, one on each line, or set `DRIVE_AUDITOR_PRIVATE_WORDS` to another file outside this repository. Each
 line is a search pattern, so `\bart\b` finds only the whole word. The command won't run without this list.
 
-## Now and then
+## Every week
 
-Read all the documents and the public page from start to finish against the tool itself, and fix what has drifted. Nothing runs on a
-schedule. Adding one needs the owner's approval.
+The owner approved a review every Friday morning. It runs in the owner's own Claude project, not from this repository, and never opens a real
+Google Drive account:
+
+1. Read all the documents and the public page against what the tool does, and fix what has drifted.
+2. Repeat the privacy scan on the whole history.
+3. Look for outdated or unsafe software in `backend/requirements.lock` and `frontend/package-lock.json`.
+4. Check that the public hub shows the newest version.
+
+Anything it fixes is released as a normal version, by the steps above. Any other schedule needs the owner's approval.

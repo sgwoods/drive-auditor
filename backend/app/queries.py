@@ -266,7 +266,31 @@ def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None
         return None
     found = _with_access(conn, [row])[0]
     saved = copies.whereabouts(conn, [found["copy_id"]]) if found["copy_id"] else {}
-    return {**found, "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {})}
+    return {**found, "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {}),
+            "original": _original(conn, file_id) if found["copy_of"] is not None else None}
+
+
+def _original(conn: sqlite3.Connection, copy_id: str) -> dict[str, Any] | None:
+    """Where a copy came from, and what the last sync says about the original now."""
+    row = conn.execute(
+        "SELECT c.original_id AS id, COALESCE(f.name, c.name) AS name, c.owner_email AS owner, c.path, c.copied_at, f.modified_time AS modified,"
+        f" CASE WHEN {copies.GONE_FROM_YOU} THEN 'left' WHEN f.id IS NULL THEN 'gone' WHEN {copies.CHANGED_SINCE} THEN 'changed'"
+        " ELSE 'same' END AS state FROM copies c LEFT JOIN files f ON f.id = c.original_id WHERE c.copy_id = ?", (copy_id,)).fetchone()
+    if row is None:
+        return None
+    called = names.best(conn, {row["owner"]: [row["owner"]]}) if row["owner"] else {}
+    return {**dict(row), "owner_name": called.get(row["owner"])}
+
+
+def notices(conn: sqlite3.Connection, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """What earlier syncs found and the owner hasn't cleared yet, newest first, losses before anything else."""
+    rows = [dict(row) for row in conn.execute(
+        "SELECT n.kind, n.file_id AS id, n.name, n.path, n.owner_email AS owner, n.inside, n.found_at,"
+        " EXISTS (SELECT 1 FROM files f WHERE f.id = n.file_id) AS there,"
+        " (SELECT c.copy_id FROM copies c WHERE c.original_id = n.file_id) AS copy_id FROM notices n"
+        " ORDER BY n.found_at DESC, CASE n.kind WHEN 'lost' THEN 0 WHEN 'public_edit' THEN 1 WHEN 'public' THEN 2 ELSE 3 END,"
+        " fold(n.name), n.file_id LIMIT ? OFFSET ?", (limit, offset))]
+    return {"total": scalar(conn, "SELECT COUNT(*) FROM notices"), "items": [{**row, "there": bool(row["there"])} for row in rows]}
 
 
 def breadcrumbs(conn: sqlite3.Connection, file_id: str) -> list[dict[str, str]]:
@@ -518,14 +542,15 @@ def own_copies(conn: sqlite3.Connection, text: str = "", state: str | None = Non
     rows = [dict(row) for row in conn.execute(
         "SELECT c.original_id AS id, c.copy_id, c.name, c.path, c.owner_email AS owner, c.copied_at, f.mime_type,"
         f" CASE WHEN {copies.GONE_FROM_YOU} THEN c.left_at END AS left_at, {there} AS copy_there, f.id IS NOT NULL AS original_there,"
-        " COALESCE(f.owned_by_me, 0) AS owned_by_me"
+        " COALESCE(f.owned_by_me, 0) AS owned_by_me,"
+        f" COALESCE({copies.CHANGED_SINCE}, 0) AS changed"
         f"{body} ORDER BY c.copied_at DESC, c.name LIMIT ? OFFSET ?", (*values, limit, offset))]
     called = names.best(conn, {row["owner"]: [row["owner"]] for row in rows if row["owner"]})
     saved = copies.whereabouts(conn, [row["copy_id"] for row in rows])
     for row in rows:
         row.update(saved.get(row["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         row["owner_name"] = called.get(row["owner"])
-        for key in ("copy_there", "original_there", "owned_by_me"):
+        for key in ("copy_there", "original_there", "owned_by_me", "changed"):
             row[key] = bool(row[key])
         row["can_leave"] = row["copy_there"] and row["original_there"] and not row["left_at"] and not row["owned_by_me"]
     return {"total": conn.execute(f"SELECT COUNT(*){body}", values).fetchone()[0], "items": rows}

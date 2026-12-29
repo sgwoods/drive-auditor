@@ -1,4 +1,5 @@
 import type { Dashboard } from "../api/client";
+import { Notices } from "../components/Notices";
 import { ShareList } from "../components/ShareList";
 import { Card, Heading, Loaded } from "../components/ui";
 import { useData } from "../lib/data";
@@ -24,6 +25,7 @@ export function Overview() {
   ];
   return <>
     <Heading title="Overview">Who can open this account's Drive files, as of the last sync.</Heading>
+    <Notices />
     <Loaded state={state}>
       <div className="grid gap-3 md:grid-cols-3">{main?.map((tile) => <a key={tile.text} href={tile.to}
         className="rounded-lg border border-line bg-card p-4 hover:border-accent">
