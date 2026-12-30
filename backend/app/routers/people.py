@@ -35,7 +35,7 @@ class Mine(BaseModel):
 class Trust(BaseModel):
     match_type: Literal["email", "domain"]
     value: str = Field(max_length=320)
-    level: Literal["trusted", "mostly", "uncertain"]
+    level: Literal["trusted", "mostly", "uncertain", "untrusted"]
 
 
 class Group(BaseModel):
@@ -59,14 +59,14 @@ class Combine(BaseModel):
     """Several people who turn out to be one. The level and groups are always stated, so nothing is guessed."""
     emails: Emails
     name: str = Field(default="", max_length=80)
-    level: Literal["trusted", "mostly", "uncertain"] | None
+    level: Literal["trusted", "mostly", "uncertain", "untrusted"] | None
     groups: list[int] = Field(max_length=100)
 
 
 class Many(BaseModel):
     match_type: Literal["email", "domain"]
     values: list[Annotated[str, Field(max_length=320)]] = Field(min_length=1, max_length=200)
-    level: Literal["trusted", "mostly", "uncertain", "none"] | None = None
+    level: Literal["trusted", "mostly", "uncertain", "untrusted", "none"] | None = None
     group: int | None = None
 
 
@@ -92,9 +92,9 @@ class Note(BaseModel):
 @router.get("/people")
 def people(conn: Reader, group_by: Literal["email", "domain"] = "email", untrusted_only: bool = False,
            search: Annotated[str, Query(max_length=200)] = "",
-           group: Annotated[str | None, Query(max_length=40)] = None, limit: Limit = 50,
+           group: Annotated[str | None, Query(max_length=40)] = None, level: Literal["untrusted"] | None = None, limit: Limit = 50,
            offset: Offset = 0) -> dict[str, Any]:
-    return queries.people(conn, group_by=group_by, untrusted_only=untrusted_only, text=search, group=group,
+    return queries.people(conn, group_by=group_by, untrusted_only=untrusted_only, level=level, text=search, group=group,
                           limit=limit, offset=offset)
 
 
@@ -261,7 +261,8 @@ def link(body: Link, slug: Slug) -> None:
         everyone = [main, *_others(conn, "email", main)]
         levels = {row["value"]: row["level"] for row in conn.execute(
             "SELECT value, level FROM trusted_identities WHERE match_type = 'email'")}
-        level = levels.get(main) or levels.get(joining)
+        # Linking never quietly clears someone the owner doesn't trust.
+        level = "untrusted" if "untrusted" in (levels.get(main), levels.get(joining)) else levels.get(main) or levels.get(joining)
         for address in everyone:
             if level:
                 _set_level(conn, address, level)

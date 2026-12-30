@@ -255,3 +255,79 @@ def test_a_new_version_looks_again_without_a_sync(api, drive, monkeypatch):  # n
     assert "cover" in ids(look(api)["open"])
     monkeypatch.setattr(deps, "_prepared", set())
     assert "cover" in ids(look(api)["private"])
+
+
+# People you don't trust
+
+EVERYONE_AT = {"id": "p-dom", "type": "domain", "role": "reader", "domain": "partner.example"}
+
+
+def mark(api, value, level="untrusted", match_type="email"):  # noqa: F811
+    assert api.put("/api/trusted", json={"match_type": match_type, "value": value, "level": level}).status_code == 200
+
+
+def test_untrusted_people_are_listed_and_marking_changes_nothing(api, drive):  # noqa: F811
+    fill(drive)
+    sam = SAM["emailAddress"]
+    drive.add("view", {**SAM, "role": "reader"}, name="Rota")
+    drive.add("both", {**SAM, "role": "reader"}, ANYONE, name="Fete")
+    begin(api)
+    assert "untrusted" not in look(api) and ids(look(api)["editors"]) == ["notes"]
+    mark(api, sam)
+    found = look(api)
+    assert list(found)[0] == "untrusted" and ids(found["untrusted"]) == [sam] and not found["untrusted"]["fix"]["approved"]
+    assert found["untrusted"]["files"] == 4 and "editors" not in found  # Even just viewing counts, and nobody is listed twice.
+    assert found["untrusted"]["places"][0]["ways"] == {"link": 1, "group": 0, "domain": 0}
+    assert api.get("/api/files/view").json()["risk"] == 30 and api.get("/api/files/view").json()["reasons"] == ["untrusted_person"]
+    assert {row["id"] for row in api.get("/api/files", params={"search": "is:untrusted"}).json()["items"]} == {"notes", "recipes", "view", "both"}
+    person, = api.get("/api/people", params={"level": "untrusted"}).json()["items"]
+    assert person["value"] == sam and person["ways"]["link"] == 1
+    assert drive.changed == []
+
+    planned = api.post("/api/jobs/plan", json={"action": "remove", "emails": [sam]}).json()
+    fete = next(place for place in planned["places"] if place["file_id"] == "both")
+    assert [one["type"] for one in fete["people"]] == ["anyone"]  # The preview says the link stays.
+    finish(api, api.post(f"/api/jobs/{planned['id']}/execute", json={"total": planned["total"]}))
+    assert "untrusted" not in look(api) and "both" in ids(look(api)["open"])
+
+
+def test_an_untrusted_domain_and_the_people_in_it(api, drive):  # noqa: F811
+    fill(drive)
+    kim = user("kim@partner.example")
+    drive.add("wide", dict(EVERYONE_AT), kim, name="Price list")
+    begin(api)
+    mark(api, "partner.example", match_type="domain")
+    mark(api, "kim@partner.example", "trusted")
+    found = look(api)
+    assert ids(found["untrusted"]) == [SAM["emailAddress"]]  # Kim's own level counts first.
+    assert found["untrusted"]["places"][0]["ways"]["domain"] == 1
+    everyone = found["domain-p-dom"]
+    assert ids(everyone) == ["wide"] and everyone["permission_id"] == "p-dom" and "partner.example" in everyone["title"]
+    planned = api.post("/api/jobs/plan", json={"action": "remove", "permission_id": "p-dom", "file_ids": ["wide"]}).json()
+    finish(api, api.post(f"/api/jobs/{planned['id']}/execute", json={"total": planned["total"]}))
+    assert list(drive.direct["wide"]) == [kim["id"]] and "domain-p-dom" not in look(api)
+
+
+def test_what_untrusted_people_share_with_you_is_flagged(api, drive):  # noqa: F811
+    fill(drive)
+    drive.add("bundle", MYSELF, parent=None, owner=LEE, folder=True, name="Bundle")
+    drive.add("part", parent="bundle", owner=LEE, name="Part")
+    begin(api)
+    mark(api, LEE)
+    entries = {entry["key"]: entry for entry in api.get("/api/todo/shared").json()["entries"]}
+    assert sorted(ids(entries["untrusted"])) == ["bundle", "locked", "theirs"] and "personal" not in entries
+    assert next(place for place in entries["untrusted"]["places"] if place["id"] == "bundle")["files"] == 2
+    only = api.get("/api/todo/shared", params={"case": "untrusted"}).json()["entries"]
+    assert [entry["key"] for entry in only] == ["untrusted"] and drive.changed == []
+
+
+def test_linking_an_address_keeps_someone_untrusted(api, drive):  # noqa: F811
+    fill(drive)
+    drive.add("other", user("sam@home.example"), name="Other")
+    begin(api)
+    mark(api, SAM["emailAddress"], "trusted")
+    mark(api, "sam@home.example")
+    assert api.post("/api/people/links", json={"email": SAM["emailAddress"], "other": "sam@home.example"}).status_code == 204
+    assert sorted(ids(look(api)["untrusted"])) == ["sam@home.example", SAM["emailAddress"]]
+    assert api.put("/api/people/many", json={"match_type": "email", "values": [SAM["emailAddress"]], "level": "mostly"}).status_code == 204
+    assert "untrusted" not in look(api)

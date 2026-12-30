@@ -10,7 +10,7 @@ import { PeopleFinder } from "../components/PeopleFinder";
 import { ActionButton } from "../components/Actions";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, RiskBadge, SearchBox, Tabs, Toggle } from "../components/ui";
 import { useChange, useData } from "../lib/data";
-import { plural, roleText } from "../lib/format";
+import { plural, roleText, waysText } from "../lib/format";
 import { href, useRoute } from "../lib/route";
 
 const planLink = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-card px-3 py-1.5 font-medium hover:bg-hover";
@@ -51,7 +51,7 @@ function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person:
       <select aria-label={`Trust for ${value}`} value={trust?.match_type === kind ? trust.level : ""}
         className="w-36 rounded-md border border-line bg-card px-2 py-1.5" onChange={(event) => {
           const level = event.target.value;
-          if (level) void change("/trusted", "PUT", { match_type: kind, value, level }, `${value}: ${LEVELS[level]!.toLowerCase()}.`);
+          if (level) void change("/trusted", "PUT", { match_type: kind, value, level }, level === "untrusted" ? `${value}: untrusted. Nothing changed in Drive. What they can open is on Priority To Do.` : `${value}: ${LEVELS[level]!.toLowerCase()}.`);
           else if (trust) void change(`/trusted/${trust.id}`, "DELETE", undefined, `${value}: no trust level.`);
         }}>
         <option value="">{trust && trust.match_type !== kind ? `${LEVELS[trust.level]} (domain)` : "Not set"}</option>
@@ -61,6 +61,7 @@ function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person:
         onClick={() => change("/fix-list", "POST", { items: [{ kind, value }] }, `Added ${value} to your fix list.`)}>
         <Wrench size={14} />{person.on_fix_list ? "On fix list" : "Add to fix list"}</Button>
     </div>
+    {trust?.level === "untrusted" && <p className="px-4 pb-3 pl-14 text-xs text-mid">{person.ways && waysText(person.ways)}{" "}<a className="underline" href={href("todo")}>See Priority To Do</a></p>}
     {open && <div className="bg-paper px-4 py-3">{kind === "email" && <Addresses key={person.name} person={person} />}
       {several && <div role="group" aria-label="Which addresses" className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-card px-3 py-2">
         <span className="font-medium">The list and buttons below cover</span>
@@ -94,7 +95,7 @@ export function People() {
   const change = useChange();
   const [deleting, setDeleting] = useState(false);
   const state = useData<Page<Person>>(past ? null : "/people",
-    { group_by: group, untrusted_only: params.untrusted === "1", search: params.search, group: params.in, limit: PAGE_SIZE, offset });
+    { group_by: group, untrusted_only: params.untrusted === "1", level: params.level, search: params.search, group: params.in, limit: PAGE_SIZE, offset });
   const groups = useData<Group[]>("/groups").data ?? [];
   const isOpen = (person: Person) => Boolean(params.open) && (person.value === params.open || person.addresses.includes(params.open!));
   const [naming, setNaming] = useState<string>();
@@ -120,19 +121,21 @@ export function People() {
   const chosen = groups.find((item) => item.name === params.in);
   return <>
     <Heading title="People">Everyone who has been given access by name, including accounts Google has since closed.
-      Trust levels and groups are private notes on this Mac. Trust lowers the risk score, and neither changes anything in Drive.</Heading>
+      Trust levels and groups are private notes on this Mac. Trust lowers the risk score, untrusted people raise it, and neither changes anything in Drive.</Heading>
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <Tabs label="Group by" value={past ? "past" : group} options={[["email", "People"], ["domain", "Domains"], ["past", "Past access"]]}
         onChange={(value) => update({ group: value === "email" ? undefined : value, offset: undefined, open: undefined }, true)} />
       <SearchBox value={params.search ?? ""} placeholder={group === "email" ? "Search by name or address" : "Search domains"}
         onSearch={(search) => update({ search, offset: undefined }, true)} />
       {!past && <Toggle on={params.untrusted === "1"} onChange={(on) => update({ untrusted: on ? "1" : undefined, offset: undefined }, true)}>
-        Not trusted only</Toggle>}
+        Not marked as trusted</Toggle>}
+      {!past && <Toggle on={params.level === "untrusted"} onChange={(on) => update({ level: on ? "untrusted" : undefined, offset: undefined }, true)}>
+        Untrusted</Toggle>}
     </div>
     {past ? <><p className="mb-3 text-soft">People whose access you removed with Drive Auditor, and what they could open before.</p>
       <PastPeople search={params.search} offset={offset} onPage={(next) => update({ offset: String(next) })} /></> : <>
     <MyAddresses />
-    <NearMisses onOpen={(email) => update({ group: undefined, in: undefined, untrusted: undefined, offset: undefined, search: email, open: email }, true)} />
+    <NearMisses onOpen={(email) => update({ group: undefined, in: undefined, untrusted: undefined, level: undefined, offset: undefined, search: email, open: email }, true)} />
     <p className="mb-2 text-soft"><strong className="font-medium text-ink">A group holds people</strong>, so you can filter by them here and in Files. To gather files,
       use a <a className="text-accent hover:underline" href={href("collections")}>collection</a>.</p>
     <div role="group" aria-label="Groups" className="mb-4 flex flex-wrap items-center gap-2">
@@ -177,7 +180,7 @@ export function People() {
         open={isOpen(person)} picked={picked.some((other) => other.value === person.value)} onPick={() => pick(person)}
         onToggle={() => update({ open: isOpen(person) ? undefined : person.value }, true)} />)}</ul>
         : <Message title={params.in ? `No one in ${params.in} matches.` : "No one matches."}>{params.in && "To add people, turn the group off and use Groups beside their name."}</Message>}
-      {state.data?.total === 0 && group === "email" && !params.in && params.untrusted !== "1" && params.search && <div className="px-4 pb-6">
+      {state.data?.total === 0 && group === "email" && !params.in && params.untrusted !== "1" && !params.level && params.search && <div className="px-4 pb-6">
         <p className="mb-3"><button type="button" className="text-accent hover:underline" onClick={() => update({ group: "past" }, true)}>
           Look in past access</button></p><p className="mb-2 text-soft">Close matches</p><PeopleFinder listOnly text={params.search} onText={(search) => update({ search }, true)}
           onAdd={([value]) => update({ search: value, open: value })} /></div>}

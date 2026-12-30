@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, names, own, search, sync
+from . import copies, held, names, own, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -178,7 +178,7 @@ def _kept(conn: sqlite3.Connection, found: dict[str, dict[str, sqlite3.Row]]) ->
 
 
 def plan(conn: sqlite3.Connection, request: Request) -> str:
-    """Save a dry run and return its id. It replaces any earlier dry run that was never confirmed."""
+    """Save a dry run and return its id. Older dry runs that were never confirmed are cleared."""
     _check(request)
     if request.action == "copy":
         return _plan_copies(conn, request)
@@ -203,20 +203,26 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
     me = own.load(conn)
     items, active = [], 0
     blocked: dict[tuple[str, str], str | None] = {**_kept(conn, found)}
+    folders, holders, partly = held.Folders(conn), {}, {}
     for row in sorted(rows, key=lambda row: (row["depth"], row["full_path"] or "")):
         key = (row["source_file_id"], row["permission_id"])
         if key not in blocked:
             origin = found.get(key[0], {}).get(key[1])
             blocked[key] = ("not_allowed" if origin is None else "others_folder" if request.owned_only and not origin["owned_by_me"]
                             else _why_not(origin, me, conn) or (None if origin["owned_by_me"] or request.others_reason else "others"))
+            holder = folders.holder(origin) if origin is not None and not origin["drive_id"] and blocked[key] is None else None
+            if holder and holder.blocks(request.new_role):
+                blocked[key], holders[key] = "held_above", holder.folder_id
+            elif holder and holder.keeps_more(request.new_role):
+                partly[" ".join(key)] = {"folder": holder.folder_id, "role": holder.role}
         reason = blocked[key]
         action = "skip" if reason else "check" if row["source_file_id"] != row["file_id"] else (
             "update_permission" if request.new_role else "delete_permission")
         active += action != "skip"
         items.append((job_id, row["file_id"], row["name"], row["full_path"], row["depth"], row["permission_id"], row["type"],
                       row["email_address"] or row["domain"], row["role"], None if action == "skip" else request.new_role,
-                      action, reason, "skipped" if action == "skip" else "pending", row["source_file_id"]))
-    return _save(conn, job_id, request, {"who": who}, items, active)
+                      action, reason, "skipped" if action == "skip" else "pending", holders.get(key) or row["source_file_id"]))
+    return _save(conn, job_id, request, {"who": who, "partly": partly}, items, active)
 
 
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
@@ -319,7 +325,8 @@ def _plan_adding_me(conn: sqlite3.Connection, request: Request) -> str:
 
 def _save(conn: sqlite3.Connection, job_id: str, request: Request, extra: dict[str, Any], items: list[tuple[Any, ...]], active: int) -> str:
     with sync.exclusive(conn):
-        conn.execute("DELETE FROM jobs WHERE status = 'dry_run'")
+        # The one before is kept, because a slower preview can be saved after a newer one that is already on screen.
+        conn.execute("DELETE FROM jobs WHERE status = 'dry_run' AND rowid NOT IN (SELECT rowid FROM jobs WHERE status = 'dry_run' ORDER BY rowid DESC LIMIT 1)")
         conn.execute("INSERT INTO jobs (id, job_type, status, parameters_json, total_items, actionable_items, skipped_items,"
                      " created_at) VALUES (?, ?, 'dry_run', ?, ?, ?, ?, ?)",
                      (job_id, request.job_type(), json.dumps({**asdict(request), **extra}), len(items), active, len(items) - active, sync._now()))
@@ -496,6 +503,20 @@ def _add_me(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable
     return "succeeded", None, added
 
 
+def _holding(conn: sqlite3.Connection, item: sqlite3.Row) -> sqlite3.Row | None:
+    """The folder of somebody else that gives this access, when Google refuses to take it off the item."""
+    row = conn.execute("SELECT * FROM permissions WHERE file_id = ? AND permission_id = ?", (item["file_id"], item["permission_id"])).fetchone()
+    # Below a place that was changed, Drive may only need a moment. Where the change itself was refused, it does come from above.
+    holder = held.Folders(conn).holder({**dict(row), "inherited": item["action"] != "check"}) if row else None
+    return conn.execute("SELECT name, owner_email FROM files WHERE id = ?", (holder.folder_id,)).fetchone() if holder and holder.folder_id else None
+
+
+def _held_text(folder: sqlite3.Row) -> str:
+    owner = folder["owner_email"] or "someone else"
+    return (f"This access comes from the folder “{folder['name']}”, owned by {owner}, so it can't be taken off here."
+            " Only the folder's owner can change it there. In Drive, you can also move your own files out of that folder.")
+
+
 def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settings, stop: Callable[[], str | None],
             progress: Callable[[int, int], None] = lambda done, total: None, sleep: Callable[[float], None] = time.sleep) -> str:
     """Run or continue a confirmed job, one item at a time. Returns how it ended."""
@@ -530,10 +551,14 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
                 raise
             status, message, live = "failed", str(exc), UNKNOWN
         if status == "wait":
+            folder = _holding(conn, item)
+            if folder:  # Waiting won't help.
+                _finish(conn, item, "failed", _held_text(folder), live)
+                return True
             if not last:
                 conn.execute("UPDATE job_items SET status = 'pending' WHERE id = ?", (item["id"],))
                 return False
-            status, message = "failed", "Google still shows this access, which comes from a folder above. Run Update, then check it."
+            status, message = "failed", "Google still shows this access, which comes from a folder above. That can take a while to catch up. Run Update later, then check it."
         _finish(conn, item, status, message, live)
         return True
 
@@ -658,6 +683,8 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     for place in places:
         place.update(saved.get(place["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         place["reach"] = _reach(conn, place["file_id"], chosen)
+        rest = extra.get("partly", {}).get(f"{place['file_id']} {place['permission_id']}")
+        place["remains"] = rest and {**dict(conn.execute("SELECT name, owner_email AS owner FROM files WHERE id = ?", (rest["folder"],)).fetchone()), "role": rest["role"]}
     if job["status"] == "dry_run":  # Later, the lists would show today's sharing rather than what was confirmed.
         _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(

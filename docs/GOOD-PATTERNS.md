@@ -152,6 +152,20 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 **In the tool:** **What counts as private**, at the bottom of **Priority To Do**.  
 **Watch out:** a common word can find a lot of harmless things. Check the number beside it after adding it.
 
+### P22. Say who should have nothing of yours
+
+**Do:** mark someone as untrusted if you don't want them on your things, then remove them from what you own.  
+**Why:** uncertain only means you haven't decided. Someone you've ruled out matters even where they can only view.  
+**In the tool:** set **Untrusted** on **People**, then use the first entry on **Priority To Do**.  
+**Watch out:** taking a name off doesn't close a link, a group or a domain they can also use. Close that too.
+
+### P23. Keep your own files out of other people's folders
+
+**Do:** keep what you own in folders you own, and share from there.  
+**Why:** a file takes on the sharing of the folder it's in. In someone else's folder, they decide who opens your file, and you can't take anyone off it.  
+**In the tool:** the preview for a change names each folder where this happens.  
+**Watch out:** moving a file out also ends the access of everyone who only had it through that folder.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

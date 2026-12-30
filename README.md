@@ -73,9 +73,10 @@ which trust level and groups count if theirs differ. **Split apart** undoes it.
 Open a person to see other addresses that may be theirs, with the reason for each, or type part of a name to find one, such as
 a former surname. Nothing is linked until you choose it. Ticks stay when you search again, so you can also tick entries found under different names. With people ticked, you can also set trust or add a group for all of them at once. Trust, groups, filters and collections then treat them as one person.
 
-Each person or domain can be trusted, mostly trusted or uncertain. If someone you haven't marked, or marked as uncertain, can
-edit a file, its risk score goes up by 20. For someone mostly trusted it goes up by 10, and for someone trusted by nothing. A
-person's own level counts before their domain's. Groups only help you filter and don't affect the score.
+Each person or domain can be trusted, mostly trusted, uncertain or untrusted. If someone you haven't marked, or marked as uncertain, can
+edit a file, its risk score goes up by 20. For someone mostly trusted it goes up by 10, and for someone trusted by nothing. For someone untrusted it goes up by 30, even if
+they can only view. A person's own level counts before their domain's. Marking someone changes nothing in Drive. What an untrusted person
+can still open is listed first on **Priority To Do**, and `is:untrusted` finds it in Files. Groups only help you filter and don't affect the score.
 
 Rest the mouse on a file for a quick look, or click it for its details and a preview. Google shows the preview in your
 browser with your own Google sign-in, so Drive Auditor never receives or stores what's in the file. Previews may count as a view
@@ -98,7 +99,15 @@ Do these once, before the first change:
 Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
 and who to ask. Each place in it names the owner and everyone who keeps access, including a link that stays on. For a folder, it also says when items inside
 belong to someone else or are shared with more people. If Google hides who else is on something, the preview says that instead. Sharing on things other people own stays as it is, unless you confirm a reason (see "Things other people own" below). Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
-than the item you chose. After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
+than the item you chose. 
+
+Files you own inside **someone else's folder** take on that folder's sharing, and its owner can always edit them. Google won't take that off one file at a
+time, so the preview leaves those files out and lists each folder once, with who to ask. The other way out is to move your files to a folder of your own
+in Drive.
+
+If a sync is running, the preview says so, waits, and opens by itself when the sync ends. The daily sync also starts by itself while Drive Auditor is running.
+
+After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
 There is no undo button. History keeps who had what access, so you can share again in Drive.
@@ -136,13 +145,14 @@ a link or a group, **Add me by name** adds your own account, so turning the link
 ## Priority To Do
 
 **Priority To Do** has two lists: **What I own** and **Shared with me**. The first shows the sharing problems worth fixing, worst first. After every sync it looks for new ones and marks them as new for a week:
-links that let anyone edit, private papers open by link, files anyone can find, addresses one letter off someone you trust, untrusted people
+anything untrusted people can open, links that let anyone edit, private papers open by link, files anyone can find, addresses one letter off someone you trust, untrusted people
 who can edit private papers, old addresses that still have access, and other open links to go through. A new file inside a folder that is
 already open counts as new too.
 
 - Each entry says what is wrong and recommends one fix for the whole group. The button only opens a preview, and everything it covers is yours.
 - **Close the links** is ready to use. Other fixes are suggestions until you choose **Approve this fix**, and you can take that back.
 - **Your own rules** watch a collection you choose, such as "nothing here should open by link".
+- Removing an untrusted person by name doesn't close a link, a group or a domain they also get in through. The page says when one is left.
 - **Set aside for now** hides something until a sync finds something new in it. **Public on purpose** hides it for good.
 
 Search the list by part of a folder name, file name or address. The button then covers what the search found, or only your ticks if you have any.
@@ -158,7 +168,7 @@ Drive Auditor leaves other people's sharing alone, unless you confirm one of thr
 in it, someone in your family shared it by accident, or someone outside your family shared it with only you. It never changes their sharing in a
 clean-up that covers everything.
 
-**Shared with me** on Priority To Do sorts what may need you by those reasons, plus a last list of things strangers can edit or find. They are
+**Shared with me** on Priority To Do sorts what may need you by those reasons, plus what untrusted people share with you and a last list of things strangers can edit or find. They are
 guesses from names, folders, your family groups and what Google shows. Google often hides who else is on something, and then it isn't listed as
 shared with only you. Tick what you want, then choose:
 

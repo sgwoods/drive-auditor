@@ -77,9 +77,20 @@ def create_app(access: Access) -> FastAPI:
     async def locked(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"detail": "The local database is busy. Try again in a moment."}, status_code=503)
 
+    async def busy(request: Request, exc: Exception) -> JSONResponse:
+        """Say what is really running, so the page can wait for it."""
+        slug = request.query_params.get("profile") or request.headers.get("x-profile-slug") or ""
+        task = app.state.tasks.latest(slug)
+        running = task is not None and task.status == "running"
+        if isinstance(exc, tasks.Busy) and not running:
+            return JSONResponse({"detail": str(exc)}, status_code=409)  # Such as a restart that is about to happen.
+        return JSONResponse({"detail": f"{tasks.describe(task)} Try again when it ends.", "busy": tasks.describe(task)}, status_code=409)
+
     for kind in STATUS:
         app.add_exception_handler(kind, plain_error)
     app.add_exception_handler(sqlite3.OperationalError, locked)
+    app.add_exception_handler(sync.Locked, busy)
+    app.add_exception_handler(tasks.Busy, busy)
 
     @app.get("/open")
     def open_page(key: str = "") -> Response:

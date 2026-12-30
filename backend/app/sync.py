@@ -44,12 +44,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class Locked(SyncError):
+    """Something else is saving to this database: a sync, a change to Drive, or another command."""
+
+
 @contextmanager
 def exclusive(conn: sqlite3.Connection):
     try:
         conn.execute("BEGIN IMMEDIATE")
     except sqlite3.OperationalError as exc:
-        raise SyncError("Another sync is running for this profile.") from exc
+        raise Locked("Something else is using this account's data. Try again when it ends.") from exc
     try:
         yield
         conn.execute("COMMIT")
@@ -95,7 +99,8 @@ def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
         return SyncResult(total, total, 0, _unknown(conn), False, notices.record(conn, before, now))
 
 
-def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings) -> SyncResult:
+def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
+                     progress: Progress = lambda stage, count: None) -> SyncResult:
     from . import notices, todo  # They read the copy rules, which build on this module.
 
     with exclusive(conn):
@@ -115,7 +120,9 @@ def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings) 
         # Only the last change to a file matters.
         latest = {change["fileId"]: change for change in changes
                   if change.get("changeType", "file") == "file" and change.get("fileId")}
-        for file_id, change in latest.items():
+        for count, (file_id, change) in enumerate(latest.items(), start=1):
+            if count % 50 == 0:
+                progress("changes read", count)
             item = change.get("file") or {}
             before = conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
             if change.get("removed") or item.get("trashed"):
@@ -378,6 +385,8 @@ def score(file: Any, permissions: list[Any], trust: dict[tuple[str, str], str],
         points.append((20, "untrusted_external_writer"))
     elif "mostly" in levels:
         points.append((10, "mostly_trusted_writer"))
+    if any(p["type"] != "anyone" and p["role"] != "owner" and _trust_level(p, trust) == "untrusted" for p in active):
+        points.append((30, "untrusted_person"))  # Even just viewing, because the owner doesn't want them here at all.
     if file["shared"] and pattern:
         if pattern.search(private_words.text(file["full_path"], file["name"])):
             points.append((25, "sensitive_name"))

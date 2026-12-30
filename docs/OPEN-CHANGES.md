@@ -27,7 +27,7 @@ later table wins where two disagree.
 | Coming actions | Not covered | Dashed buttons with a hover explanation, and nothing behind them | They show where later actions will start, so the owner can comment on them first. Those built since are now working buttons. |
 | Extra endpoints | | `GET /api/files/{id}`, `GET /api/types`, `GET /api/shares`, and `/api/fix-list` | They support the pages above. |
 | CORS | Allow localhost | No CORS headers. Requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site` are refused | The page and the service share one address, so nothing else needs access. |
-| Trust | One mark with a label (`family`, `work`) | `trusted_identities.level`: trusted, mostly or uncertain. Mostly trusted editors add 10 points instead of 20 | The owner wants shades of trust. |
+| Trust | One mark with a label (`family`, `work`) | `trusted_identities.level`: trusted, mostly, uncertain or untrusted. Mostly trusted editors add 10 points instead of 20. Untrusted people add 30, even for viewing | The owner wants shades of trust. |
 | Groups | Not covered | `people_groups` and `group_members`, with `/api/groups` and the `group:` filter | Who someone is and how far to trust them are separate questions, and Phase 3 actions can start from a group. |
 | Collections | Not covered | `collections` and `collection_files`, with `/api/collections` and a `collection` filter on `/api/files` | Old related items can be reviewed together. A collection is a saved list of searches plus choices made by hand, so it changes nothing in Drive. |
 | Finding people | Not covered | `GET /api/people/suggest` finds people from part of a name, allowing for misspellings, and `POST /api/collections/preview` counts matches before saving and suggests others on the same files | The owner rarely remembers a full address or spelling. The preview saves nothing. |
@@ -46,6 +46,8 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Items below a folder | Delete each one | One change where the access starts. Every item below is read again, and changed only if it was also shared by itself | Drive can't remove inherited access from an item, and an old sync can't tell the two apart. |
 | 404 | `removed_via_parent` | Recorded only after reading the item again | 404 also means lost access or a deleted file. |
 | Drive lagging behind | Not covered | Items that still show the old access are read again for about a minute, then reported | Changes to a folder take time to reach everything inside. |
+| Files inside someone else's folder | Not covered | Access that folder gives, its owner's included, is left out of the job as `held_above` and listed once per folder | Google refuses to change it on the file, so every run would fail the same way. |
+| A sync in the way | Not covered | The preview gets a 409 that says what is running, waits, and tries again | A sync holds the database until it ends. |
 | Trouble reaching Google | Retry | After the retries, the job pauses and can be continued | Better than marking everything after it as failed. |
 | Crash | Not covered | An item is marked `started` before Drive is asked. Unfinished jobs open as paused and check that item first | A change can't go unrecorded. |
 | Files others own | Changed if shareable | Left alone, unless the request names the files and carries `others_reason`: `personal`, `family` or `direct`. The preview asks for it and names the owners | The owner's rule. The tool can suggest which reason fits, but only the owner knows. |

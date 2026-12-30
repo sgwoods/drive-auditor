@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import collections, copies, lookup, queries, search, sync
+from . import collections, copies, held, lookup, queries, search, sync
 
 FRESH_DAYS = 7
 EDITS = "p.role IN ('writer', 'fileOrganizer', 'organizer')"
@@ -52,9 +52,12 @@ FIXES = {
     "view": Fix("Lower editing to viewing", "They can still open these, but no longer change or delete them. You can let them edit again in Drive."),
     "remove": Fix("Remove the address", "Takes away this address's access to everything you own. If you meant someone else,"
                   " add the right address in Drive."),
+    "untrusted": Fix("Remove them from what you own", "Takes away their access to everything you own that's listed here. An open link, a group or a whole"
+                     " domain could still let them in, and the preview says where. Files they own stay theirs."),
     "retire": Fix("Remove old addresses from what you own", "Takes away their access to everything you own. Files they own stay theirs, so copy any you need first."),
 }
 KINDS = {
+    "untrusted": Kind("People you don't trust can open these", "You marked them as untrusted, and they still have access to things you own.", "untrusted", "urgent", ("P22",)),
     "edit": Kind("Anyone with the link can edit these", "Someone you've never met could change or delete what's inside.", "close", "urgent", ("P4", "P6")),
     "private": Kind("Private papers are open to anyone with the link", "Their names or folders suggest money, health, legal or identity papers. A link that was"
                     " forwarded, or left in an old email, still opens them.", "close", "urgent", ("P4", "P6", "P8")),
@@ -69,6 +72,8 @@ KINDS = {
 }
 ALONE = "alone"  # In todo_aside: something of someone else's to leave alone for good, whatever changes.
 CASES = {
+    "untrusted": Case("Owned by someone you don't trust", "They can change or remove these whenever they like, so be careful opening anything you didn't expect."
+                      " Copy what you need, or take yourself off.", "urgent"),
     "personal": Case("Other people's things that may hold something personal of yours", "Their names or folders suggest money, health, legal or identity papers,"
                      " or you put them in a collection with a rule. They open by link, or people you haven't marked as trusted can edit them.", "urgent"),
     "family": Case("Family may have shared these by accident", "Someone in your family owns these, and anyone with the link can open them. Only they"
@@ -98,21 +103,24 @@ def record(conn: sqlite3.Connection, now: str) -> None:
                  " FROM permissions p WHERE p.role != 'owner' AND p.deleted = 0", (None if first else now,))
 
 
-def _places(conn: sqlite3.Connection, where: str) -> dict[str, dict[str, Any]]:
+def _places(conn: sqlite3.Connection, where: str, values: tuple[Any, ...] = ()) -> dict[str, dict[str, Any]]:
     """Where the matching access starts, with every item it covers."""
     kept = {row[0] for row in conn.execute(search.KEPT)}
     found: dict[str, dict[str, Any]] = {}
+    stuck = held.places(conn)
     for row in conn.execute(
-            f"SELECT p.file_id, p.type, p.email_address AS email, COALESCE(p.source_file_id, p.file_id) AS place, {EDITS} AS edits,"
+            f"SELECT p.file_id, p.permission_id, p.type, p.email_address AS email, COALESCE(p.source_file_id, p.file_id) AS place, {EDITS} AS edits,"
             " p.allow_file_discovery AS findable, p.inherited AND s.drive_id IS NOT NULL AS fixed, instr(f.risk_reasons, '\"sensitive_name\"') > 0 AS private,"
             " f.is_folder AS folder, a.found_at, s.name, s.full_path AS path, s.mime_type, s.is_folder, s.owned_by_me, s.owner_email, s.can_share"
             " FROM permissions p JOIN files f ON f.id = p.file_id JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
             " LEFT JOIN access_seen a ON a.file_id = p.file_id AND a.permission_id = p.permission_id"
-            f" WHERE p.deleted = 0 AND p.role != 'owner' AND {where} ORDER BY p.file_id"):
+            f" WHERE p.deleted = 0 AND p.role != 'owner' AND {where} ORDER BY p.file_id", values):
         link = row["type"] == "anyone"
-        place = found.setdefault(row["place"], {
+        # Kept apart, because the rest of what is shared at the same place can still be changed.
+        above = bool(row["owned_by_me"]) and (row["place"], row["permission_id"]) in stuck
+        place = found.setdefault(row["place"] + " held" * above, {
             "id": row["place"], "name": row["name"], "path": row["path"], "mime_type": row["mime_type"], "is_folder": bool(row["is_folder"]),
-            "mine": bool(row["owned_by_me"]), "owner": row["owner_email"], "can": bool(row["can_share"]), "covers": {}, "private": set(),
+            "mine": bool(row["owned_by_me"]), "owner": row["owner_email"], "can": bool(row["can_share"]) and not above, "covers": {}, "private": set(),
             "emails": set(), "edits": False, "findable": False})
         if link and row["file_id"] in kept:
             # A link that something public on purpose depends on can't be closed here.
@@ -132,15 +140,20 @@ def _places(conn: sqlite3.Connection, where: str) -> dict[str, dict[str, Any]]:
 def _addresses(conn: sqlite3.Connection, emails: list[str]) -> list[dict[str, Any]]:
     """Addresses as entries, with what they can open that this account owns."""
     found = []
+    stuck = held.places(conn) if emails else set()
     for email in emails:
         rows = conn.execute(
-            "SELECT p.file_id, MAX(a.found_at) AS found_at FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
+            "SELECT p.file_id, p.permission_id, COALESCE(p.source_file_id, p.file_id) AS place, a.found_at FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
             " LEFT JOIN access_seen a ON a.file_id = p.file_id AND a.permission_id = p.permission_id"
             " WHERE p.email_address = ? AND p.deleted = 0 AND p.role != 'owner' AND s.can_share = 1"
-            " AND s.owned_by_me = 1 GROUP BY p.file_id", (email,)).fetchall()
-        if rows:
+            " AND s.owned_by_me = 1", (email,)).fetchall()
+        covers: dict[str, str] = {}
+        for row in rows:
+            if (row["place"], row["permission_id"]) not in stuck:
+                covers[row["file_id"]] = max(covers.get(row["file_id"], ""), row["found_at"] or "")
+        if covers:
             found.append({"id": email, "name": email, "path": None, "mime_type": None, "is_folder": False, "mine": True, "owner": None, "can": True,
-                          "covers": {row[0]: row[1] or "" for row in rows}, "private": set(), "emails": {email}, "edits": False, "findable": False})
+                          "covers": covers, "private": set(), "emails": {email}, "edits": False, "findable": False})
     return found
 
 
@@ -170,7 +183,8 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     aside = {(row["kind"], row["item"]): row["at"] for row in conn.execute("SELECT * FROM todo_aside")}
     approved = {row["fix"]: bool(row["approved"]) for row in conn.execute("SELECT * FROM todo_fixes")}
     links = _places(conn, "p.type = 'anyone'")
-    editors = _places(conn, f"p.type IN ('user', 'group') AND p.email_address IS NOT NULL AND {EDITS} AND {search.EXTERNAL_PERMISSION}")
+    editors = _places(conn, f"p.type IN ('user', 'group') AND p.email_address IS NOT NULL AND {EDITS} AND {search.EXTERNAL_PERMISSION}"
+                      f" AND {search.TRUST_LEVEL} != 'untrusted'")
     result = []
 
     def entry(key: str, kind: Kind, places: list[dict[str, Any]], rule: int | None = None, **extra: Any) -> None:
@@ -222,10 +236,18 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     for place in links.values():
         worst = "edit" if place["edits"] else "private" if place["private"] else "findable" if place["findable"] else "open"
         sorted_links[worst].append(place)
+    # Everyone at a domain is one share, so it is removed by itself, without touching the people there who are named.
+    for permission_id, domain in conn.execute("SELECT DISTINCT p.permission_id, p.domain FROM permissions p WHERE p.type = 'domain'"
+                                              f" AND {search.UNTRUSTED_PERMISSION} ORDER BY 2").fetchall():
+        about = Kind(f"Everyone at {domain} can open these", "You marked this domain as untrusted, and these are shared with all of it.", "untrusted", "urgent", ("P22",))
+        entry(f"domain-{permission_id}", about, list(_places(conn, "p.permission_id = ?", (permission_id,)).values()), permission_id=permission_id)
+    unwanted = [row[0] for row in conn.execute("SELECT DISTINCT p.email_address FROM permissions p WHERE p.email_address IS NOT NULL"
+                                               f" AND {search.UNTRUSTED_PERMISSION} ORDER BY 1")]
     lookalikes = lookup.near_misses(conn)
-    old = [row[0] for row in conn.execute("SELECT email FROM old_accounts WHERE email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self') ORDER BY 1")]
+    old = [row[0] for row in conn.execute("SELECT email FROM old_accounts WHERE email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self') ORDER BY 1")
+           if row[0] not in unwanted]
     old_places = _addresses(conn, old)
-    found_places = {**sorted_links, "lookalike": [{**place, "near": lookalikes[place["id"]]["email"]} for place in _addresses(conn, list(lookalikes))],
+    found_places = {**sorted_links, "untrusted": [{**place, "ways": lookup.other_ways(conn, [place["id"]])} for place in _addresses(conn, unwanted)], "lookalike": [{**place, "near": lookalikes[place["id"]]["email"]} for place in _addresses(conn, [email for email in lookalikes if email not in unwanted])],
                     "editors": [place for place in editors.values() if place["private"]], "old": old_places}
     for key, kind in KINDS.items():
         extra = {"to_copy": len(copies.choose(conn, [place["id"] for place in old_places], None, None)[0])} if key == "old" and old_places else {}
@@ -233,6 +255,28 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     order = ["urgent", "soon", "later"]
     # Stable, so entries of one level keep the order above. An entry with everything set aside goes last.
     return sorted(result, key=lambda item: (not item["total"], order.index(item["level"])))
+
+
+def _from_untrusted(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """What untrusted people own and share with this account, by the topmost item. Google often hides the sharing, so this goes by owner."""
+    rows = {row["id"]: row for row in conn.execute(
+        "SELECT f.id, f.name, f.full_path AS path, f.mime_type, f.is_folder, f.owner_email, instr(f.risk_reasons, '\"sensitive_name\"') > 0 AS private"
+        f" FROM files f WHERE f.trashed = 0 AND f.drive_id IS NULL AND {search.UNTRUSTED_OWNER}")}
+    parent = {row[0]: row[1] for row in conn.execute("SELECT file_id, parent_id FROM file_parents") if row[0] in rows and row[1] in rows}
+    found: dict[str, dict[str, Any]] = {}
+    for file_id, row in rows.items():
+        top, seen = file_id, {file_id}
+        while top in parent and parent[top] not in seen:
+            top = parent[top]
+            seen.add(top)
+        about = rows[top]
+        place = found.setdefault(top, {"id": top, "name": about["name"], "path": about["path"], "mime_type": about["mime_type"], "is_folder": bool(about["is_folder"]),
+                                       "mine": False, "owner": about["owner_email"], "can": False, "covers": {}, "private": set(), "emails": set(),
+                                       "edits": False, "findable": False})
+        place["covers"][file_id] = ""
+        if row["private"]:
+            place["private"].add(file_id)
+    return found
 
 
 def _family() -> str:
@@ -260,7 +304,8 @@ def shared(conn: sqlite3.Connection, now: str | None = None, text: str = "", cas
         f"SELECT p.file_id FROM permissions p JOIN files f ON f.id = p.file_id WHERE {me} AND p.role != 'owner' AND p.deleted = 0 AND f.owned_by_me = 0"
         " AND f.permissions_known = 1 AND f.trashed = 0 AND f.drive_id IS NULL AND COALESCE(p.source_file_id, p.file_id) = p.file_id"
         " AND NOT EXISTS (SELECT 1 FROM permissions o WHERE o.file_id = p.file_id AND o.role != 'owner' AND o.permission_id != p.permission_id)")}
-    candidates = {**{key: named[key] for key in only_me if key in named}, **editors, **links}
+    unwanted = _from_untrusted(conn)
+    candidates = {**unwanted, **{key: named[key] for key in only_me if key in named}, **editors, **links}
     if not candidates:
         return []
     chosen = json.dumps(list(candidates))
@@ -272,11 +317,11 @@ def shared(conn: sqlite3.Connection, now: str | None = None, text: str = "", cas
     found: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {key: ([], []) for key in CASES}
     for key, place in candidates.items():
         info, link, covers = about[key], links.get(key), set(place["covers"])
-        fits = {"personal": bool((link or key in editors) and (place["private"] or ruled & covers)),
+        fits = {"untrusted": key in unwanted, "personal": bool((link or key in editors) and (place["private"] or ruled & covers)),
                 "family": bool(info["family"] and link), "direct": key in only_me and not info["family"],
                 "other": bool(link and (link["edits"] or link["findable"]))}
         first = next((name for name in CASES if fits[name] and (case is None or name == case)), None)
-        if first is None or first == "other" and any(fits[name] for name in ("personal", "family", "direct")):
+        if first is None or first == "other" and any(fits[name] for name in ("untrusted", "personal", "family", "direct")):
             continue
         row = {**place, "files": len(covers), "private": len(place["private"]), "emails": sorted(place["emails"]) if key in editors else [],
                "fresh": sum(at[:19] >= recent for at in place["covers"].values() if at), "link": link is not None, "edits": bool(link and link["edits"]), "findable": bool(link and link["findable"]), "can_close": bool(link and link["can"]),

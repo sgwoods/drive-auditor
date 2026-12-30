@@ -1,6 +1,6 @@
 import { CornerDownRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type ChangeRequest, type Job, type OthersReason, type JobPerson, type JobPlace, type JobSummary, type Profile } from "../api/client";
+import { api, ApiError, type ChangeRequest, type Job, type OthersReason, type JobPerson, type JobPlace, type JobSummary, type Profile } from "../api/client";
 import { size } from "../lib/preview";
 import { ago, count, folderOf, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
@@ -43,6 +43,19 @@ function whyNot({ reason, owner, owned_by_me }: Skipped): string {
   if (owned_by_me) return "Google won't let you change this.";
   return owner ? `Ask ${owner}, who owns it.` : "Only its owner can change it.";
 }
+/** Folders of other people that give the access being changed. Listed once each, because no run can change what they give. */
+function Held({ folders, who, preview, lowering }: { folders: Skipped[]; who: string[]; preview: boolean; lowering: boolean }) {
+  return <section className="mt-3 rounded-md bg-mid-bg p-3 text-mid"><p className="font-medium">{plural(folders.reduce((sum, item) => sum + item.count, 0), "item")} {preview ? "left out" : "were left out"}, because a folder above gives this access</p>
+    <p className="mt-1 text-xs">Google passes a folder's sharing to everything in it, so it can't be {lowering ? "lowered" : "taken off"} on each file. Running this again won't change that.</p>
+    <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto text-xs">{folders.map((item) => <li key={item.file_id} className="[overflow-wrap:anywhere]">
+      {item.owned_by_me ? <><strong>{item.name}</strong> is in a folder Google doesn't show you. Moving it to a folder of your own in Drive is the way out.</>
+        : <><strong>{item.name}</strong>, a folder owned by {item.owner ?? "someone else"} ({plural(item.count, "item")} inside).{" "}
+          {item.owner && who.includes(item.owner) ? "Its owner is who you're changing, so the way out is to move your own files to a folder of yours in Drive."
+            : `You can ask ${item.owner ?? "its owner"} to change the folder, or move your own files to a folder of yours in Drive.`}{" "}
+          <a className="text-accent hover:underline" href={`https://drive.google.com/drive/folders/${encodeURIComponent(item.file_id)}`} target="_blank" rel="noreferrer">Open the folder in Drive</a></>}</li>)}</ul>
+    <p className="mt-2 text-xs">Moving a file also ends the access of everyone else who only has it through that folder.</p></section>;
+}
+
 const REASONS: [OthersReason, string][] = [["personal", "It has something personal of mine in it"], ["family", "Someone in my family shared it by accident"],
   ["direct", "Someone outside my family shared it with only me"]];
 const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed",
@@ -77,6 +90,7 @@ function Place({ place, preview, few, copying, leaving, adding }: { place: JobPl
       {place.people_inside && place.people_inside.length > 0 && <People label="Also on some items inside" people={place.people_inside} few={false} />}
       {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
       {preview && !copying && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
+      {preview && place.remains && <p className="mt-0.5 text-xs text-mid">They still {roleText[place.remains.role]?.replace(/^can /, "could ")} this afterwards, through "{place.remains.name}", a folder owned by {place.remains.owner ?? "someone else"}.</p>}
       {place.copy_id && <SavedCopy id={place.copy_id} path={place.copy_path} folder={place.copy_folder_id} className="mt-0.5 text-xs" />}
       {!preview && (leaving || !place.copy_id) && place.message && <p className="mt-0.5 text-xs text-mid">{place.message}</p>}
     </div>
@@ -108,8 +122,8 @@ function Setup({ profile, onAllow }: { profile: Profile; onAllow: () => void }) 
   </section>;
 }
 
-export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onClose, onChanged }: {
-  request?: ChangeRequest; job?: string; profile: Profile; onAllow: () => void; onClose: () => void; onChanged: () => void;
+export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onClose, onChanged, onBusy }: {
+  request?: ChangeRequest; job?: string; profile: Profile; onAllow: () => void; onClose: () => void; onChanged: () => void; onBusy: () => void;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [request, setRequest] = useState(first);
@@ -117,6 +131,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
+  const [waiting, setWaiting] = useState<string>();
   const slug = profile.slug;
   const reload = (id: string) => api<Job>(`/jobs/${id}`, { profile: slug }).then(setJob);
   const { task, follow } = useTask((ended) => {
@@ -131,16 +146,28 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
     return () => dialog?.close();
   }, []);
   useEffect(() => {
-    let current = true;
+    let current = true, told = false;
+    let again: ReturnType<typeof setTimeout>;
     setProblem(undefined);
     setJob(undefined);
-    (request ? api<Job>("/jobs/plan", { method: "POST", profile: slug, body: request }) : api<Job>(`/jobs/${jobId}`, { profile: slug }))
+    // While a sync runs, ask again until it ends. Then the preview uses what the sync found.
+    const load = () => (request ? api<Job>("/jobs/plan", { method: "POST", profile: slug, body: request }) : api<Job>(`/jobs/${jobId}`, { profile: slug }))
       .then((found) => {
         if (!current) return;
+        setWaiting(undefined);
         setJob(found);
         if (profile.task?.job_id === found.id) follow(profile.task.id);
-      }).catch((error: Error) => current && setProblem(error.message));
-    return () => { current = false; };
+      }).catch((error: Error) => {
+        if (!current) return;
+        const busy = error instanceof ApiError ? error.busy : undefined;
+        setWaiting(busy);
+        if (!busy) return setProblem(error.message);
+        if (!told) onBusy();
+        told = true;
+        again = setTimeout(load, 1500);
+      });
+    void load();
+    return () => { current = false; clearTimeout(again); };
   }, [request, jobId, slug]);
 
   async function send(what: "execute" | "resume" | "pause" | "cancel") {
@@ -175,6 +202,16 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
   const heading = copying ? "Make copies" : leaving || both || abandoning ? "Remove yourself" : adding ? "Add yourself" : "Change sharing";
+  // Taking a name off doesn't close other ways in.
+  const stillOpen = job && job.action === "remove" && !job.link ? job.places.filter((place) => place.people?.some((person) => person.type !== "user")).length : 0;
+  const held = job?.skipped.filter((item) => item.reason === "held_above") ?? [];
+  const same = job?.skipped.filter((item) => item.reason !== "held_above") ?? [];
+  // One line for each reason, however many files it stopped.
+  const problems = new Map<string, string[]>();
+  for (const item of job?.problems ?? []) {
+    const why = item.message ?? RESULT[item.status] ?? "";
+    problems.set(why, [...new Set([...(problems.get(why) ?? []), item.name])]);
+  }
   const leaves = job ? job.total - job.copy_count : 0;
   // Only asked when files were chosen, because it's an answer about those files.
   const askWhy = preview && !special && Boolean(request?.file_ids) && (Boolean(request?.others_reason) || job.skipped.some((item) => item.reason === "others"));
@@ -188,7 +225,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
         onChange={(value) => setRequest(value === "remove" ? { ...request, action: "remove", new_role: undefined }
           : { ...request, action: "change_role", new_role: value as "reader" | "commenter" })} /></div>}
       {problem && <p role="alert" className="mt-3 rounded-md bg-mid-bg p-3 text-mid">{problem}</p>}
-      {!job && !problem && <Message title="Working out what would change…" />}
+      {!job && !problem && (waiting ? <div role="status" className="mt-4"><p>{waiting}</p><progress className="mt-2 w-full accent-accent" />
+        <p className="mt-1 text-soft">Your preview opens here by itself when that ends. You can also close this and come back later.</p></div> : <Message title="Working out what would change…" />)}
       {job && <>
         {task ? <div role="status" className="mt-3">
           <p className="mb-1.5">{task.total ? `${count(task.count)} of ${count(task.total)} ${copying ? "copied" : both ? "copied or checked" : "changed or checked"}` : `${task.stage || "Starting"}…`}</p>
@@ -230,6 +268,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             : "There's nothing here that Drive Auditor can change."} <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : <p className="mt-3">{job.status === "completed" ? "Finished. " : job.status === "cancelled" ? "Stopped. " : "Paused. "}
             {plural(job.succeeded, "item")} done of {count(job.total)}{job.failed ? `, ${count(job.failed)} not changed` : ""}. {job.message}</p>}
+        {preview && stillOpen > 0 && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid">In {plural(stillOpen, "place")} here, a link, a group or a whole domain stays on. It could still let them in, so close that too if you want them out. "Keeps access" shows which.</p>}
         {askWhy && <fieldset className="mt-3 rounded-md border border-line bg-paper p-3"><legend className="px-1 font-medium">Some of these belong to other people</legend>
           <p className="text-soft">Their sharing stays as it is, unless one of these is true. Drive Auditor can't tell for sure, so it's your call.</p>
           <div className="mt-2 space-y-1">{([[undefined, "None of these. Leave their sharing alone"], ...REASONS] as [OthersReason | undefined, string][]).map(([value, label]) =>
@@ -246,10 +285,11 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           {job.places.map((place) => <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
-          <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{job.problems.map((item, at) => <li key={at} className="[overflow-wrap:anywhere]">
-            <strong>{item.name}</strong> {item.message ?? RESULT[item.status]}</li>)}</ul></div>}
-        {job.skipped.length > 0 && <div className="mt-3"><p className="font-medium">{plural(job.skipped.length, "place")} {preview ? "would stay" : "stayed"} the same</p>
-          <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{job.skipped.map((item) => <li key={`${item.file_id} ${item.reason}`}
+          <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{[...problems].map(([why, files]) => <li key={why} className="[overflow-wrap:anywhere]">
+            <strong>{files.slice(0, 5).join(", ")}{files.length > 5 && ` and ${count(files.length - 5)} more`}</strong>: {why}</li>)}</ul></div>}
+        {held.length > 0 && <Held folders={held} who={job.who} preview={preview} lowering={Boolean(job.new_role)} />}
+        {same.length > 0 && <div className="mt-3"><p className="font-medium">{plural(same.length, "place")} {preview ? "would stay" : "stayed"} the same</p>
+          <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{same.map((item) => <li key={`${item.file_id} ${item.reason}`}
             className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
             <span className="block text-soft">{whyNot(item)}</span></li>)}</ul></div>}
         {preview && job.total > 0 && !ready && <Setup profile={profile} onAllow={onAllow} />}

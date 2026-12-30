@@ -440,7 +440,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
 
 
 def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only: bool = False,
-           text: str = "", group: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+           text: str = "", group: str | None = None, level: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
     key = search.PERSON if group_by == "email" else "p.domain"
     kinds = "('user', 'group')" if group_by == "email" else "('user', 'group', 'domain')"
     # Your own address has the label 'self' and is never a collaborator.
@@ -456,6 +456,9 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
         values += [search.fold(search.person(text))] * 3
     if untrusted_only:
         conditions.append(search.EXTERNAL_PERMISSION)
+    if level:
+        conditions.append(f"{search.TRUST_LEVEL} = ?")
+        values.append(level)
     if group:
         conditions.append(search.IN_GROUP)
         values += [group, group]
@@ -491,6 +494,7 @@ def people(conn: sqlite3.Connection, *, group_by: str = "email", untrusted_only:
             "groups": memberships.get((group_by, row["value"]), []),
             "on_fix_list": row["value"] in marked, "addresses": linked.get(row["value"], [row["value"]]),
             "old_addresses": sorted(old.intersection(linked.get(row["value"], [row["value"]]))), "suggested": [], "near_miss": None,
+            "ways": lookup.other_ways(conn, linked.get(row["value"], [row["value"]])) if group_by == "email" and trust and trust["level"] == "untrusted" else None,
         })
     if group_by == "email":
         _suggest_links(conn, items)

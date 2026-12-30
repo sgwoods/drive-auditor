@@ -14,7 +14,7 @@ from app.drive_client import DriveChanger, DriveError
 from app.remediation import JobError, Request
 from fake_drive import SharingDrive
 from test_api import connected
-from test_sync import ANYONE, ME, FakeCredentials, conn, full, home, keychain, user  # noqa: F401
+from test_sync import ANYONE, ME, NOW, FakeCredentials, conn, full, home, keychain, user  # noqa: F401
 
 LINK_EDIT = {**ANYONE, "role": "writer"}
 SAM = user("sam@partner.example", "writer")
@@ -890,12 +890,6 @@ def test_the_page_can_only_lower_access(api):
         assert api.post("/api/jobs/plan", json=body).status_code in (409, 422)
 
 
-def test_a_newer_preview_replaces_the_old_one(api):
-    body = {"action": "remove", "emails": ["sam@partner.example"]}
-    first, second = (api.post("/api/jobs/plan", json=body).json()["id"] for _ in range(2))
-    assert api.get(f"/api/jobs/{first}").status_code == 404 and api.get(f"/api/jobs/{second}").status_code == 200
-
-
 def test_the_history_exports_safely(api, drive):
     ready(api)
     drive.add("sum", ANYONE, name="=HYPERLINK(1)")
@@ -1264,3 +1258,76 @@ def test_a_finished_change_does_not_show_todays_sharing_as_its_own(synced, drive
     run(synced, drive, job_id)
     place, = remediation.describe(synced, remediation.get_job(synced, job_id))["places"]
     assert "people" not in place
+
+
+# Access given by a folder that someone else owns
+
+PAT = "pat@agency.example"
+
+
+@pytest.fixture
+def pats(drive, conn):  # noqa: F811
+    """My files in Pat's folder, which Pat shared with Sam and Kim."""
+    drive.add("pats-folder", SAM, KIM, MYSELF, parent=None, owner=PAT, folder=True, name="Agency papers")
+    for name in ("plan-a", "plan-b"):
+        drive.add(name, parent="pats-folder")
+    drive.add("plan-c", {**KIM, "role": "writer"}, parent="pats-folder")  # Kim can view the folder, and edit this one.
+    drive.add("pats-letter", user(PAT, "writer"))
+    full(conn, client=drive)
+    return conn
+
+
+def preview(conn, **about):  # noqa: F811
+    shown = remediation.describe(conn, remediation.get_job(conn, remediation.plan(conn, remediation.Request("remove", **about))))
+    return shown, [place["file_id"] for place in shown["places"]], [(one["file_id"], one["count"], one["owner"]) for one in shown["skipped"] if one["reason"] == "held_above"]
+
+
+def test_a_folder_owner_is_left_out_of_a_removal_inside_their_folder(pats, drive):
+    shown, places, kept = preview(pats, emails=[PAT])
+    assert (places, kept) == (["pats-letter"], [("pats-folder", 3, PAT)])
+    run(pats, drive, shown["id"])
+    done = remediation.describe(pats, remediation.get_job(pats, shown["id"]))
+    assert (done["succeeded"], done["failed"], done["problems"]) == (1, 0, [])
+
+
+def test_less_access_from_a_folder_above_is_said_before(pats):
+    shown, places, kept = preview(pats, emails=["kim@friend.example"], owned_only=True)
+    place = next(place for place in shown["places"] if place["file_id"] == "plan-c")
+    assert place["remains"] == {"name": "Agency papers", "owner": PAT, "role": "reader"} and kept == []
+    lowered = remediation.plan(pats, remediation.Request("change_role", new_role="reader", emails=["kim@friend.example"], owned_only=True))
+    assert all(place["remains"] is None for place in remediation.describe(pats, remediation.get_job(pats, lowered))["places"])
+
+
+def test_google_saying_it_comes_from_above_is_enough(pats):
+    """When the folder's own list is hidden, only the file shows that the access isn't its own."""
+    pats.execute("DELETE FROM permissions WHERE file_id = 'pats-folder'")
+    pats.execute("UPDATE permissions SET source_file_id = file_id, inherited = 1 WHERE file_id IN ('plan-a', 'plan-b') AND permission_id = ?", (SAM["id"],))
+    _, places, kept = preview(pats, emails=["sam@partner.example"], file_ids=["plan-a", "plan-b", "letter"])
+    assert (places, kept) == (["letter"], [("pats-folder", 2, PAT)])
+
+
+def test_what_only_shows_during_a_run_names_the_folder_and_does_not_wait(pats, drive):
+    pats.execute("DELETE FROM permissions WHERE file_id = 'pats-folder'")
+    pats.execute("UPDATE permissions SET source_file_id = file_id WHERE file_id = 'plan-a' AND permission_id = ?", (SAM["id"],))
+    shown, places, _ = preview(pats, emails=["sam@partner.example"], file_ids=["plan-a"])
+    waits = []
+    remediation.execute(pats, drive, shown["id"], config.Settings(), lambda: None, sleep=waits.append)
+    problem = remediation.describe(pats, remediation.get_job(pats, shown["id"]))["problems"][0]
+    assert places == ["plan-a"] and waits == []
+    assert "“Agency papers”, owned by pat@agency.example" in problem["message"] and "Update" not in problem["message"]
+
+
+def test_priority_to_do_does_not_offer_what_a_folder_above_gives(pats):
+    from app import todo
+    pats.execute("INSERT INTO trusted_identities (match_type, value, label, level, created_at) VALUES ('email', ?, '', 'untrusted', ?)", (PAT, NOW))
+    entry = next(entry for entry in todo.find(pats) if entry["key"] == "untrusted")
+    assert [(place["id"], place["files"]) for place in entry["places"]] == [(PAT, 1)]
+
+
+def test_old_accounts_and_plans_count_only_what_can_be_changed(pats):
+    from app import plans
+    from app.routers.old_accounts import old_accounts
+    pats.execute("INSERT INTO old_accounts (email, created_at) VALUES (?, ?)", (PAT, NOW))
+    account = old_accounts(pats)[0]
+    assert (account["can_open"], account["stuck"]) == (4, 3)
+    assert plans._access(pats, "person", PAT, [PAT]) == (1, 3)

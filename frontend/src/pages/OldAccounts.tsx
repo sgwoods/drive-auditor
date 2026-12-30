@@ -32,7 +32,7 @@ function Account({ account }: { account: OldAccount }) {
           {count(copied)} of {plural(owned, "file")}</a> copied</>}</Step>
       <Step title="2. Remove their access" action={removable > 0 && <ActionButton action="removeEverywhere" request={{ action: "remove", emails: [email] }} />}>
         {!can_open ? "They aren't named on any other files." : <><a className="text-accent hover:underline" href={href("people", { search: email, open: email })}>
-          {plural(can_open, "file")}</a> still open to them{stuck > 0 && `. ${count(stuck)} of these belong to other people, so only they can change that`}</>}</Step>
+          {plural(can_open, "file")}</a> still open to them{stuck > 0 && `. ${count(stuck)} of these are other people's, or in folders other people own, so only they can change that`}</>}</Step>
       <Step title={account.personal ? "3. Close the account" : "3. Finish"}>
         {!account.personal && <span className="mb-1 block text-xs text-soft">Whoever runs {email.split("@")[1]} controls this account, so there may be nothing for you to close.</span>}
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={closed}

@@ -207,7 +207,7 @@ def test_second_sync_is_refused_while_one_runs(conn):
     other = db.connect(config.db_path("test"))
     other.execute("PRAGMA busy_timeout = 0")
     conn.execute("BEGIN IMMEDIATE")
-    with pytest.raises(sync.SyncError, match="Another sync"):
+    with pytest.raises(sync.SyncError, match="Something else is using"):
         full(other, item("a"))
     conn.execute("ROLLBACK")
     other.close()

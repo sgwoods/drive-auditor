@@ -57,7 +57,7 @@ export function Toggle({ on, onChange, children }: { on: boolean; onChange: (on:
 export function Tabs<T extends string>({ value, options, onChange, label }: {
   value: T; options: [T, string][]; onChange: (value: T) => void; label: string;
 }) {
-  return <div role="group" aria-label={label} className="inline-flex rounded-md border border-line bg-card p-0.5">
+  return <div role="group" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-md border border-line bg-card p-0.5">
     {options.map(([option, text]) => <button key={option} type="button" aria-pressed={option === value}
       onClick={() => onChange(option)} className={`rounded px-3 py-1 ${option === value ? "bg-tint font-medium text-accent"
         : "text-soft hover:text-ink"}`}>{text}</button>)}

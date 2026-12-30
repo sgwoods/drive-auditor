@@ -91,7 +91,7 @@ function useStep(plan: Plan) {
     check: () => facts.copied ? <A to={href("copies")}>{plural(facts.copied, "copy", "copies")} on My copies</A> : <span>No copies yet.</span>,
     remove: () => <>{facts.open ? <ActionButton action="removeEverywhere" label={`Remove from ${plural(facts.open, "file")}`}
       request={{ action: "remove", ...people }} /> : <span>Nothing left to remove.</span>}
-      {facts.stuck ? <span className="text-soft">{plural(facts.stuck, "file")} they can open belong to other people, so their sharing stays as it is.</span> : null}
+      {facts.stuck ? <span className="text-soft">{plural(facts.stuck, "file")} they can open are other people's, or in folders other people own, so that access stays as it is.</span> : null}
       {facts.open && facts.to_copy ? <span className="w-full rounded-md bg-mid-bg p-2 text-mid">{plural(facts.to_copy, "file")} {facts.to_copy === 1 ? "has" : "have"} no copy yet.
         Copy what you need first, because owners can move or delete their files.</span> : null}</>,
     retire: () => facts.not_marked ? <Button onClick={() => change(`/plans/${plan.id}/retire`, "POST", undefined, "Marked as no longer used.")}>

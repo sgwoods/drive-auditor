@@ -79,6 +79,8 @@ export interface JobPlace {
   path: string;
   mime_type: string | null;
   is_folder: boolean;
+  /** A folder of someone else that still gives less access after the change. */
+  remains: { name: string; owner: string | null; role: Role } | null;
   /** This account comes off it. */
   leaving: number;
   type: AccessType;
@@ -331,6 +333,8 @@ export interface PublicFolder {
   public_files: number;
   editable: number;
 }
+/** Things you own that someone could still open after losing their own access, by how they'd get in. */
+export interface Ways { link: number; group: number; domain: number }
 export interface Person {
   value: string;
   kind: "email" | "domain";
@@ -342,7 +346,7 @@ export interface Person {
   max_risk: number;
   is_group: boolean;
   closed: boolean;
-  trust: { id: number; level: "trusted" | "mostly" | "uncertain"; match_type: string } | null;
+  trust: { id: number; level: "trusted" | "mostly" | "uncertain" | "untrusted"; match_type: string } | null;
   groups: { id: number; name: string }[];
   on_fix_list: boolean;
   /** Every address linked as this person, the main one first. */
@@ -352,6 +356,8 @@ export interface Person {
   /** Addresses that look like the same person. */
   suggested: string[];
   near_miss: NearMiss | null;
+  /** Only for someone untrusted. */
+  ways: Ways | null;
 }
 /** The address this one may be a typing mistake for. */
 export interface NearMiss { email: string; mine: boolean; name?: string | null }
@@ -427,6 +433,11 @@ export interface Page<T> {
 }
 export type Params = Record<string, string | number | boolean | null | undefined>;
 
+/** `busy` says what is running, when that is the only reason something has to wait. */
+export class ApiError extends Error {
+  constructor(message: string, readonly busy?: string) { super(message); }
+}
+
 export async function api<T>(path: string, options: {
   profile?: string; params?: Params; method?: string; body?: unknown; signal?: AbortSignal;
 } = {}): Promise<T> {
@@ -449,7 +460,7 @@ export async function api<T>(path: string, options: {
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(typeof data?.detail === "string" ? data.detail : "That didn't work. Check the value and try again.");
+    throw new ApiError(typeof data?.detail === "string" ? data.detail : "That didn't work. Check the value and try again.", data?.busy);
   }
   return data as T;
 }
@@ -489,6 +500,8 @@ export interface TodoPlace {
   near?: string;
   /** Items outside the rule's collection that the same change would cover. */
   others?: number;
+  /** For someone untrusted. */
+  ways?: Ways;
 }
 export interface TodoEntry {
   key: string;
@@ -499,7 +512,7 @@ export interface TodoEntry {
   /** Has to be ticked one by one, because some are probably fine. */
   choose: boolean;
   rule: number | null;
-  fix: { id: "close" | "view" | "remove" | "retire"; title: string; text: string; approved: boolean };
+  fix: { id: "close" | "view" | "remove" | "retire" | "untrusted"; title: string; text: string; approved: boolean };
   total: number;
   files: number;
   fresh: number;
@@ -507,8 +520,10 @@ export interface TodoEntry {
   places: TodoPlace[];
   aside: TodoPlace[];
   to_copy?: number;
+  /** The share with a whole domain that this entry is about. */
+  permission_id?: string;
 }
-export type SharedCase = "personal" | "family" | "direct" | "other";
+export type SharedCase = "untrusted" | "personal" | "family" | "direct" | "other";
 /** Something other people own. */
 export interface SharedPlace extends TodoPlace {
   link: boolean;

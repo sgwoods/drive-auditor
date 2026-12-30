@@ -13,7 +13,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import auth, backup, remediation
+from .. import auth, backup, remediation, sync
 from ..deps import Reader, Slug, writer
 from ..remediation import JobError
 
@@ -42,7 +42,10 @@ class Confirm(BaseModel):
 
 
 @router.post("/jobs/plan", status_code=201)
-def plan(body: Plan, slug: Slug) -> dict[str, Any]:
+def plan(body: Plan, slug: Slug, request: Request) -> dict[str, Any]:
+    task = request.app.state.tasks.latest(slug)
+    if task and task.status == "running" and task.kind.startswith("sync"):
+        raise sync.Locked("A sync is running.")  # It holds the database to the end, and what it finds could change the preview.
     with writer(slug, locked=False) as conn:
         job_id = remediation.plan(conn, remediation.Request(**body.model_dump()))
         return remediation.describe(conn, remediation.get_job(conn, job_id))

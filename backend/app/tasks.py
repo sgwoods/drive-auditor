@@ -40,6 +40,18 @@ class Task:
     result: dict[str, Any] | None = None
 
 
+def describe(task: Task | None) -> str:
+    """What is keeping an account busy, and how far it has got."""
+    if task is None or task.status != "running":
+        return "Drive Auditor is finishing something else in this account."
+    if task.kind == "sign_in":
+        return "A sign-in is waiting for you in another browser tab."
+    if task.kind == "job":
+        return f"A change to Drive is running, with {task.count:,} of {task.total:,} done." if task.total else "A change to Drive is starting."
+    what = "The daily sync, which starts by itself, is running" if task.automatic else "A full sync is running" if task.kind == "sync_full" else "A sync is running"
+    return f"{what}, with {task.count:,} {task.stage or 'files read'} so far." if task.count else f"{what}."
+
+
 def run_sync(slug: str, mode: str, progress: sync.Progress = lambda stage, count: None) -> sync.SyncResult:
     settings = config.load_settings()
     credentials = auth.load_credentials(slug)
@@ -49,7 +61,7 @@ def run_sync(slug: str, mode: str, progress: sync.Progress = lambda stage, count
     try:
         if mode == "full":
             return sync.full_sync(conn, client, settings, progress)
-        return sync.incremental_sync(conn, client, settings)
+        return sync.incremental_sync(conn, client, settings, progress)
     finally:
         conn.close()
         if credentials.token != token_before:

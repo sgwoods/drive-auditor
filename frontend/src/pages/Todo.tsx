@@ -8,14 +8,14 @@ import { ActionButton, type Action } from "../components/Actions";
 import { FolderContents, ItemName } from "../components/FolderContents";
 import { Button, Card, Heading, Loaded, Message, SearchBox, Tabs } from "../components/ui";
 import { useChange, useData } from "../lib/data";
-import { count, folderOf, plural } from "../lib/format";
+import { count, folderOf, plural, waysText } from "../lib/format";
 import { href, useRoute } from "../lib/route";
 
 const GUIDE = "https://github.com/sgwoods/drive-auditor/blob/main/docs/GOOD-PATTERNS.md";
 const SHORT = 8;
 const MOST_PEOPLE = 200;
 const box = "max-w-full rounded-md border border-line bg-card px-2 py-1.5";
-const isAddress = (entry: TodoEntry) => entry.key === "lookalike" || entry.key === "old";
+const isAddress = (entry: TodoEntry) => entry.key === "untrusted" || entry.key === "lookalike" || entry.key === "old";
 const thing = (entry: TodoEntry, total: number) => isAddress(entry) ? plural(total, "address", "addresses") : plural(total, "place");
 
 /** The change a fix makes for these places. It always opens as a preview first. */
@@ -26,6 +26,8 @@ function fixFor(entry: TodoEntry, places: TodoPlace[]): { action: Action; reques
     case "view": return { action: "changeRole", request: { action: "change_role", new_role: "reader", file_ids: ids,
       emails: [...new Set(places.flatMap((place) => place.emails))] } };
     case "remove": return { action: "removeEverywhere", request: { action: "remove", emails: ids } };
+    case "untrusted": return entry.permission_id ? { action: "removePerson", request: { action: "remove", permission_id: entry.permission_id, file_ids: ids } }
+      : { action: "removeEverywhere", request: { action: "remove", emails: ids } };
     case "retire": return { action: "removeEverywhere", request: { action: "remove", emails: ids } };
   }
 }
@@ -41,6 +43,7 @@ function Place({ entry, place, ticked, onTick }: { entry: TodoEntry; place: Todo
       {place.path && <p className="truncate text-xs text-soft" title={place.path}>{folderOf(place.path)}</p>}
       {place.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
       {place.near && <p className="text-xs text-soft">Looks like {place.near}</p>}
+      {place.ways && waysText(place.ways) && <p className="text-xs text-mid">{waysText(place.ways)}</p>}
     </div>
     <div className="basis-56 text-right text-xs text-soft">
       <p className="text-sm text-ink">{address ? `Can open ${plural(place.files, "item")}` : place.is_folder ? `${plural(place.files, "item")} affected` : "One file"} <Fresh value={place.fresh} /></p>
@@ -94,7 +97,7 @@ function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; 
             {links && ticked.length > 0 && <Button onClick={() => change("/public-on-purpose", "POST", { ids: ticked.map((place) => place.id), kept: true }, "Marked as public on purpose.").then((done) => { if (done) setIds(new Set()); })}>Public on purpose</Button>}
             {ticked.length > 0 && <Button kind="quiet" onClick={() => aside(ticked.map((place) => place.id), true)}>Set aside for now</Button>}
             {entry.fix.approved && !entry.rule && !(links && ticked.length) && <Button kind="quiet" onClick={() => change(`/todo/fixes/${entry.fix.id}`, "PUT", { approved: false }, "No longer approved.")}>Take back approval</Button>}</div></div>}
-        {entry.stuck > 0 && <p className="text-soft">{plural(entry.stuck, "more place")} can't be changed here, because Google doesn't let you or because something you marked as public on purpose depends on it.</p>}
+        {entry.stuck > 0 && <p className="text-soft">{plural(entry.stuck, "more place")} can't be changed here, because a folder owned by someone else gives the access, Google doesn't let you, or something you marked as public on purpose depends on it.</p>}
       </div>
       {shown.length > 0 && <>
         <label className="flex items-center gap-3 border-t border-line px-4 py-2 text-soft"><input type="checkbox" checked={shown.every((place) => ids.has(place.id))}

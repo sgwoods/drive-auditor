@@ -5,7 +5,7 @@ import { useChange, useShared } from "../lib/data";
 import { count, plural } from "../lib/format";
 import { Button } from "./ui";
 
-export const LEVELS: Record<string, string> = { trusted: "Trusted", mostly: "Mostly trusted", uncertain: "Uncertain" };
+export const LEVELS: Record<string, string> = { trusted: "Trusted", mostly: "Mostly trusted", uncertain: "Uncertain", untrusted: "Untrusted" };
 const levelOf = (person: Person) => person.trust?.match_type === "email" ? person.trust.level : "";
 const choose = "rounded-md border border-line bg-card px-2 py-1.5";
 
@@ -91,7 +91,7 @@ export function PeopleBar({ people, groups, onClear, onCombined }: { people: Per
       <Merge size={14} />Combine into one person</Button>}
     {joined.length > 0 && <Button onClick={split} title="Makes every address a separate person again. Each keeps the trust level and groups it has now."><Split size={14} />Split apart</Button>}
     <select aria-label="Set trust for everyone selected" value="" className={choose} onChange={(event) => { const level = event.target.value;
-      void set({ level }, `${noun(people.length)}: ${(LEVELS[level] ?? "no trust level").toLowerCase()}.`); }}>
+      void set({ level }, `${noun(people.length)}: ${(LEVELS[level] ?? "no trust level").toLowerCase()}.${level === "untrusted" ? " Nothing changed in Drive. What they can open is on Priority To Do." : ""}`); }}>
       <option value="">Set trust…</option>{Object.entries(LEVELS).map(([level, label]) => <option key={level} value={level}>{label}</option>)}<option value="none">Not set</option></select>
     {groups.length > 0 && <select aria-label="Add everyone selected to a group" value="" className={choose} onChange={(event) => {
       const group = groups.find((item) => item.id === Number(event.target.value));

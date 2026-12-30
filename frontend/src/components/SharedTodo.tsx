@@ -10,7 +10,7 @@ import { Fresh, Level } from "./Level";
 import { Button, Card, Loaded, Message, Tabs } from "./ui";
 
 const SHORT = 8;
-const CASES: [SharedCase | "all", string][] = [["all", "All"], ["personal", "Personal to me"], ["family", "From family"], ["direct", "Only me"], ["other", "The rest"]];
+const CASES: [SharedCase | "all", string][] = [["all", "All"], ["untrusted", "From untrusted people"], ["personal", "Personal to me"], ["family", "From family"], ["direct", "Only me"], ["other", "The rest"]];
 const STAY: Record<string, string> = {
   through_folder: "You get in through a folder above, so you can only leave that folder",
   not_named: "You get in through a link, a group or a domain, not by name",
@@ -87,7 +87,7 @@ function Entry({ entry, first, searching }: { entry: SharedEntry; first: boolean
           {!ticked.length ? <span className="text-soft">Tick something to choose what to do with it. Doing nothing is fine too.</span> : <>
             <span className="mr-1 font-medium">{count(ticked.length)} ticked{hidden > 0 && ` (${count(hidden)} hidden by this search)`}</span>
             <Button onClick={() => alone(file_ids, true)}>Leave alone</Button>
-            <Button aria-expanded={asking} onClick={() => setAsking(!asking)}><Mail size={14} />Ask the owner</Button>
+            {entry.key !== "untrusted" && <Button aria-expanded={asking} onClick={() => setAsking(!asking)}><Mail size={14} />Ask the owner</Button>}
             {!household && <><ActionButton action="ownCopy" label="Copy, but stay on it" request={{ action: "copy", file_ids }} />
               {(["copyLeave", "abandon"] as const).map((action) => <ActionButton key={action} action={action} needs="You aren't named on any of these yourself, so there's nothing to take you off."
                 request={canLeave ? { action: action === "abandon" ? "abandon" : "copy_leave", file_ids } : undefined} />)}</>}

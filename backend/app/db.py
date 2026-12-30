@@ -307,7 +307,23 @@ UPDATE people_groups SET family = 1 WHERE instr(lower(name), 'family') > 0;
 SCHEMA_V14 = """
 ALTER TABLE sync_state ADD COLUMN words_used TEXT;
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14]
+# SQLite can't change a CHECK, so the table is made again to allow a fourth level.
+SCHEMA_V15 = """
+CREATE TABLE trust_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_type TEXT NOT NULL CHECK (match_type IN ('email', 'domain')),
+    value TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    level TEXT NOT NULL DEFAULT 'trusted' CHECK (level IN ('trusted', 'mostly', 'uncertain', 'untrusted'))
+);
+INSERT INTO trust_new (id, match_type, value, label, notes, created_at, level)
+    SELECT id, match_type, value, label, notes, created_at, level FROM trusted_identities;
+DROP TABLE trusted_identities;
+ALTER TABLE trust_new RENAME TO trusted_identities;
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15]
 
 
 class DatabaseError(Exception):

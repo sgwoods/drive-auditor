@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from functools import lru_cache
@@ -77,6 +78,25 @@ def near_misses(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
             other = max(meant, key=lambda each: known[each])  # The owner's own address matters most.
             found[email] = {"email": other, "mine": known[other]}
     return found
+
+
+def other_ways(conn: sqlite3.Connection, emails: list[str]) -> dict[str, int]:
+    """Things this account owns that these addresses could still open after losing their own access, by how they would get in.
+
+    Links and groups are counted only where they are named now. Google doesn't show who is in a group, so that one is a maybe.
+    """
+    named = ("SELECT n.file_id FROM permissions n WHERE n.deleted = 0 AND n.role != 'owner' AND n.type IN ('user', 'group')"
+             " AND n.email_address IN (SELECT value FROM json_each(:emails))")
+    domains = sorted({email.rpartition("@")[2] for email in emails})
+    values = {"emails": json.dumps(emails), "domains": json.dumps(domains)}
+
+    def count(where: str) -> int:
+        return conn.execute("SELECT COUNT(DISTINCT p.file_id) FROM permissions p JOIN files f ON f.id = p.file_id"
+                            f" WHERE f.owned_by_me = 1 AND p.deleted = 0 AND p.role != 'owner' AND {where}", values).fetchone()[0]
+
+    return {"link": count(f"p.type = 'anyone' AND p.file_id IN ({named})"),
+            "group": count(f"p.type = 'group' AND p.email_address NOT IN (SELECT value FROM json_each(:emails)) AND p.file_id IN ({named})"),
+            "domain": count("p.type = 'domain' AND p.domain IN (SELECT value FROM json_each(:domains))")}
 
 
 def check_these(conn: sqlite3.Connection) -> list[dict[str, Any]]:

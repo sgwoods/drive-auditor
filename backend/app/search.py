@@ -15,6 +15,10 @@ ANYONE = ("EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.dele
 TRUST_LEVEL = (
     "COALESCE((SELECT t.level FROM trusted_identities t WHERE t.match_type = 'email' AND t.value = p.email_address),"
     " (SELECT t.level FROM trusted_identities t WHERE t.match_type = 'domain' AND t.value = p.domain), 'unknown')")
+UNTRUSTED_PERMISSION = f"p.deleted = 0 AND p.type != 'anyone' AND p.role != 'owner' AND {TRUST_LEVEL} = 'untrusted'"
+UNTRUSTED_OWNER = (
+    "f.owned_by_me = 0 AND COALESCE((SELECT t.level FROM trusted_identities t WHERE t.match_type = 'email' AND t.value = f.owner_email),"
+    " (SELECT t.level FROM trusted_identities t WHERE t.match_type = 'domain' AND t.value = substr(f.owner_email, instr(f.owner_email, '@') + 1))) = 'untrusted'")
 EXTERNAL_PERMISSION = (
     f"p.deleted = 0 AND p.type != 'anyone' AND p.role != 'owner' AND {TRUST_LEVEL} NOT IN ('trusted', 'mostly')")
 _MEMBERS = ("SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id"
@@ -49,6 +53,7 @@ STATES = {
                     " WHERE p.file_id = f.id AND p.role != 'owner' AND p.deleted = 0 AND +p.email_address IN (SELECT email FROM old_accounts))"),
     "on-purpose": f"f.id IN ({KEPT})",
     "external": EXTERNAL,
+    "untrusted": f"({UNTRUSTED_OWNER}) OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND {UNTRUSTED_PERMISSION})",
     "shared": "f.shared = 1",
     "private": "f.shared = 0 AND f.permissions_known = 1",
     "mine": "f.owned_by_me = 1",

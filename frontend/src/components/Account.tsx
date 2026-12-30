@@ -66,7 +66,7 @@ export function SyncControl({ profile, onDone, notify }: {
   if (running) return <p role="status" className="flex items-center gap-2 text-soft">
     <RefreshCw size={14} className="animate-spin" />
     {running.kind === "sign_in" ? "Finish signing in, in the browser tab that opened"
-      : running.count ? `${count(running.count)} files read` : "Syncing…"}</p>;
+      : running.count ? `${count(running.count)} ${running.stage || "files read"}` : "Syncing…"}</p>;
   if (profile.auth_status === "sign_in_needed") return <div>
     <p className="mb-2 text-xs text-mid">Your Google sign-in has ended. You can still browse the last sync.</p>
     <Button kind="main" className="w-full justify-center"

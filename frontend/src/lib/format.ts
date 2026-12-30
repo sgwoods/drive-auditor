@@ -1,4 +1,4 @@
-import type { AccessType, MyAccess, Role } from "../api/client";
+import type { AccessType, MyAccess, Role, Ways } from "../api/client";
 
 export const count = (value: number) => value.toLocaleString();
 export const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
@@ -13,6 +13,7 @@ export const reasonText: Record<string, string> = {
   anyone_discoverable: "People can find it by searching",
   anyone_reader: "Anyone with the link can view it",
   untrusted_external_writer: "Someone you haven't marked as trusted can edit it",
+  untrusted_person: "Someone you marked as untrusted can open it",
   mostly_trusted_writer: "Someone you mostly trust can edit it",
   sensitive_name: "The name or folder suggests private content, and it's shared",
   permissions_unknown: "Google didn't show who has access",
@@ -36,6 +37,13 @@ export function who(share: { type: AccessType; email: string | null; domain: str
   if (share.type === "anyone") return "Anyone with the link";
   if (share.type === "domain") return `Everyone at ${share.domain}`;
   return share.email ?? "Someone without a visible address";
+}
+
+/** What would still let an untrusted person in once their own access is gone, or nothing. */
+export function waysText({ link, group, domain }: Ways): string {
+  const found = [link && `${count(link)} open to anyone with the link`, domain && `${count(domain)} shared with everyone at their domain`,
+    group && `${count(group)} shared with a Google group they may be in`].filter(Boolean);
+  return found.length ? `Removing them isn't enough on some things you own: ${found.join(", ")}.` : "";
 }
 
 const KINDS: [RegExp, string][] = [

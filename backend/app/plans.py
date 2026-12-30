@@ -13,7 +13,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any
 
-from . import copies, names
+from . import copies, held, names
 
 STEPS = {  # Which steps settle themselves. The owner ticks the others.
     "trust": True, "group": False, "links": False, "see": False, "copy": True, "check": False, "remove": True, "retire": True, "close": False}
@@ -108,10 +108,10 @@ def _json(values: list[str]) -> str:
 def _access(conn: sqlite3.Connection, kind: str, value: str, everyone: list[str]) -> tuple[int, int]:
     """How many files they can open that this account owns, and how many that belong to someone else, whose sharing is left alone."""
     match, given = ("+p.domain = ?", value) if kind == "domain" else ("p.email_address IN (SELECT value FROM json_each(?))", _json(everyone))
-    row = conn.execute("SELECT COUNT(DISTINCT CASE WHEN s.owned_by_me AND s.can_share THEN p.file_id END), COUNT(DISTINCT CASE WHEN NOT (s.owned_by_me AND s.can_share) THEN p.file_id END)"
+    row = conn.execute(f"SELECT SUM(fixable), SUM(NOT fixable) FROM (SELECT p.file_id, MAX(s.owned_by_me AND s.can_share AND NOT {held.HELD}) AS fixable"
                        " FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
-                       f" WHERE p.role != 'owner' AND p.deleted = 0 AND {match}", (given,)).fetchone()
-    return row[0], row[1]
+                       f" WHERE p.role != 'owner' AND p.deleted = 0 AND {match} GROUP BY p.file_id)", (held.listed(conn), given)).fetchone()
+    return row[0] or 0, row[1] or 0
 
 
 def describe(conn: sqlite3.Connection, plan: sqlite3.Row) -> dict[str, Any]:

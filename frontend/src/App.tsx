@@ -59,10 +59,10 @@ export function App() {
     setNote({ text, isError });
     timer.current = setTimeout(() => setNote(undefined), isError ? 9000 : 4000);
   }, []);
-  // Notice a daily sync that ran while the page was open or in the background.
+  // Notice a daily sync that is running, or ran while the page was open or in the background.
   useEffect(() => {
     const look = () => { if (document.visibilityState === "visible") void load(); };
-    const every = setInterval(look, 300_000);
+    const every = setInterval(look, 60_000);
     document.addEventListener("visibilitychange", look);
     return () => { clearInterval(every); document.removeEventListener("visibilitychange", look); };
   }, [load]);
@@ -138,7 +138,7 @@ export function App() {
     </div>
     {params.file && <FileDrawer key={params.file} id={params.file} onClose={() => update({ file: undefined })} />}
     {changing && <ChangeDialog key={JSON.stringify(changing)} {...changing} profile={profile} onAllow={() => signIn(true)}
-      onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} />}
+      onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} onBusy={() => void load()} />}
     {toast}
   </SharedContext.Provider>;
 }

@@ -30,6 +30,11 @@ class SharingDrive(FakeDrive):
                 if RANK[grant["role"]] > RANK[known["role"]]:
                     known["role"] = grant["role"]
             place, direct = self.items[place]["parent"], False
+            above = self.items.get(place, {}).get("owner")
+            if above and above != self.items[file_id]["owner"]:  # A folder's owner can edit what others put in it.
+                known = found.setdefault(f"p-{above}", {"id": f"p-{above}", "type": "user", "role": "writer", "emailAddress": above, "permissionDetails": []})
+                known["role"] = "writer"
+                known["permissionDetails"].append({"role": "writer", "inherited": True})
         owner = self.items[file_id]["owner"]
         first = OWNER if owner is None else {"id": f"p-{owner}", "type": "user", "role": "owner", "emailAddress": owner}
         found[first["id"]] = first

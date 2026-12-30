@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/todo")
 
 
 class Aside(BaseModel):
-    key: Annotated[str, Field(max_length=40)]
+    key: Annotated[str, Field(max_length=200)]
     items: list[Annotated[str, Field(max_length=320)]] = Field(min_length=1, max_length=5000)
     aside: bool = True
 
@@ -37,7 +37,7 @@ def todo_list(conn: Reader, brief: bool = False, search: Annotated[str, Query(ma
 
 
 @router.get("/shared")
-def shared_list(conn: Reader, case: Literal["personal", "family", "direct", "other"] | None = None,
+def shared_list(conn: Reader, case: Literal["untrusted", "personal", "family", "direct", "other"] | None = None,
                 search: Annotated[str, Query(max_length=500)] = "") -> dict[str, Any]:
     """Things other people own."""
     return {"entries": todo.shared(conn, text=search, case=case)}

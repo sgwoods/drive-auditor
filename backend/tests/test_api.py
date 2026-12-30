@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -1037,3 +1038,53 @@ def test_lists_show_how_the_owner_gets_in(api, drive):
     # Who is added can't be chosen.
     assert api.post("/api/jobs/plan", json={"action": "add_me", "file_ids": ["l"], "emails": ["x@y.example"]}).status_code == 409
     assert api.post("/api/jobs/plan", json={"action": "add_me", "file_ids": ["l"]}).json()["total"] == 1
+
+
+def test_trust_survives_the_upgrade_that_adds_a_level(home, keychain):  # noqa: F811
+    import sqlite3
+    path = config.db_path("older")
+    path.parent.mkdir(parents=True)
+    old = sqlite3.connect(path)
+    for script in db.MIGRATIONS[:14]:
+        for statement in script.split(";"):
+            if statement.strip():
+                old.execute(statement)
+    old.execute("PRAGMA user_version = 14")
+    old.execute("INSERT INTO trusted_identities (id, match_type, value, label, notes, created_at, level) VALUES (7, 'email', 'a@x.example', 'trusted_external', 'n', ?, 'mostly')", (NOW,))
+    old.commit()
+    old.close()
+    new = db.connect(path)
+    assert tuple(new.execute("SELECT id, match_type, value, label, notes, level FROM trusted_identities").fetchone()) == (7, "email", "a@x.example", "trusted_external", "n", "mostly")
+    new.execute("UPDATE trusted_identities SET level = 'untrusted'")
+    new.close()
+
+
+def test_a_preview_says_what_it_is_waiting_for(api, monkeypatch):
+    runner, go, inside = api.app.state.tasks, threading.Event(), threading.Event()
+
+    def slow(slug, mode, progress):
+        progress("files read", 1500)
+        inside.set()
+        go.wait(10)
+        return sync.SyncResult(0, 0, 0, 0, False, 0)
+    monkeypatch.setattr(tasks, "run_sync", slow)
+    body = {"action": "remove", "emails": ["sam@partner.example"]}
+    for mode, automatic, said in (("full", False, "A full sync is running, with 1,500 files read so far."),
+                                  ("incremental", True, "The daily sync, which starts by itself, is running, with 1,500 files read so far.")):
+        go.clear()
+        inside.clear()
+        task = runner.start_sync("me", mode, automatic=automatic)
+        assert inside.wait(5)
+        started = time.monotonic()
+        answer = api.post("/api/jobs/plan", json=body)
+        assert (answer.status_code, answer.json()["busy"]) == (409, said) and time.monotonic() - started < 2
+        assert api.post("/api/sync/full").json()["busy"] == said
+        go.set()
+        while task.status == "running":
+            time.sleep(0.01)
+    assert api.post("/api/jobs/plan", json=body).status_code == 201
+
+
+def test_the_preview_before_the_newest_is_kept(api):
+    first, second, third = (api.post("/api/jobs/plan", json={"action": "remove", "emails": ["sam@partner.example"]}).json()["id"] for _ in range(3))
+    assert [api.get(f"/api/jobs/{job}").status_code for job in (first, second, third)] == [404, 200, 200]
