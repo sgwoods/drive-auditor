@@ -87,7 +87,13 @@ def run_job(slug: str, job_id: str, task: Task) -> dict[str, Any]:
             return {"status": task.stop}
         remediation.set_status(conn, job_id, "running")
         task.stage = "Changing Drive"
-        return {"status": remediation.execute(conn, client, job_id, settings, lambda: task.stop, progress)}
+        try:
+            return {"status": remediation.execute(conn, client, job_id, settings, lambda: task.stop, progress)}
+        except BaseException:
+            # Whatever went wrong, and however early, the owner can continue or cancel it.
+            if remediation.get_job(conn, job_id)["status"] == "running":
+                remediation.set_status(conn, job_id, "paused", "This stopped early. Items already changed are in the history.")
+            raise
     finally:
         conn.close()
         if credentials.token != token_before:

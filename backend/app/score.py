@@ -8,6 +8,7 @@ Only problems the owner can fix here count.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import sqlite3
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from . import search, sync, todo
+
+log = logging.getLogger(__name__)
 
 FORMULA = 1  # Raise this when the weights or the counting change, so old scores aren't compared with new ones.
 WEEK = timedelta(days=7)
@@ -73,11 +76,17 @@ def measure(conn: sqlite3.Connection, now: str | None = None) -> tuple[int, list
 
 
 def record(conn: sqlite3.Connection, now: str | None = None, only_first: bool = False) -> None:
-    """Note the score, so a later one can be compared with it."""
-    if only_first and conn.execute("SELECT 1 FROM score_history WHERE formula = ?", (FORMULA,)).fetchone():
-        return
-    now = now or sync._now()
-    conn.execute("INSERT OR REPLACE INTO score_history (at, score, formula) VALUES (?, ?, ?)", (now, measure(conn, now)[0], FORMULA))
+    """Note the score, so a later one can be compared with it. If that fails, the sync or change it belongs to goes on without it."""
+    conn.execute("SAVEPOINT score")
+    try:
+        if not only_first or not conn.execute("SELECT 1 FROM score_history WHERE formula = ?", (FORMULA,)).fetchone():
+            now = now or sync._now()
+            conn.execute("INSERT OR REPLACE INTO score_history (at, score, formula) VALUES (?, ?, ?)", (now, measure(conn, now)[0], FORMULA))
+    except Exception as exc:
+        conn.execute("ROLLBACK TO score")
+        log.warning("The risk score wasn't saved (%s).", type(exc).__name__)  # Only the kind of error, because its text could name a file.
+    finally:
+        conn.execute("RELEASE score")
 
 
 def _time(at: str) -> datetime:

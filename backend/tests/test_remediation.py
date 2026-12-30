@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from googleapiclient.discovery import build
 
-from app import auth, backup, cli, config, db, deps, main, queries, remediation, search, secret_store, sync, tasks
+from app import auth, backup, cli, config, db, deps, main, queries, remediation, secret_store, sync, tasks
 from app.access import COOKIE, Access
 from app.drive_client import DriveChanger, DriveError
 from app.remediation import JobError, Request
@@ -431,7 +431,6 @@ def test_a_new_copy_shows_without_a_sync(synced, drive):
     listed = {item["id"]: item for item in queries._with_access(synced, synced.execute("SELECT * FROM files").fetchall())}
     original, own = listed["lees"], listed[made]
     assert (original["copy_id"], original["copy_of"], own["copy_id"], own["copy_of"]) == (made, None, None, LEE)
-    synced.create_function("fold", 1, search.fold)
     detail = queries.file_detail(synced, "lees")
     assert (detail["copy_path"], detail["copy_folder_id"]) == (path, drive.made[made]["parent"])
     place, = remediation.describe(synced, synced.execute("SELECT * FROM jobs").fetchone())["places"]

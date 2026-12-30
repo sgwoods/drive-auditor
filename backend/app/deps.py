@@ -10,7 +10,7 @@ from typing import Annotated
 import sqlite3
 from fastapi import Depends, Header, HTTPException, Query
 
-from . import auth, config, db, own, private_words, remediation, search, sync
+from . import auth, config, db, own, private_words, remediation, sync
 
 _prepared: set[str] = set()
 _prepare_lock = threading.Lock()
@@ -57,8 +57,6 @@ def prepare(slug: str) -> None:
 def reader(slug: Slug) -> Iterator[sqlite3.Connection]:
     prepare(slug)
     conn = db.connect_readonly(config.db_path(slug))
-    conn.create_function("fold", 1, search.fold, deterministic=True)
-    conn.create_function("has_word", 2, search.has_word, deterministic=True)
     try:
         yield conn
     finally:

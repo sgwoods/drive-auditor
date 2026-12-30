@@ -63,7 +63,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `old_accounts` | Your checklist of accounts to close |
 | `access_seen` | When a sync first saw each share, so new ones can be marked |
 | `todo_aside`, `todo_fixes`, `todo_rules` | What you set aside, which fixes you approved, and your rules for collections |
-| `score_history` | The score after each sync |
+| `score_history` | The score after each sync. If it can't be saved, the sync or change goes on without it |
 | `plans`, `plan_steps` | Plans you started, and the steps you ticked or skipped |
 | `not_same` | Addresses you said belong to different people |
 | `person_names` | Names you chose, and names of people whose access was removed |

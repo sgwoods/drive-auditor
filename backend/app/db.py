@@ -343,6 +343,14 @@ class DatabaseError(Exception):
     """The database is missing, too new, or belongs to another account."""
 
 
+def _add_functions(conn: sqlite3.Connection) -> None:
+    """What the searches call from SQL. Every connection has them, because a sync and a change also run searches, for the owner's rules."""
+    from . import search  # It builds on the sync, which builds on this module.
+
+    conn.create_function("fold", 1, search.fold, deterministic=True)
+    conn.create_function("has_word", 2, search.has_word, deterministic=True)
+
+
 def connect(path: Path) -> sqlite3.Connection:
     """Open a database for writing, creating or upgrading it when needed."""
     config.ensure_dir(path.parent)
@@ -354,6 +362,7 @@ def connect(path: Path) -> sqlite3.Connection:
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
+        _add_functions(conn)
         _migrate(conn)
     except BaseException:
         conn.close()
@@ -366,6 +375,7 @@ def connect_readonly(path: Path) -> sqlite3.Connection:
         raise DatabaseError("This profile has no database yet. Run a full sync first.")
     conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    _add_functions(conn)
     return conn
 
 
