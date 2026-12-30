@@ -35,7 +35,8 @@ link, which works once. Requests from other websites are refused.
 - Access can be lowered or removed, never raised, with two exceptions. You can add your own account by name to something you can already edit
   through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added. And moving a file into
   a folder you share gives it that folder's sharing, which the preview lists by name first.
-- Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back.
+- Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back. Nothing goes
+  into a folder that's in the trash, or that gives anyone more access than the preview showed.
 - The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
 - Sharing on things other people own is left alone, unless you confirm a reason for the things you chose.

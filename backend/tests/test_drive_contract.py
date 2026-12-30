@@ -46,6 +46,7 @@ def test_the_real_client_has_everything_the_code_calls():
             inspect.signature(getattr(real, method)).bind(None, *[None] * plain, **dict.fromkeys(named))
             seen.add(method)
     assert {"file_details", "iter_files", "current_access", "copy_file", "account_email"} <= seen  # The search itself works.
+    assert hasattr(DriveClient, "move_details")  # After a sync, moves.py finds out how an interrupted move ended with the client that only reads.
 
 
 @pytest.mark.parametrize(("fake", "real"), [(FakeDrive, DriveClient), (SharingDrive, DriveChanger)])

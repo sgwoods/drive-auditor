@@ -33,7 +33,8 @@ function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "holds_others") return "Other people have files in this folder, and they would move with it. Open it and move your own files instead.";
   if (reason === "already_there") return "It's already in that folder.";
   if (reason === "inside_itself") return "A folder can't be moved into itself.";
-  if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them.";
+  if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them. If you know it isn't, you can move it in Drive.";
+  if (reason === "unconfirmed") return "Drive never confirmed this move. Press Update, then try again.";
   if (reason === "no_old_folder") return "It wasn't in any folder before.";
   if (reason === "moved_since") return "It has been moved again since.";
   if (reason === "old_folder_gone") return "The folder it came from is gone, or you can no longer open it.";
@@ -84,7 +85,7 @@ function Held({ folders, who, preview, lowering, onMove }: { folders: Skipped[];
 
 const REASONS: [OthersReason, string][] = [["personal", "It has something personal of mine in it"], ["family", "Someone in my family shared it by accident"],
   ["direct", "Someone outside my family shared it with only me"]];
-const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed",
+const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed", unconfirmed: "Not confirmed",
   removed_via_parent: "Done", changed_via_parent: "Done" };
 
 const called = (person: JobPerson) => person.me ? "You" : person.name ?? who(person);

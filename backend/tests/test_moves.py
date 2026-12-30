@@ -6,6 +6,7 @@ import pytest
 
 from app import remediation
 from app.drive_client import DriveChanger, DriveError
+from app.config import Settings
 from app.remediation import JobError, Request
 from fake_drive import SharingDrive
 from googleapiclient.discovery import build
@@ -145,6 +146,84 @@ def test_an_interrupted_move_is_recognised(synced, drive):
     assert drive.changed == [("move", "minutes", "home")] and items(synced, job)["minutes"]["status"] == "succeeded"
     row = synced.execute("SELECT old_parent, new_parent FROM job_moves WHERE job_id = ?", (job,)).fetchone()
     assert tuple(row) == ("lees", "home")
+
+
+def cut_off(drive):
+    """Drive makes the move, but its answer never arrives."""
+    def crash(*change):
+        drive.after = None
+        raise DriveError("Drive could not be reached (TimeoutError).")
+    drive.after = crash
+
+
+def history(conn, job):  # noqa: F811
+    return [row[0] for row in conn.execute("SELECT status FROM audit_log WHERE job_id = ? AND file_id = 'minutes' ORDER BY id", (job,))]
+
+
+@pytest.mark.parametrize("reached", [True, False])
+def test_a_move_that_was_cut_off_and_then_stopped_is_not_lost(synced, drive, reached):
+    job = remediation.plan(synced, Request("move", file_ids=["minutes"], to_folder="home"))
+    cut_off(drive)
+    if not reached:
+        drive.errors["move", "minutes"] = [DriveError("Drive could not be reached (TimeoutError).")]
+    assert run(synced, drive, job) == "paused"
+    remediation.set_status(synced, job, "cancelled")
+    remediation.note_unconfirmed(synced, job)
+    assert history(synced, job) == ["unconfirmed"]
+    assert {item["file_id"]: item["reason"] for item in shown(synced, remediation.plan(synced, Request("move_back", undo_job=job)))["skipped"]} == {"minutes": "unconfirmed"}
+    drive.errors["move_details", "minutes"] = [DriveError("offline")]
+    remediation.settle(synced, drive, Settings())  # No answer yet, so nothing is claimed.
+    assert history(synced, job) == ["unconfirmed"]
+    remediation.settle(synced, drive, Settings())
+    remediation.settle(synced, drive, Settings())
+    assert history(synced, job) == ["unconfirmed", "succeeded" if reached else "skipped"]
+    if reached:
+        assert run(synced, drive, remediation.plan(synced, Request("move_back", undo_job=job))) == "completed"
+    assert drive.items["minutes"]["parent"] == "lees"
+
+
+def test_stopping_a_continued_run_settles_the_move_too(synced, drive):
+    job = remediation.plan(synced, Request("move", file_ids=["minutes"], to_folder="home"))
+    cut_off(drive)
+    run(synced, drive, job)
+    assert run(synced, drive, job, stop=lambda: "cancelled") == "cancelled"
+    assert history(synced, job) == ["unconfirmed", "succeeded"] and statuses(synced, job) == {"minutes": "succeeded"}
+
+
+def test_nothing_goes_into_the_trash(synced, drive):
+    drive.add("attic", folder=True)
+    drive.add("box", parent="attic", folder=True)
+    full(synced, client=drive)
+    job = remediation.plan(synced, Request("move", file_ids=["album"], to_folder="box"))
+    drive.items["attic"]["extra"]["trashed"] = True
+    run(synced, drive, job)
+    assert drive.changed == [] and "Drive's trash" in items(synced, job)["album"]["error_message"]
+    out = remediation.plan(synced, Request("move", file_ids=["minutes"], to_folder="home"))
+    run(synced, drive, out)
+    back = remediation.plan(synced, Request("move_back", undo_job=out))
+    drive.items["lees"]["extra"]["trashed"] = True
+    run(synced, drive, back)
+    assert drive.items["minutes"]["parent"] == "home" and "Drive's trash" in items(synced, back)["minutes"]["error_message"]
+
+
+def test_more_access_than_the_preview_showed_stops_it(synced, drive):
+    drive.direct["home"][ANYONE["id"]] = dict(ANYONE)
+    full(synced, client=drive)
+    for changed, who in ((KIM, "Kim@friend.example can do more"), (ANYONE, "Anyone with the link can do more")):
+        job = remediation.plan(synced, Request("move", file_ids=["album"], to_folder="home"))
+        drive.direct["home"][changed["id"]]["role"] = "writer"
+        run(synced, drive, job)
+        assert drive.changed == [] and who in items(synced, job)["album"]["error_message"]
+        drive.direct["home"][changed["id"]]["role"] = "reader"
+    job = remediation.plan(synced, Request("move", file_ids=["album"], to_folder="home"))
+    del drive.direct["home"][ANYONE["id"]]  # Less than the preview showed is fine.
+    run(synced, drive, job)
+    assert drive.changed == [("move", "album", "home")]
+
+
+def test_a_ticked_file_that_may_be_in_a_hidden_folder_stays(synced):
+    found = shown(synced, remediation.plan(synced, Request("move", file_ids=["lost", "lost-shared"], to_folder="home")))
+    assert [place["file_id"] for place in found["places"]] == ["lost"] and [(item["file_id"], item["reason"]) for item in found["skipped"]] == [("lost-shared", "maybe_hidden")]
 
 
 def test_someone_added_directly_is_reported_when_they_stay(synced, drive):

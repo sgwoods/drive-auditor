@@ -403,6 +403,25 @@ def set_status(conn: sqlite3.Connection, job_id: str, status: str, message: str 
                  (status, message, ended, status, sync._now(), job_id))
 
 
+def note_unconfirmed(conn: sqlite3.Connection, job_id: str) -> None:
+    """A stopped run can leave one item that Drive never answered about. It goes in the history, even if nobody can say yet how it ended."""
+    for item in conn.execute("SELECT * FROM job_items WHERE job_id = ? AND status = 'started'", (job_id,)).fetchall():
+        _log(conn, item, "unconfirmed", "Drive didn't answer before this was stopped, so it may have changed.", sync._now())
+
+
+def settle(conn: sqlite3.Connection, client: Any, settings: Settings) -> None:
+    """Find out how moves ended that were interrupted and then stopped, so they can be put back. Only reads from Drive."""
+    found = conn.execute("SELECT i.* FROM job_items i JOIN jobs j ON j.id = i.job_id WHERE j.status = 'cancelled' AND i.status = 'started'"
+                         " AND i.action = 'move_file'").fetchall()
+    ended = [(item, result) for item in found if (result := moves.Mover(conn, client, {}).settle(item))]
+    for item, result in ended:
+        _finish(conn, item, *result)
+    if ended:
+        with sync.exclusive(conn):
+            sync.rebuild_paths(conn, conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0])
+            _tidy(conn, settings)
+
+
 def recover(conn: sqlite3.Connection, settings: Settings) -> None:
     """After a crash, leave interrupted work paused so the owner decides whether to go on."""
     if conn.execute("SELECT 1 FROM jobs WHERE status = 'running'").fetchone():
@@ -425,6 +444,14 @@ def _remember_name(conn: sqlite3.Connection, file_id: str, permission_id: str) -
             conn.execute("INSERT OR IGNORE INTO person_names (email, name) VALUES (?, ?)", (email, name))
 
 
+def _log(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: str | None, now: str) -> None:
+    conn.execute(
+        "INSERT INTO audit_log (job_id, timestamp, action, file_id, file_name, file_path, permission_id, target_type,"
+        " target_email, old_role, new_role, status, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (item["job_id"], now, item["action"], item["file_id"], item["file_name"], item["file_path"], item["permission_id"],
+         item["target_type"], item["target_email"], item["old_role"], item["new_role"], status, message))
+
+
 def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: str | None, live: dict[str, Any] | None) -> None:
     """Record one result everywhere at once: the job, the history and the local copy of Drive."""
     now = sync._now()
@@ -433,11 +460,7 @@ def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: s
                      (status, message, now, item["id"]))
         column = "succeeded_items" if status in DONE else "failed_items" if status == "failed" else "skipped_items"
         conn.execute(f"UPDATE jobs SET {column} = {column} + 1 WHERE id = ?", (item["job_id"],))
-        conn.execute(
-            "INSERT INTO audit_log (job_id, timestamp, action, file_id, file_name, file_path, permission_id, target_type,"
-            " target_email, old_role, new_role, status, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (item["job_id"], now, item["action"], item["file_id"], item["file_name"], item["file_path"], item["permission_id"],
-             item["target_type"], item["target_email"], item["old_role"], item["new_role"], status, message))
+        _log(conn, item, status, message, now)
         key = (item["file_id"], item["permission_id"])
         if item["action"] == "add_me":
             if live:
@@ -645,9 +668,13 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     finally:
         with sync.exclusive(conn):
             set_status(conn, job_id, status, message)
+            if status == "cancelled":
+                note_unconfirmed(conn, job_id)
             if job["job_type"] in ("copy_files", "copy_leave", "move", "gather", "move_back"):
                 sync.rebuild_paths(conn, conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0])
             _tidy(conn, settings)
+    if status == "cancelled":
+        settle(conn, client, settings)
     return status
 
 

@@ -888,6 +888,28 @@ def test_nothing_changes_when_the_backup_fails(api, drive):
     assert drive.changed == [] and api.get(f"/api/jobs/{shown['id']}").json()["status"] == "dry_run"
 
 
+@pytest.mark.parametrize("online", [True, False])
+def test_stopping_a_move_that_was_cut_off_asks_drive_how_it_ended(api, drive, online):
+    ready(api)
+
+    def crash(*change):
+        drive.after = None
+        raise DriveError("Drive could not be reached (TimeoutError).")
+    shown = api.post("/api/jobs/plan", json={"action": "move", "file_ids": ["letter"], "to_new": "Mine"}).json()
+    drive.after = crash
+    finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": 1}))
+    if not online:
+        drive.errors["move_details", "letter"] = [DriveError("offline")]
+    assert api.post(f"/api/jobs/{shown['id']}/cancel").status_code == 204
+    log = [row["status"] for row in api.get("/api/audit-log", params={"job_id": shown["id"]}).json()["items"]]
+    assert log == (["succeeded", "unconfirmed"] if online else ["unconfirmed"])
+    tasks.run_sync("me", "incremental")  # A sync asks again.
+    assert [row["status"] for row in api.get("/api/audit-log", params={"job_id": shown["id"]}).json()["items"]] == ["succeeded", "unconfirmed"]
+    back = api.post("/api/jobs/plan", json={"action": "move_back", "undo_job": shown["id"]}).json()
+    assert back["total"] == 1 and finish(api, api.post(f"/api/jobs/{back['id']}/execute", json={"total": 1})).status == "completed"
+    assert drive.items["letter"]["parent"] == "root"
+
+
 def test_pause_resume_and_cancel(api, drive):
     ready(api)
     runner = api.app.state.tasks

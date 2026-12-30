@@ -179,10 +179,14 @@ class SharingDrive(FakeDrive):
 
     def move_details(self, file_id):
         self._fail(("move_details", file_id))
+        if file_id in self.made:
+            return {"mimeType": FOLDER, "ownedByMe": True, "trashed": bool(self.made[file_id].get("trashed")), "parents": []}
         if file_id not in self.items:
             raise DriveError("gone", 404)
-        entry = self.items[file_id]
-        return {"mimeType": FOLDER if entry["folder"] else "text/plain", "ownedByMe": entry["owner"] is None, "trashed": False,
+        entry, trashed, place = self.items[file_id], False, file_id
+        while place in self.items and not trashed:  # Google says so for everything inside a trashed folder too.
+            trashed, place = bool(self.items[place]["extra"].get("trashed")), self.items[place]["parent"]
+        return {"mimeType": FOLDER if entry["folder"] else "text/plain", "ownedByMe": entry["owner"] is None, "trashed": trashed,
                 "parents": [entry["parent"]] if entry["parent"] else [], "capabilities": {"canMoveItemWithinDrive": entry["extra"].get("canMove", True)}}
 
     def move_item(self, file_id, to, old):

@@ -49,6 +49,16 @@ def _holds_others(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
     return bool(row["is_folder"]) and any(not inside["owned_by_me"] for inside in copies.contents(conn, [row["id"]]))
 
 
+def _maybe_hidden(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    """Why something with no known folder may really be in one that this account can't open. Google doesn't say when that is so."""
+    if row["depth"] != 1 or not (row["full_path"] or "").startswith("[Orphaned]/"):
+        return None
+    if _parent(conn, row["id"]):
+        return "hidden_folder"
+    others = conn.execute("SELECT 1 FROM permissions WHERE file_id = ? AND role != 'owner' AND deleted = 0 LIMIT 1", (row["id"],)).fetchone()
+    return "maybe_hidden" if others or not row["permissions_known"] else None
+
+
 def choose(conn: sqlite3.Connection, file_ids: list[str]) -> list[Move]:
     """What was ticked, where this account owns it, and what it owns inside other people's folders that were ticked."""
     found: dict[str, Move] = {}
@@ -62,7 +72,7 @@ def choose(conn: sqlite3.Connection, file_ids: list[str]) -> list[Move]:
         if row["drive_id"]:
             move.reason = "in_shared_drive"
         elif row["owned_by_me"]:
-            move.reason = "holds_others" if _holds_others(conn, row) else None
+            move.reason = _maybe_hidden(conn, row) or ("holds_others" if _holds_others(conn, row) else None)
         elif not row["is_folder"]:
             move.reason = "not_yours"
         else:
@@ -90,12 +100,10 @@ def loose(conn: sqlite3.Connection) -> list[Move]:
                             " AND f.full_path LIKE '/%' ORDER BY f.full_path DESC"):
         twins[row["name"], row["size_bytes"]] = row["full_path"]
     found = []
-    for row in conn.execute("SELECT f.*, EXISTS (SELECT 1 FROM file_parents p WHERE p.file_id = f.id) AS placed,"
-                            " EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND p.role != 'owner' AND p.deleted = 0) AS others FROM files f"
+    for row in conn.execute("SELECT f.* FROM files f"
                             " WHERE f.owned_by_me = 1 AND f.trashed = 0 AND f.drive_id IS NULL AND f.depth = 1 AND f.full_path LIKE '[Orphaned]/%'"
                             " ORDER BY f.name, f.id").fetchall():
-        reason = ("hidden_folder" if row["placed"] else "maybe_hidden" if row["others"] or not row["permissions_known"]
-                  else "holds_others" if _holds_others(conn, row) else None)
+        reason = _maybe_hidden(conn, row) or ("holds_others" if _holds_others(conn, row) else None)
         found.append(Move(row, None, reason=reason, about={"twin": twins.get((row["name"], row["size_bytes"]))}))
     return found
 
@@ -103,15 +111,15 @@ def loose(conn: sqlite3.Connection) -> list[Move]:
 def undo(conn: sqlite3.Connection, job_id: str) -> list[Move]:
     """Everything an earlier run moved, back to where it was."""
     found = []
-    for past in conn.execute("SELECT m.* FROM job_moves m JOIN job_items i ON i.job_id = m.job_id AND i.file_id = m.file_id"
-                             " WHERE m.job_id = ? AND i.status = 'succeeded' AND i.action = 'move_file' ORDER BY i.id", (job_id,)).fetchall():
+    for past in conn.execute("SELECT m.*, i.status FROM job_moves m JOIN job_items i ON i.job_id = m.job_id AND i.file_id = m.file_id"
+                             " WHERE m.job_id = ? AND i.status IN ('succeeded', 'started') AND i.action = 'move_file' ORDER BY i.id", (job_id,)).fetchall():
         row = _row(conn, past["file_id"])
         if row is None:
             continue
         old = _parent(conn, row["id"])
         folder = _row(conn, past["old_parent"]) if past["old_parent"] else None
         at_root = past["old_parent"] == _root(conn)
-        reason = ("no_old_folder" if not past["old_parent"] else "moved_since" if old != past["new_parent"]
+        reason = ("unconfirmed" if past["status"] == "started" else "no_old_folder" if not past["old_parent"] else "moved_since" if old != past["new_parent"]
                   else None if at_root else "old_folder_gone" if folder is None else "old_folder_hidden" if not folder["permissions_known"]
                   else "not_yours" if not row["owned_by_me"] else "holds_others" if _holds_others(conn, row) else None)
         found.append(Move(row, old, to=past["old_parent"], reason=reason))
@@ -186,7 +194,7 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
         gains = [person(entry, entry["role"]) for key, entry in given.items() if key not in on]
         gains, keeps, loses = ([one for one in people if not one["me"]] for people in (gains, keeps, loses))
         lists += [gains, keeps, loses]
-        move.about |= {"gains": gains, "keeps": keeps, "loses": loses, "known": bool(move.row["permissions_known"]), "allowed": sorted(given)}
+        move.about |= {"gains": gains, "keeps": keeps, "loses": loses, "known": bool(move.row["permissions_known"]), "allowed": {key: entry["role"] for key, entry in given.items()}}
     emails = {one["email"] for people in lists for one in people if one["email"]}
     called = names.best(conn, {email: [email] for email in emails})
     for people in lists:
@@ -211,20 +219,31 @@ class Mover:
             place = self._copier._folder(name, copies._short("moved", place, folder_id), place)
         return str(place)
 
-    def _why_not_here(self, place: str, allowed: list[str]) -> str | None:
-        """The new folder's sharing must still be what the preview showed. A new folder must be shared with nobody."""
+    def _why_not_here(self, place: str, allowed: dict[str, str]) -> str | None:
+        """The new folder can't be in the trash, and can't give anyone more than the preview showed. A new folder must be shared with nobody."""
         if place == _root(self._conn):
             return None
         try:
+            if self._client.move_details(place).get("trashed"):
+                return "The folder to move this into is in Drive's trash, or inside a folder that is. Google deletes what's in the trash after 30 days, so nothing was moved into it."
             owned, _, permissions = self._client.current_access(place)
         except DriveError as exc:
             if exc.status in (403, 404) and not exc.reasons & STOPS:
                 return "The folder to move this into is gone, or Google doesn't show who can open it."
             raise
-        extra = [entry for entry in permissions if not entry.get("deleted") and entry["id"] not in allowed and not (owned and entry["role"] == "owner")]
+
+        def more(entry: dict[str, Any]) -> bool:
+            if entry.get("deleted") or owned and entry["role"] == "owner":
+                return False
+            role = "writer" if entry["role"] == "owner" else entry["role"]  # What a folder's owner can do with other people's files in it.
+            shown = allowed.get(entry["id"])
+            return shown is None or own.RANK.get(role, 9) > own.RANK.get(shown, -1)
+        extra = [entry for entry in permissions if more(entry)]
         if not extra:
             return None
         who = extra[0].get("emailAddress") or ("anyone with the link" if extra[0]["type"] == "anyone" else "someone else")
+        if extra[0]["id"] in allowed:
+            return f"{who[0].upper()}{who[1:]} can do more in the new folder now than your preview showed, so nothing was moved into it."
         return f"The new folder is now shared with {who}, which your preview didn't show, so nothing was moved into it."
 
     def _holds_others(self, folder_id: str) -> bool:
@@ -270,6 +289,16 @@ class Mover:
         before_change()
         self._client.move_item(file_id, place, planned["old_parent"])
         return self._moved(file_id, about)
+
+    def settle(self, item: sqlite3.Row) -> tuple[str, str | None, dict[str, Any]] | None:
+        """How a move that was interrupted and then stopped really ended. Only reads. Nothing while Drive can't say."""
+        planned = self._conn.execute("SELECT * FROM job_moves WHERE job_id = ? AND file_id = ?", (item["job_id"], item["file_id"])).fetchone()
+        try:
+            if planned["new_parent"] in (self._client.move_details(item["file_id"]).get("parents") or []):
+                return self._moved(item["file_id"], json.loads(planned["about"]), "This had already moved when you stopped. ")
+        except DriveError as exc:
+            return ("skipped", "This is gone, or you can no longer open it.", {}) if exc.status == 404 else None
+        return "skipped", "This hadn't moved when you stopped, so it's where it was.", {}
 
     def _moved(self, file_id: str, about: dict[str, Any], note: str = "") -> tuple[str, str | None, dict[str, Any]]:
         """Read it again, so the lists show where it is and who can open it now."""

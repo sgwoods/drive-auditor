@@ -59,9 +59,9 @@ def run_sync(slug: str, mode: str, progress: sync.Progress = lambda stage, count
     client = DriveClient(credentials, settings.read_requests_per_second)
     conn = db.connect(config.db_path(slug))
     try:
-        if mode == "full":
-            return sync.full_sync(conn, client, settings, progress)
-        return sync.incremental_sync(conn, client, settings, progress)
+        result = (sync.full_sync if mode == "full" else sync.incremental_sync)(conn, client, settings, progress)
+        remediation.settle(conn, client, settings)
+        return result
     finally:
         conn.close()
         if credentials.token != token_before:
@@ -108,6 +108,20 @@ def refresh_file(slug: str, file_id: str) -> None:
     conn = db.connect(config.db_path(slug))
     try:
         sync.refresh_one(conn, DriveClient(credentials, settings.read_requests_per_second), settings, file_id)
+    finally:
+        conn.close()
+        if credentials.token != token_before:
+            auth.save_credentials(slug, credentials)
+
+
+def settle(slug: str) -> None:
+    """Ask Drive how a move ended that was interrupted and then stopped. Reads only."""
+    settings = config.load_settings()
+    credentials = auth.load_credentials(slug)
+    token_before = credentials.token
+    conn = db.connect(config.db_path(slug))
+    try:
+        remediation.settle(conn, DriveClient(credentials, settings.read_requests_per_second), settings)
     finally:
         conn.close()
         if credentials.token != token_before:

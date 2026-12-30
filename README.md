@@ -157,8 +157,11 @@ file itself keep it. Google doesn't always show which of the two it is, so someo
 Drive Auditor records where each file was. To put a move back, open it in **History** and choose **Move back…**. That needs the old folder to
 be there and open to you still, and the file takes on that folder's sharing again.
 
+Just before each move, Drive Auditor looks at the new folder in Drive. If it's in the trash, or gives anyone more access than your preview showed, nothing goes into it. If a move is
+cut off and you stop it, History says it isn't confirmed until Drive can say how it ended, and then you can put it back.
+
 **Files in no folder.** Under **Folders**, **Not in any folder Drive Auditor can see** has a button, **Gather these into one folder**. It moves them into one private folder
-called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone. The
+called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone, here and when you tick one yourself. The
 preview points out a file that has the same name and size as one already in a folder.
 
 ## Removing someone, and looking back

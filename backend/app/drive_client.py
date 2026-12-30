@@ -133,6 +133,11 @@ class DriveClient:
         """One item with everything a sync saves about it."""
         return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields=FILE_FIELDS))
 
+    def move_details(self, file_id: str) -> dict[str, Any]:
+        """Where an item is and whether it can move. `trashed` is also true for anything inside a folder in the trash."""
+        return self._execute(self._service.files().get(
+            fileId=file_id, supportsAllDrives=True, fields="mimeType,ownedByMe,trashed,driveId,parents,capabilities(canMoveItemWithinDrive)"))
+
     def list_permissions(self, file_id: str) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
         token = None
@@ -193,10 +198,6 @@ class DriveChanger(DriveClient):
         return self._change(self._service.permissions().create(
             fileId=file_id, supportsAllDrives=True, sendNotificationEmail=False, fields=PERMISSION_FIELDS,
             body={"type": "user", "role": "writer", "emailAddress": self.account_email()}))
-
-    def move_details(self, file_id: str) -> dict[str, Any]:
-        return self._execute(self._service.files().get(
-            fileId=file_id, supportsAllDrives=True, fields="mimeType,ownedByMe,trashed,driveId,parents,capabilities(canMoveItemWithinDrive)"))
 
     def move_item(self, file_id: str, to: str, old: str | None) -> None:
         """Put an item in another folder. Asking twice is harmless."""

@@ -13,8 +13,9 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import auth, backup, remediation, sync
+from .. import auth, backup, remediation, secret_store, sync, tasks
 from ..deps import Reader, Slug, writer
+from ..drive_client import DriveError
 from ..remediation import JobError
 
 router = APIRouter(prefix="/api")
@@ -104,6 +105,13 @@ def cancel(job_id: str, slug: Slug, request: Request) -> None:
         if remediation.get_job(conn, job_id)["status"] != "paused":
             raise JobError("Only a running or paused change can be stopped.")
         remediation.set_status(conn, job_id, "cancelled")
+        remediation.note_unconfirmed(conn, job_id)
+        unsure = conn.execute("SELECT 1 FROM job_items WHERE job_id = ? AND status = 'started' AND action = 'move_file'", (job_id,)).fetchone()
+    if unsure:
+        try:
+            tasks.settle(slug)
+        except (DriveError, auth.AuthError, secret_store.SecretStoreError, sync.SyncError):
+            pass  # The next sync asks again.
 
 
 def _cell(value: Any) -> Any:
