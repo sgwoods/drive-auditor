@@ -20,7 +20,7 @@ from . import search, sync, todo
 
 log = logging.getLogger(__name__)
 
-FORMULA = 1  # Raise this when the weights or the counting change, so old scores aren't compared with new ones.
+FORMULA = 2  # Raise this when the weights or the counting change, so old scores aren't compared with new ones.
 WEEK = timedelta(days=7)
 
 

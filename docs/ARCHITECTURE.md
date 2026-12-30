@@ -41,9 +41,10 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `daily.py` | One read-only sync a day for each account while the service runs. After a failure it waits six hours |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
+| `login.py` | Starting when you log in to the Mac: writes or removes one file that macOS reads |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
 | `deps.py` | Gives each request its account's database, for reading or for your notes |
-| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs`, `old_accounts`, `plans`, `todo` and `private_words` |
+| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs`, `login`, `old_accounts`, `plans`, `todo` and `private_words` |
 
 ## Web page, `frontend/src/`
 

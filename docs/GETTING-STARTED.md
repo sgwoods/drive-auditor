@@ -173,4 +173,5 @@ Done for now? Choose **Go back to read-only** in the left menu.
 - Mark old folders as **Finished with**, and check what you own inside before you let them go.
 - Drive Auditor syncs once a day while it's running, or when you press **Update**. **Overview** then lists what changed in Drive since last time.
 - Run `make update` in the `drive-auditor` folder to get the newest version.
-- To stop using it, run `make stop`, then remove the app from your [Google Account's connections](https://myaccount.google.com/connections).
+- To have it start by itself, tick **Start when I log in** at the bottom of the left menu.
+- To stop using it, untick that, run `make stop`, then remove the app from your [Google Account's connections](https://myaccount.google.com/connections).

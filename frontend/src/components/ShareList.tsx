@@ -2,7 +2,7 @@ import { ChevronRight, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { Page, Params, Share } from "../api/client";
 import { useChange, useData } from "../lib/data";
-import { folderOf, plural, roleText, who, yourAccess } from "../lib/format";
+import { folderOf, pathTitle, plural, roleText, who, yourAccess } from "../lib/format";
 import { href } from "../lib/route";
 import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
@@ -34,7 +34,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
           <HoverCard id={share.source_id} className="min-w-0 flex-1 basis-64">
             <ItemName id={share.source_id} name={share.name} mime={share.mime_type} isFolder={share.is_folder}
               open={open === key} onToggle={() => setOpen(open === key ? undefined : key)} />
-            <p className="truncate text-xs text-soft" title={share.path}>{folderOf(share.path)}</p>
+            <p className="truncate text-xs text-soft" title={pathTitle(share.path)}>{folderOf(share.path)}</p>
             {share.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
             <Owner mine={share.owned_by_me} email={share.owner_email} />
           </HoverCard>

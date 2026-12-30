@@ -4,7 +4,7 @@ import { ActionButton } from "../components/Actions";
 import { FolderContents, ItemName, Owner } from "../components/FolderContents";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox } from "../components/ui";
 import { useChange, useData } from "../lib/data";
-import { folderOf, plural } from "../lib/format";
+import { folderOf, pathTitle, plural } from "../lib/format";
 import { size } from "../lib/preview";
 import { href, useRoute } from "../lib/route";
 
@@ -14,7 +14,7 @@ function Row({ item }: { item: FinishedItem }) {
   const inside = { under: item.id, under_name: item.name };
   return <li className="border-b border-line last:border-0"><div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
     <div className="min-w-0 flex-1 basis-64"><ItemName id={item.id} name={item.name} mime={item.mime_type} isFolder={item.is_folder} open={open} onToggle={() => setOpen(!open)} tag={false} />
-      <p className="truncate text-xs text-soft" title={item.path}>{folderOf(item.path)}</p>
+      <p className="truncate text-xs text-soft" title={pathTitle(item.path)}>{folderOf(item.path)}</p>
       <Owner mine={item.owned_by_me} email={item.owner_email} />
       {item.in_marked && <p className="mt-0.5 text-xs text-soft">Also inside {item.in_marked}, which you marked too</p>}
       {item.inside_match && <p className="mt-0.5 text-xs text-soft">Something inside matches your search</p>}</div>

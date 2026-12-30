@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { DriveFile, Page, Params } from "../api/client";
 import { useData, useShared } from "../lib/data";
-import { count, date, folderOf, plural, severalDomain } from "../lib/format";
+import { count, date, folderOf, pathTitle, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
 import { FinishedTag, Flag } from "./Flag";
 import { FileIcon } from "./FileIcon";
@@ -56,7 +56,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
               event.stopPropagation();
               if (file.is_folder && onOpenFolder) onOpenFolder(file.id); else openFile(file.id);
             }}>{file.name}</button><Flag id={file.id} /><FinishedTag id={file.id} /></span>}
-          {showFolder && <span className="block truncate text-xs text-soft" title={file.path}>{folderOf(file.path)}</span>}
+          {showFolder && <span className="block truncate text-xs text-soft" title={pathTitle(file.path)}>{folderOf(file.path)}</span>}
           {file.copy_id && <span className="block text-xs text-accent">You have your own copy</span>}
           {file.copy_of !== null && <span className="block truncate text-xs text-accent" title={file.copy_of}>Your copy{file.copy_of && ` of a file owned by ${file.copy_of}`}</span>}
         </div>

@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { Page, Params, PublicFolder } from "../api/client";
 import { useData } from "../lib/data";
-import { count, folderOf, plural } from "../lib/format";
+import { count, folderOf, pathTitle, plural } from "../lib/format";
 import { href } from "../lib/route";
 import { FolderContents, ItemName, Owner } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
@@ -24,7 +24,7 @@ export function PublicFolders({ query, offset, onPage }: { query: Params; offset
         <HoverCard id={folder.id} className="min-w-0 flex-1 basis-64">
           <ItemName id={folder.id} name={folder.name} mime={folder.mime_type} isFolder open={open === folder.id}
             onToggle={() => setOpen(open === folder.id ? undefined : folder.id)} />
-          <p className="truncate text-xs text-soft" title={folder.path}>{folderOf(folder.path)}</p>
+          <p className="truncate text-xs text-soft" title={pathTitle(folder.path)}>{folderOf(folder.path)}</p>
           {folder.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
           <Owner mine={folder.owned_by_me} email={folder.owner_email} />
         </HoverCard>

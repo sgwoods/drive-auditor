@@ -255,8 +255,11 @@ def every(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> l
     old = [row[0] for row in conn.execute("SELECT email FROM old_accounts WHERE email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self') ORDER BY 1")
            if row[0] not in unwanted]
     old_places = _addresses(conn, old)
+    # An address that is no longer used belongs in that group only, where the fix is to remove it.
+    unmarked = _places(conn, f"p.type IN ('user', 'group') AND p.email_address IS NOT NULL AND {EDITS} AND {search.EXTERNAL_PERMISSION}"
+                       f" AND {search.TRUST_LEVEL} != 'untrusted' AND p.email_address NOT IN (SELECT value FROM json_each(?))", (json.dumps(old),))
     found_places = {**sorted_links, "untrusted": [{**place, "ways": lookup.other_ways(conn, [place["id"]])} for place in _addresses(conn, unwanted)], "lookalike": [{**place, "near": lookalikes[place["id"]]["email"]} for place in _addresses(conn, [email for email in lookalikes if email not in unwanted])],
-                    "editors": [place for place in editors.values() if place["private"]], "old": old_places}
+                    "editors": [place for place in unmarked.values() if place["private"]], "old": old_places}
     for key, kind in KINDS.items():
         extra = {"to_copy": len(copies.choose(conn, [place["id"] for place in old_places], None, None)[0])} if key == "old" and old_places else {}
         entry(key, kind, found_places[key], **extra)

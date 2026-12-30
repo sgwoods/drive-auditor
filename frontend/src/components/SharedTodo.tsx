@@ -2,7 +2,7 @@ import { Check, ChevronDown, ChevronRight, Copy, Mail } from "lucide-react";
 import { useState } from "react";
 import type { Group, SharedCase, SharedEntry, SharedPlace } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { count, folderOf, plural } from "../lib/format";
+import { count, folderOf, pathTitle, plural } from "../lib/format";
 import { href } from "../lib/route";
 import { ActionButton } from "./Actions";
 import { FolderContents, ItemName, Owner } from "./FolderContents";
@@ -45,7 +45,7 @@ function Row({ place, ticked, onTick }: { place: SharedPlace; ticked: boolean; o
     <input type="checkbox" aria-label={`Select ${place.name}`} checked={ticked} onChange={onTick} />
     <div className="min-w-0 flex-1 basis-64">
       <ItemName id={place.id} name={place.name} mime={place.mime_type!} isFolder={place.is_folder} open={open} onToggle={() => setOpen(!open)} />
-      {place.path && <p className="truncate text-xs text-soft" title={place.path}>{folderOf(place.path)}</p>}
+      {place.path && <p className="truncate text-xs text-soft" title={pathTitle(place.path)}>{folderOf(place.path)}</p>}
       {place.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
       <Owner mine={false} email={place.owner} /></div>
     <div className="basis-64 text-right text-xs text-soft">

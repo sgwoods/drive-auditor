@@ -2,7 +2,7 @@ import { ExternalLink, FolderOpen, Globe, PackageCheck, RefreshCw, Wrench, X } f
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { ago, date, folderOf, kindOf, reasonText, roleText, who, yourAccess } from "../lib/format";
+import { ago, date, folderOf, pathTitle, kindOf, reasonText, yourAccess } from "../lib/format";
 import { useMark } from "../lib/marks";
 import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
@@ -11,11 +11,12 @@ import { Reasons } from "./Flag";
 import { OriginalFile } from "./OriginalFile";
 import { SavedCopy } from "./SavedCopy";
 import { Preview } from "./Preview";
+import { Sharing } from "./Sharing";
 import { Button, Loaded, RiskBadge } from "./ui";
 
 export function FileDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const state = useData<FileDetail>(`/files/${encodeURIComponent(id)}`);
-  const { openFile, account, profile, refresh, notify } = useShared();
+  const { account, profile, refresh, notify } = useShared();
   const change = useChange();
   const panel = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -57,7 +58,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
         <Button kind="quiet" aria-label="Close details" className="px-1.5" onClick={onClose}><X size={18} /></Button></div>
       <Loaded state={state}>{file && <>
         <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">{file.name}</h2>
-        <p className="mt-1 text-soft [overflow-wrap:anywhere]">{folderOf(file.path)}</p>
+        <p className="mt-1 text-soft [overflow-wrap:anywhere]" title={pathTitle(file.path)}>{folderOf(file.path)}</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button kind={file.on_fix_list ? "plain" : "main"} disabled={file.on_fix_list}
             onClick={() => change("/fix-list", "POST", { items: [{ kind: "file", value: file.id }] }, "Added to your fix list.")}>
@@ -107,26 +108,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
         {file.my_access.via !== "name" && <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md bg-paper p-3">
           <span className="min-w-0 flex-1 basis-48">{yourAccess(file.my_access)}. You aren't listed by name.</span>
           {file.my_access.can_add && <ActionButton action="addMe" request={{ action: "add_me", file_ids: [file.id] }} />}</div>}
-        <ul className="divide-y divide-line">{file.permissions.map((p) => <li key={p.permission_id} className="py-2.5">
-          <div className="flex justify-between gap-3">
-            {p.email ? <a className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline"
-              href={href("people", { search: p.email, open: p.email })}>{p.email}</a>
-              : <span className="font-medium">{who(p)}</span>}
-            <span className="flex shrink-0 items-center gap-2">
-              <span className={p.type === "anyone" ? "text-mid" : "text-soft"}>{p.closed ? "account closed" : roleText[p.role]}</span>
-              {file.owned_by_me && file.can_share && !p.mine && p.role !== "owner" && <>
-                {!p.closed && p.role !== "reader" && <ActionButton action="changeRole" iconOnly request={{ action: "change_role",
-                  new_role: "reader", file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} />}
-                <ActionButton action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly request={{ action: "remove",
-                  file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} /></>}</span>
-          </div>
-          <p className="text-xs text-soft">
-            {p.role === "owner" ? "" : p.source_id && p.source_id !== file.id ? <>Comes from{" "}
-              <button type="button" className="text-accent hover:underline" onClick={() => openFile(p.source_id!)}>
-                {p.source_name}</button></> : "Shared on this item itself"}
-            {p.closed && ". Can no longer open it"}{p.mine && p.role !== "owner" && (p.this_account ? ". This is you" : ". Your address, but not the account signed in here")}{p.old && ". You marked this address as no longer used"}{p.external && ". Not marked as trusted"}{p.findable && ". Can be found by searching"}
-            {p.expires && `. Ends ${date(p.expires)}`}</p>
-        </li>)}</ul>
+        <Sharing key={file.id} file={file} />
 
         <h3 className="mb-2 mt-6 font-semibold">Details</h3>
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1">

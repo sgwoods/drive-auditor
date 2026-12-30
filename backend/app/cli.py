@@ -10,7 +10,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import auth, backup, config, db, restart, secret_store, sync, tasks
+from . import auth, backup, config, db, login, restart, secret_store, sync, tasks
 from .drive_client import DriveError, ReauthRequired
 
 
@@ -154,6 +154,20 @@ def _stop(args: argparse.Namespace) -> int:
     return 0
 
 
+def _login(args: argparse.Namespace) -> int:
+    if args.choice == "on":
+        login.turn_on()
+        print("Drive Auditor will start, and open its page, when you next log in.")
+        print("macOS may ask whether it can use your backup folder. Allow that, or changes to sharing will stop at the backup.")
+    elif args.choice == "off":
+        login.turn_off()
+        print("Drive Auditor won't start by itself any more. If it's running, it keeps running.")
+    else:
+        found = login.status()
+        print("On, but it starts Drive Auditor from another folder. Run this again with 'on'." if found["elsewhere"] else "On." if found["on"] else "Off.")
+    return 0
+
+
 def _saved_code(typed: bool) -> str:
     code = None if typed else secret_store.get_backup_code()
     return code or getpass.getpass("Recovery code (it won't show as you type): ")
@@ -263,6 +277,10 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--wait", type=_positive, default=600, metavar="SECONDS",
                              help="how long to wait for a sync or change to finish (default 600)")
 
+    at_login = commands.add_parser("login", help="start when you log in to this Mac, or stop doing so")
+    at_login.add_argument("choice", choices=("on", "off", "status"))
+    at_login.set_defaults(run=_login)
+
     saved = commands.add_parser("backup", help="encrypted backups")
     saved_commands = saved.add_subparsers(dest="action", required=True)
     setup = saved_commands.add_parser("setup", help="get a recovery code and make the first backup, in iCloud Drive unless you name a folder")
@@ -288,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     except ReauthRequired as exc:
         name = getattr(args, "profile", "<profile>")
         print(f"{exc} Sign in again with: drive-auditor auth add {name}", file=sys.stderr)
-    except (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError,
+    except (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError, login.LoginError,
             restart.RestartError, secret_store.SecretStoreError, sync.SyncError) as exc:
         print(exc, file=sys.stderr)
     except KeyboardInterrupt:

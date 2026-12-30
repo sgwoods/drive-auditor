@@ -9,7 +9,7 @@ import { ActionButton, type Action } from "../components/Actions";
 import { FolderContents, ItemName } from "../components/FolderContents";
 import { Button, Card, Heading, Loaded, Message, SearchBox, Tabs } from "../components/ui";
 import { useChange, useData } from "../lib/data";
-import { count, folderOf, plural, waysText } from "../lib/format";
+import { count, folderOf, pathTitle, plural, waysText } from "../lib/format";
 import { href, useRoute } from "../lib/route";
 
 const GUIDE = "https://github.com/sgwoods/drive-auditor/blob/main/docs/GOOD-PATTERNS.md";
@@ -41,7 +41,7 @@ function Place({ entry, place, ticked, onTick }: { entry: TodoEntry; place: Todo
     <div className="min-w-0 flex-1 basis-64">
       {address ? <a className="font-medium hover:underline [overflow-wrap:anywhere]" href={href("people", { search: place.name, open: place.name })}>{place.name}</a>
         : <ItemName id={place.id} name={place.name} mime={place.mime_type!} isFolder={place.is_folder} open={open} onToggle={() => setOpen(!open)} />}
-      {place.path && <p className="truncate text-xs text-soft" title={place.path}>{folderOf(place.path)}</p>}
+      {place.path && <p className="truncate text-xs text-soft" title={pathTitle(place.path)}>{folderOf(place.path)}</p>}
       {place.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
       {place.near && <p className="text-xs text-soft">Looks like {place.near}</p>}
       {place.ways && waysText(place.ways) && <p className="text-xs text-mid">{waysText(place.ways)}</p>}

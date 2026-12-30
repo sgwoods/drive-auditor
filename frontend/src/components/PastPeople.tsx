@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { Page, PastAccess, PastPerson } from "../api/client";
 import { useData, useShared } from "../lib/data";
-import { date, folderOf, plural, roleText } from "../lib/format";
+import { date, folderOf, pathTitle, plural, roleText } from "../lib/format";
 import { href } from "../lib/route";
 import { FileIcon } from "./FileIcon";
 import { Owner } from "./FolderContents";
@@ -21,7 +21,7 @@ export function PastAccessList({ email, title = false }: { email: string; title?
         <div className="min-w-0 flex-1 basis-64"><button type="button" disabled={!item.exists_now} onClick={() => openFile(item.file_id)}
           className="flex max-w-full items-center gap-2 text-left font-medium enabled:hover:underline"><FileIcon mime={item.mime_type ?? ""} />
           <span className="truncate" title={item.name}>{item.name}</span></button>
-          <p className="truncate text-xs text-soft" title={item.path ?? ""}>{folderOf(item.path ?? "")}</p>
+          <p className="truncate text-xs text-soft" title={pathTitle(item.path ?? "")}>{folderOf(item.path ?? "")}</p>
           {item.exists_now ? <Owner mine={item.owned_by_me} email={item.owner_email} /> : <p className="text-xs text-soft">Not in the last sync</p>}</div>
         <div className="min-w-0 basis-56"><p className="truncate" title={item.email}>{item.email}</p>
           <p className="text-xs text-soft">{roleText[item.role].replace("can ", "could ")}</p></div>

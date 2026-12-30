@@ -4,6 +4,7 @@ import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
 import { BuildInfo } from "./components/BuildInfo";
 import { ChangeDialog } from "./components/ChangeDialog";
+import { LoginStart } from "./components/LoginStart";
 import { ScoreBadge } from "./components/Score";
 import { FileDrawer } from "./components/FileDrawer";
 import { Message } from "./components/ui";
@@ -137,7 +138,7 @@ export function App() {
             <button type="button" className="text-accent hover:underline" onClick={() => void signIn(false)}>Go back to read-only</button></>
             : "Read-only. Google won't let this sign-in change anything."}</p>
         </div>
-        <div className="mt-4 md:mt-auto md:pt-6"><BuildInfo /></div>
+        <div className="mt-4 space-y-3 md:mt-auto md:pt-6"><LoginStart notify={notify} /><BuildInfo /></div>
       </aside>
       <main className="min-w-0 max-w-7xl p-4 md:p-6"><View key={`${profile.slug} ${current.title}`} /></main>
     </div>

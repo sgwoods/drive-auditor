@@ -54,8 +54,17 @@ const KINDS: [RegExp, string][] = [
 ];
 export const kindOf = (mime: string) => KINDS.find(([pattern]) => pattern.test(mime))?.[1] ?? "File";
 
+export const NO_FOLDER = "Not in any folder Drive Auditor can see";
+export const NO_FOLDER_WHY = "You own this, but it isn't in My Drive or any folder Drive Auditor can see. That can happen when the folder it was in was deleted, or belongs to someone who no longer shares it with you. You can still find it by searching in Drive.";
+
+/** What to show on hover: the whole path, or why there isn't one. */
+export function pathTitle(path: string): string {
+  return path.startsWith("[Orphaned]") ? `${path.slice("[Orphaned]/".length)}: ${NO_FOLDER_WHY}` : path;
+}
+
 export function folderOf(path: string): string {
   const folder = path.slice(0, path.lastIndexOf("/"));
+  if (folder.startsWith("[Orphaned]")) return NO_FOLDER + folder.slice("[Orphaned]".length);
   return folder.startsWith("[") ? folder.replace(/^\[(.*?)\]/, "$1") : `My Drive${folder}`;
 }
 

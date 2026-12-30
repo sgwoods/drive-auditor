@@ -4,10 +4,11 @@ import { FolderTree } from "../components/FolderTree";
 import { Planned } from "../components/Actions";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
+import { NO_FOLDER, NO_FOLDER_WHY } from "../lib/format";
 import { useRoute } from "../lib/route";
 
 const SECTIONS: Record<string, string> = {
-  root: "My Drive", "~shared": "Shared with me", "~drives": "Shared drives", "~orphaned": "Orphaned",
+  root: "My Drive", "~shared": "Shared with me", "~drives": "Shared drives", "~orphaned": NO_FOLDER,
 };
 
 export function Folders() {
@@ -36,6 +37,7 @@ export function Folders() {
             {folder.owned_by_me && <Planned action="move" />}
             <Button onClick={() => openFile(folder.id)}>Folder sharing</Button></span>}
         </div>
+        {current === "~orphaned" && <p className="mb-3 max-w-prose text-soft">{NO_FOLDER_WHY}</p>}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"
             onSearch={(search) => update({ search, offset: undefined }, true)} />

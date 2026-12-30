@@ -37,6 +37,7 @@ def begin(api):  # noqa: F811
     ready(api)
     with writer("me") as conn:  # As if this were the account's first sync.
         conn.execute("DELETE FROM access_seen")
+        conn.execute("DELETE FROM score_history")
     tasks.run_sync("me", "full")
 
 
@@ -130,6 +131,15 @@ def test_addresses_to_deal_with(api, drive):  # noqa: F811
     found = look(api)
     assert ids(found["lookalike"]) == ["sammi@partner.example"] and found["lookalike"]["places"][0]["near"] == "sammy@partner.example"
     assert ids(found["old"]) == ["robin@old.example"] and found["old"]["to_copy"] == 1
+
+
+def test_an_address_no_longer_used_is_listed_once(api, drive):  # noqa: F811
+    fill(drive)
+    begin(api)
+    [person] = look(api)["editors"]["places"][0]["emails"]
+    assert api.post("/api/old-accounts", json={"emails": [person]}).status_code < 300
+    found = look(api)
+    assert "editors" not in found and ids(found["old"]) == [person]
 
 
 def test_suggested_fixes_are_approved_once_and_can_be_taken_back(api, drive):  # noqa: F811

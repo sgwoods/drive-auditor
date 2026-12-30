@@ -23,7 +23,7 @@ backup before each change is read back every time.
 
 **Used for real once or twice:** making your own copy of a file.
 
-**Tested only with made-up data so far:** leaving other people's files, **Copy, then remove myself**, **Remove myself**, adding your own account by name, and
+**Tested only with made-up data so far:** starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, adding your own account by name, and
 rebuilding a working setup from a backup. Lowering someone to viewing, and the guided plans from start to end, haven't been confirmed on a real Drive either.
 
 Try any of these on one small, unimportant item first.
@@ -52,6 +52,15 @@ make update
 This gets the newest version, installs anything new, builds it, and switches to it in the background, with a fresh page in your browser. It
 waits if a sync, sign-in or change is running. If something fails before the switch, the version you have keeps running. Afterwards
 Drive Auditor no longer needs a terminal window: `make stop` ends it, and `make restart` starts it again or opens a fresh page.
+
+### Starting when you log in
+
+Tick **Start when I log in** at the bottom of the left menu, or run `.venv/bin/drive-auditor login on` from `backend/`. From your next login, Drive Auditor starts by
+itself and opens its page in your browser. It opens a page each time because every run makes a new key. Untick it, or run `login off`, to stop that. Neither
+affects the one that's running now.
+
+The first time, macOS may ask whether it can use your backup folder in iCloud Drive. Allow it. If you don't, a change stops at the backup, before anything in Drive
+changes. The setting is one file, `~/Library/LaunchAgents/io.github.sgwoods.drive-auditor.plist`. If you move the Drive Auditor folder, tick it again.
 
 ## The web page
 
@@ -253,6 +262,12 @@ immediate family. Choose one for a person, one of their addresses, a group or a 
 got to. Steps that change Drive open the usual preview, and starting or deleting a plan changes nothing. A step with a count is done once nothing
 is left, and opens again if a later sync finds more. The steps follow the [good patterns](docs/GOOD-PATTERNS.md).
 
+## Acting on several people at once
+
+Open a file or folder and tick people under **Who can open it**. You can remove their access or lower it to viewing in one preview, or set their trust level, which
+changes nothing in Drive. If some of the access comes from a folder, it changes on that folder, and the preview shows what else that covers. You, and the owner, have
+no tick.
+
 ## Acting on several files at once
 
 Tick rows on Files, on Links, or in the list under an open person or domain. Folders opened in place have ticks too, and ticking a folder includes
@@ -338,6 +353,7 @@ Run these from `backend/`.
 | `backup now` | Backs up every account |
 | `backup check [file]` | Restores the newest backup into a temporary folder, to prove it works |
 | `backup restore <file>` | Replaces an account's database with a backup. Add `--type-code` to type the recovery code |
+| `login on`, `login off` or `login status` | Whether it starts when you log in to the Mac |
 | `check` | Checks file permissions and that secrets are in the Keychain |
 
 ## Where things are kept
