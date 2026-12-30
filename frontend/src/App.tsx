@@ -1,7 +1,8 @@
-import { Archive, Copy, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, PackageCheck, Users, Wrench } from "lucide-react";
+import { Archive, Copy, Inbox, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, PackageCheck, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
+import { AskDialog } from "./components/AskDialog";
 import { BuildInfo } from "./components/BuildInfo";
 import { ChangeDialog } from "./components/ChangeDialog";
 import { LoginStart } from "./components/LoginStart";
@@ -24,6 +25,7 @@ import { Overview } from "./pages/Overview";
 import { Todo } from "./pages/Todo";
 import { Types } from "./pages/Types";
 import { People } from "./pages/People";
+import { Requests } from "./pages/Requests";
 import { Plans } from "./pages/Plans";
 
 const PAGES = {
@@ -40,6 +42,7 @@ const PAGES = {
   finished: { title: "Finished with", icon: PackageCheck, view: Finished },
   old: { title: "Old accounts", icon: Archive, view: OldAccounts },
   copies: { title: "My copies", icon: Copy, view: MyCopies },
+  requests: { title: "Requests", icon: Inbox, view: Requests },
   history: { title: "History", icon: HistoryIcon, view: History },
 };
 
@@ -80,6 +83,8 @@ export function App() {
   const [changing, setChanging] = useState<{ request?: ChangeRequest; job?: string }>();
   const propose = useCallback((request: ChangeRequest) => setChanging({ request }), []);
   const openJob = useCallback((job: string) => setChanging({ job }), []);
+  const [asking, setAsking] = useState<string[]>();
+  const ask = useCallback((ids: string[]) => setAsking(ids), []);
   const choose = (next: string) => {
     localStorage.setItem("account", next);
     setSlug(next);
@@ -96,7 +101,7 @@ export function App() {
     if (before !== undefined && before !== profile.last_sync_at) refresh();
   }, [profile?.slug, profile?.last_sync_at, refresh]);
   const shared = useMemo(() => ({ profile: profile?.slug ?? "", account: profile?.email ?? "", version, refresh, notify, openFile,
-    propose, openJob, hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, propose, openJob, hoverPreview, setHoverPreview]);
+    propose, openJob, ask, hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, propose, openJob, ask, hoverPreview, setHoverPreview]);
   const signIn = async (changes: boolean) => {
     try {
       await api("/profiles/auth", { method: "POST", body: { slug: profile!.slug, changes } });
@@ -145,6 +150,7 @@ export function App() {
     {params.file && <FileDrawer key={params.file} id={params.file} onClose={() => update({ file: undefined })} />}
     {changing && <ChangeDialog key={JSON.stringify(changing)} {...changing} profile={profile} onAllow={() => signIn(true)}
       onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} onBusy={() => void load()} />}
+    {asking && <AskDialog ids={asking} onClose={() => setAsking(undefined)} />}
     {toast}
   </MarksProvider></SharedContext.Provider>;
 }

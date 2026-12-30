@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Copy, Mail } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, FileLock2, Mail } from "lucide-react";
 import { useState } from "react";
 import type { Group, SharedCase, SharedEntry, SharedPlace } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
@@ -27,7 +27,7 @@ function messageFor(places: SharedPlace[]): string {
 }
 
 function AskOwner({ places, onClose }: { places: SharedPlace[]; onClose: () => void }) {
-  const { notify } = useShared();
+  const { notify, ask } = useShared();
   const owners = new Map<string, SharedPlace[]>();
   for (const place of places) owners.set(place.owner ?? "", [...owners.get(place.owner ?? "") ?? [], place]);
   return <section aria-label="Ask the owner" className="mx-4 mb-4 rounded-md border border-line bg-paper p-3">
@@ -36,6 +36,8 @@ function AskOwner({ places, onClose }: { places: SharedPlace[]; onClose: () => v
     {[...owners].map(([owner, theirs]) => <div key={owner} className="mt-3"><p className="mb-1 font-medium [overflow-wrap:anywhere]">{owner ? `To ${owner}` : "Google doesn't show who owns these"}</p>
       <textarea readOnly rows={9} aria-label={`Message to ${owner || "the owner"}`} value={messageFor(theirs)} className="w-full rounded-md border border-line bg-card p-2 text-xs" />
       <Button className="mt-1" onClick={() => navigator.clipboard.writeText(messageFor(theirs)).then(() => notify("Message copied."), () => notify("Couldn't copy it. Select the text instead.", true))}><Copy size={14} />Copy message</Button></div>)}
+    <p className="mt-4 border-t border-line pt-3"><strong className="font-medium">Do they use Drive Auditor too?</strong> <span className="text-soft">Save a protected request file instead. They can go through it one by one, with a preview of each fix.</span></p>
+    <Button className="mt-2" onClick={() => ask(places.map((place) => place.id))}><FileLock2 size={14} />Save a request file…</Button>
   </section>;
 }
 

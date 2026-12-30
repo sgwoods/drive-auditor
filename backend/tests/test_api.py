@@ -208,12 +208,13 @@ def test_the_browser_always_checks_for_a_newer_build(api):
 
 
 def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
-    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.login, main.old_accounts, main.people, main.plans, main.private_words, main.profiles, main.todo)
+    changing = {(route.path, method) for module in (main.ask_files, main.collections, main.files, main.jobs, main.login, main.old_accounts, main.people, main.plans, main.private_words, main.profiles, main.todo)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge", "/api/groups/{group_id}/family",
         "/api/fix-list", "/api/fix-list/{item_id}",
+        "/api/asks", "/api/asks/options", "/api/asks/open", "/api/asks/{ask_id}", "/api/asks/{ask_id}/file", "/api/asks/{ask_id}/declined",
         "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/finished", "/api/marks", "/api/notices",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",

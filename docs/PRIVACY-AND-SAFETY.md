@@ -17,6 +17,7 @@
 | File details, sharing, your notes and the change history | `~/.drive-auditor/`, which only your user can open |
 | Encrypted copies of the same databases | The backup folder you choose, iCloud Drive by default |
 | People you removed | Their name, address and what they could open stay in the database on this Mac, so you can look back |
+| Requests you save for someone, or answers to them | Your browser's downloads, encrypted. You hand them over yourself. The code for a request is shown once and kept nowhere |
 | File contents | Nowhere on this Mac. The tool doesn't download them. Copies you ask for are made by Google, inside your Drive |
 
 Apart from Google, and the encrypted files in your backup folder, nothing is sent anywhere. There are no analytics. The planned
@@ -43,6 +44,14 @@ link, which works once. Requests from other websites are refused.
 - You are only taken off someone else's file if Drive confirms, just before, that you own a copy and that the original hasn't
   changed since. For a folder, that goes for every file in it that isn't yours. The exception is **Remove myself**, which saves no copy and makes you confirm that you don't need one. Only the owner can let you back in.
 - There is no undo button for sharing. **History** shows who had what access, so you can share again in Drive.
+
+## Requests from other people
+
+A request file holds names of files and people's addresses, so it is encrypted with AES-256-GCM and a random code. Keep the code and the file apart, and delete the file when you are done with it.
+
+A file someone gives you is treated as a suggestion from a stranger. It opens only in the account it names, and is refused if anything in it isn't expected. It can only suggest closing a link,
+lowering someone to viewing or removing someone. It never starts or approves a change: each fix opens the usual preview, and Drive is read again before anything happens. The sender's address comes from the file, so if you weren't
+expecting a request, ask them.
 
 ## Recovering
 

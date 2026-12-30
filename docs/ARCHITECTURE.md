@@ -38,6 +38,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original, or a whole folder, once every copy is confirmed. Run by `remediation.py` |
 | `moves.py` | Moving your own files: which can go, who gains, keeps and loses access, the private folders made for them, and moving back. Run by `remediation.py` |
+| `asks.py` | Requests to an owner and their answers, as locked files people hand over themselves. It never changes Drive or plans a job |
 | `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
 | `daily.py` | One read-only sync a day for each account while the service runs. After a failure it waits six hours |
 | `backup.py` | Encrypted backups, checking them and restoring them |
@@ -45,7 +46,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `login.py` | Starting when you log in to the Mac: writes or removes one file that macOS reads |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
 | `deps.py` | Gives each request its account's database, for reading or for your notes |
-| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs`, `login`, `old_accounts`, `plans`, `todo` and `private_words` |
+| `routers/` | The `/api/` addresses: `asks`, `profiles`, `files`, `people`, `collections`, `jobs`, `login`, `old_accounts`, `plans`, `todo` and `private_words` |
 
 ## Web page, `frontend/src/`
 
@@ -71,6 +72,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `person_names` | Names you chose, and names of people whose access was removed |
 | `kept_public`, `finished` | What you marked as public on purpose, or as probably finished with |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
+| `asks`, `ask_items` | Requests you made or were given, and what was answered |
 | `job_moves` | Where each moved file was, and where it went |
 
 Your notes and the change history can't be read again from Google, which is why they are backed up.

@@ -40,21 +40,31 @@ class BackupError(Exception):
     """A backup could not be made, read or restored."""
 
 
-def new_code() -> str:
-    text = base64.b32encode(secrets.token_bytes(CODE_BYTES)).decode()
+def new_code(size: int = CODE_BYTES) -> str:
+    text = base64.b32encode(secrets.token_bytes(size)).decode()
     return "-".join(text[i:i + 4] for i in range(0, len(text), 4))
 
 
 def _cipher(code: str) -> AESGCM:
+    raw = read_code(code, CODE_BYTES)
+    if raw is None:
+        raise BackupError("That isn't a complete recovery code.")
+    return code_cipher(raw, b"drive-auditor backup")
+
+
+def code_cipher(raw: bytes, purpose: bytes) -> AESGCM:
     # The code is random, not a password someone chose, so it needs no slow hashing.
+    return AESGCM(HKDF(hashes.SHA256(), 32, None, purpose).derive(raw))
+
+
+def read_code(code: str, size: int) -> bytes | None:
+    """What a code from `new_code` stands for, forgiving the letters people mix up."""
     text = re.sub(r"[\s-]", "", code).upper().replace("0", "O").replace("1", "I").replace("8", "B")
     try:
         raw = base64.b32decode(text)
-    except ValueError as exc:
-        raise BackupError("That isn't a complete recovery code.") from exc
-    if len(raw) != CODE_BYTES:
-        raise BackupError("That isn't a complete recovery code.")
-    return AESGCM(HKDF(hashes.SHA256(), 32, None, b"drive-auditor backup").derive(raw))
+    except ValueError:
+        return None
+    return raw if len(raw) == size else None
 
 
 def _stamp() -> str:

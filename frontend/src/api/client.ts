@@ -29,6 +29,24 @@ export interface Profile {
   daily_problem: string | null;
 }
 export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "move_back";
+export type Wish = "close" | "view" | "remove";
+export type AskState = "open" | "done" | "declined" | "missing" | "not_yours" | "hidden";
+/** Something another person owns, and what they could be asked to fix on it. */
+export interface AskChoice {
+  id: string; name: string; mime_type: string; is_folder: boolean; path: string | null; owner: string; owner_name: string | null; permissions_known: boolean;
+  /** What anyone with the link can do. */
+  link: Role | null;
+  people: { email: string; name: string | null; role: Role }[];
+}
+export interface AskItem {
+  n: number; file_id: string; name: string; mime_type: string | null; is_folder: boolean; path: string | null;
+  /** Whether this account can see it. If not, the name is what the other person called it. */
+  known: boolean;
+  wish: Wish; who: string | null; state: AskState; answer: AskState | null;
+}
+export interface Ask {
+  id: string; direction: "in" | "out"; person: string; note: string; made_at: string; added_at: string; answer: string | null; answered_at: string | null; items: AskItem[];
+}
 export type OthersReason = "personal" | "family" | "direct";
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {

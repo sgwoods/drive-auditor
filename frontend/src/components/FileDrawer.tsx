@@ -1,4 +1,4 @@
-import { ExternalLink, FolderOpen, Globe, PackageCheck, RefreshCw, Wrench, X } from "lucide-react";
+import { ExternalLink, FileLock2, FolderOpen, Globe, PackageCheck, RefreshCw, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
@@ -17,7 +17,7 @@ import { Button, Loaded, RiskBadge } from "./ui";
 
 export function FileDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const state = useData<FileDetail>(`/files/${encodeURIComponent(id)}`);
-  const { account, profile, refresh, notify } = useShared();
+  const { account, profile, refresh, notify, ask } = useShared();
   const change = useChange();
   const panel = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -90,7 +90,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
               : "Marked as public on purpose. Link changes will leave it alone.")}><Globe size={14} />{file.kept ? "Not on purpose" : "Public on purpose"}</Button>}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><ActionButton action="move" request={{ action: "move", file_ids: [file.id] }} />{!file.is_folder && <Planned action="noCopy" />}</>
-            : <>{file.is_folder && <ActionButton action="moveOut" request={{ action: "move", file_ids: [file.id], to_new: newName(file.name) }} />}{!file.copy_id && <ActionButton action="ownCopy" label={file.is_folder ? "Copy everything inside" : undefined} request={{ action: "copy", file_ids: [file.id] }} />}
+            : <>{file.owner_email && <Button onClick={() => ask([file.id])}><FileLock2 size={14} />Request a fix…</Button>}{file.is_folder && <ActionButton action="moveOut" request={{ action: "move", file_ids: [file.id], to_new: newName(file.name) }} />}{!file.copy_id && <ActionButton action="ownCopy" label={file.is_folder ? "Copy everything inside" : undefined} request={{ action: "copy", file_ids: [file.id] }} />}
               {(["copyLeave", "abandon"] as const).map((action) => <ActionButton key={action} action={action} needs="You aren't named on this. It reaches you through a link, a group or a domain."
                 request={file.my_access.via === "name" ? { action: action === "abandon" ? "abandon" : "copy_leave", file_ids: [file.id] } : undefined} />)}</>}
         </div>

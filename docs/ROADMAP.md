@@ -34,7 +34,8 @@ removed. Refresh one file after changing it in Drive, and check addresses one le
 name to a file you can already edit. Work through a Priority To Do list that each sync adds to, with a recommended fix for each group.
 Say who is untrusted, and see what they can still open. See who keeps access before any change. Choose the words that count as private.
 See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside. Follow one risk score as you work through the list. Start by itself when you log in. Move your own files
-to another folder of yours, with a preview of who gains, keeps and loses access and a way back, and gather files that are in no folder.
+to another folder of yours, with a preview of who gains, keeps and loses access and a way back, and gather files that are in no folder. Ask
+another Drive Auditor user to fix something they own, with a locked file they accept or decline item by item.
 
 **Planned:**
 
@@ -42,8 +43,6 @@ to another folder of yours, with a preview of who gains, keeps and loses access 
 - Give each collection a home folder, and suggest what to file there. It will use the same moves and preview.
 - A holding folder instead of deleting. Only you empty it, by hand and with warnings.
 - Block downloading and copying.
-- Requests between family accounts. You choose problems on things a family member owns and save them to a protected file. They open it in Drive Auditor under
-  their own account, accept or decline each one with the usual preview, and can send back what was done.
 - A live log for following a sync, copy or change while it runs, and seeing when it ends or hits a problem. It stays on this Mac and leaves out file names
   and addresses.
 

@@ -14,6 +14,8 @@ interface Shared {
   /** Preview a change to sharing. Nothing happens in Drive until it is confirmed. */
   propose: (request: ChangeRequest) => void;
   openJob: (id: string) => void;
+  /** Make a request file about these things for whoever owns them. */
+  ask: (ids: string[]) => void;
 }
 export const SharedContext = createContext<Shared | null>(null);
 

@@ -349,7 +349,30 @@ CREATE TABLE job_moves (
     UNIQUE (job_id, file_id)
 );
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18]
+SCHEMA_V19 = """
+CREATE TABLE asks (
+    id TEXT PRIMARY KEY,
+    direction TEXT NOT NULL CHECK (direction IN ('out', 'in')),
+    person TEXT NOT NULL,
+    note TEXT NOT NULL,
+    made_at TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    answer_key TEXT NOT NULL,
+    answer TEXT,
+    answered_at TEXT
+);
+CREATE TABLE ask_items (
+    ask_id TEXT NOT NULL REFERENCES asks(id) ON DELETE CASCADE,
+    n INTEGER NOT NULL,
+    file_id TEXT NOT NULL,
+    wish TEXT NOT NULL CHECK (wish IN ('close', 'view', 'remove')),
+    who TEXT,
+    name TEXT NOT NULL,
+    answer TEXT,
+    PRIMARY KEY (ask_id, n)
+);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19]
 
 
 class DatabaseError(Exception):

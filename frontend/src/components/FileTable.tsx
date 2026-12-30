@@ -1,5 +1,5 @@
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type RowSelectionState } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, FileLock2, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { DriveFile, Page, Params } from "../api/client";
 import { useData, useShared } from "../lib/data";
@@ -21,7 +21,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   query: Params; sort: Sort; offset: number; onSort: (sort: Sort) => void; onPage: (offset: number) => void;
   onOpenFolder?: (id: string) => void; showFolder?: boolean; collection?: { id: number; name: string }; empty: string;
 }) {
-  const { openFile, hoverPreview, setHoverPreview } = useShared();
+  const { openFile, ask, hoverPreview, setHoverPreview } = useShared();
   const [expanded, setExpanded] = useState<string>();
   const [selected, setSelected] = useState<RowSelectionState>({});
   const chosen = Object.keys(selected).filter((id) => selected[id]);
@@ -88,7 +88,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
       {chosen.length ? <>
         <span className="font-medium">{count(chosen.length)} selected</span>
         <span className="flex flex-wrap justify-end gap-2">
-          <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><ActionButton action="move" request={{ action: "move", file_ids: chosen }} /></BulkActions>
+          <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><ActionButton action="move" request={{ action: "move", file_ids: chosen }} />{chosen.length <= 500 && <Button onClick={() => ask(chosen)}><FileLock2 size={14} />Request a fix…</Button>}</BulkActions>
           {everything.offered && <Button disabled={everything.busy} onClick={everything.all}>{everything.label}</Button>}
         </span>
       </> : <>

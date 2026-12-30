@@ -23,7 +23,7 @@ backup before each change is read back every time.
 
 **Used for real once or twice:** making your own copy of a file.
 
-**Tested only with made-up data so far:** starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, moving files, adding your own account by name, and
+**Tested only with made-up data so far:** starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, moving files, requests between two accounts, adding your own account by name, and
 rebuilding a working setup from a backup. Lowering someone to viewing, and the guided plans from start to end, haven't been confirmed on a real Drive either.
 
 Try any of these on one small, unimportant item first.
@@ -145,6 +145,18 @@ After you confirm, it saves an encrypted backup, reads each item again from Driv
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
 There is no undo button for sharing. History keeps who had what access, so you can share again in Drive. A move can be put back from History.
+
+## Asking someone else to fix something
+
+This is for a person who uses Drive Auditor too, such as someone in your family. They can use it on this Mac with **Add account**, or on their own Mac after following
+[Getting started](docs/GETTING-STARTED.md). For anyone else, **Ask the owner** on Priority To Do writes a message you can copy.
+
+1. Open something they own, or tick several things on **Files**, and choose **Request a fix…**. For each one, choose to close the link, let someone only view, or remove someone. You can add a note.
+2. The request is saved in your downloads as a locked file, with a code. Give them the file one way and the code another. Drive Auditor sends nothing.
+3. In their own account, they open the file on **Requests** with the code. They see your note and each fix, and accept or decline. Accepting opens the usual preview, so nothing changes until they confirm it.
+4. They can choose **Save an answer file** and give it back to you. Open it on **Requests** to see what they did. It needs no code.
+
+A request only opens in the account it was made for. It can only suggest those three fixes, and only things that account owns can be fixed. Your own list says a fix is done once your next sync sees it, whatever the answer says.
 
 ## Moving your own files
 
