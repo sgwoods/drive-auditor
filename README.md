@@ -3,7 +3,9 @@
 A private tool for your Mac that shows who can open your Google Drive files, points out the risky ones, and helps you fix them.
 
 - **See it:** browse and search by folder, file, person, link or type, with a risk score for each file.
-- **Fix it:** turn off link sharing, and remove or lower a person's access. Every change has a preview, a backup and a record.
+- **Know what to do first:** a Priority To Do list groups the problems, worst first, each with a recommended fix.
+- **Fix it:** turn off link sharing, and remove or lower a person's access, one at a time or in bulk. Every change has a preview, a backup and a record.
+- **Lose nothing:** save your own copies of files other people own, and never lose your own access by accident.
 - **Keep it private:** what it reads stays on your Mac, apart from encrypted backups in a folder you choose. It starts read-only,
   and Google won't let it change anything until you allow that.
 
@@ -44,19 +46,22 @@ Drive Auditor no longer needs a terminal window: `make stop` ends it, and `make 
 | Page | What it shows |
 | --- | --- |
 | Overview | What changed in Drive since you last looked, totals, and the riskiest public links |
+| Priority To Do | Sharing problems worth fixing, worst first, on what you own and on what others share with you |
 | Folders | Your folders, with how many items inside are open to anyone with the link |
 | Files | Search and filters, as in Drive |
 | Types | How many images, PDFs, documents and so on you have, and which folders hold them |
 | Collections | Related items gathered from several searches, wherever they are, so you can review them together |
 | People | Everyone given access, by person or domain, how far you trust them, and your own groups such as Family |
+| Plans | Ready-made steps for common situations, such as an old work account |
 | Links | Public and organization-wide links, grouped by where the sharing starts, and the folders that hold public files |
 | Fix list | What you want to deal with |
+| Finished with | Folders and files you're probably done with, and what of yours is still inside |
 | Old accounts | A private checklist for accounts you want to close |
 | My copies | Copies you made of other people's files, where each came from, and which originals you left |
 | History | Every change made to sharing and every copy, with a download for spreadsheets |
 
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a whole word in the name), `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
-`is:mine`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. Put `-` in front to leave something out.
+`is:mine`, `is:untrusted`, `is:finished`, `is:locked`, `is:closed` (names an account Google has closed) and `is:unknown`. **Search commands** on the Files page lists more, and the buttons there do the same without typing. Put `-` in front to leave something out.
 
 Only this computer can open the page, and only while Drive Auditor is running. Each run makes a new key, and `make run` opens your
 browser with it. To use another browser, open the link shown in the terminal. Each link works once.
@@ -162,8 +167,8 @@ The mark is a note on this Mac. It deletes, moves and shares nothing, and Drive 
 ## Priority To Do
 
 **Priority To Do** has two lists: **What I own** and **Shared with me**. The first shows the sharing problems worth fixing, worst first. After every sync it looks for new ones and marks them as new for a week:
-anything untrusted people can open, links that let anyone edit, private papers open by link, files anyone can find, addresses one letter off someone you trust, untrusted people
-who can edit private papers, old addresses that still have access, and other open links to go through. A new file inside a folder that is
+anything untrusted people can open, links that let anyone edit, private papers open by link, files anyone can find, addresses one letter off someone you trust, people you haven't marked
+as trusted who can edit private papers, old addresses that still have access, and other open links to go through. A new file inside a folder that is
 already open counts as new too.
 
 - Each entry says what is wrong and recommends one fix for the whole group. The button only opens a preview, and everything it covers is yours.

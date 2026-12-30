@@ -29,6 +29,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
 | `own.py` | Which access is the owner's own, by Google account id, so it's never taken away |
+| `held.py` | Access on your files that comes from a folder someone else owns, which Google won't take off one file at a time |
 | `private_words.py` | The words in names that suggest something is private, and how they are matched. A new list is applied when the database is next opened, without a sync |
 | `marks.py` | Why a row gets a warning flag, and what is marked as finished with. It never changes Drive |
 | `todo.py` | The Priority To Do list: finds problems in the local copy, notes when each share was first seen, and names a fix. `shared` sorts what other people own. It never changes Drive |
@@ -40,7 +41,8 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
-| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs`, `old_accounts` and `plans` |
+| `deps.py` | Gives each request its account's database, for reading or for your notes |
+| `routers/` | The `/api/` addresses: `profiles`, `files`, `people`, `collections`, `jobs`, `old_accounts`, `plans`, `todo` and `private_words` |
 
 ## Web page, `frontend/src/`
 
@@ -63,7 +65,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `plans`, `plan_steps` | Plans you started, and the steps you ticked or skipped |
 | `not_same` | Addresses you said belong to different people |
 | `person_names` | Names you chose, and names of people whose access was removed |
-| `kept_public` | What you marked as public on purpose |
+| `kept_public`, `finished` | What you marked as public on purpose, or as probably finished with |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 
 Your notes and the change history can't be read again from Google, which is why they are backed up.

@@ -6,8 +6,8 @@
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
   your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
-  folder and take you off files you have copied, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
-- **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. The tool never receives them.
+  folder, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
+- **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. That includes the large view and **New tab**. The tool never receives them.
 
 ## Where information goes
 

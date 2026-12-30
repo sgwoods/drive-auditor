@@ -18,7 +18,8 @@ Drive since the last sync, which runs by itself once a day. Keep a private check
 accounts to close. Follow ready-made plans for a person, a group or a domain. Your own access is recognised under any of your addresses, and is never
 removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust. Add your own account by
 name to a file you can already edit. Work through a Priority To Do list that each sync adds to, with a recommended fix for each group.
-See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with.
+Say who is untrusted, and see what they can still open. See who keeps access before any change. Choose the words that count as private.
+See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside.
 
 **Planned:**
 

@@ -126,9 +126,11 @@ This changes nothing in Drive. It makes the risk scores mean something.
 1. **Overview** shows how much is open to anyone with a link.
 2. On **Links**, look at the top of the list. Each row is where the sharing starts, so one folder can explain hundreds of files.
 3. On **People**, find your family and close colleagues, and set how far you trust them. If someone has several addresses, tick them and choose **Combine
-   into one person**.
-4. Add anything worrying to your **Fix list**.
-5. If something is meant to be public, mark it **Public on purpose**.
+   into one person**. Mark anyone you don't want on your things as **Untrusted**.
+4. If something is meant to be public, mark it **Public on purpose**.
+5. Open **Priority To Do**. It sorts what's left into groups, worst first, with a recommended fix for each. That is your list to work through after step 7.
+
+A flag beside a name means its sharing needs a look, and resting the mouse on it says why. To read a file first, click its name, then click the preview.
 
 ## 6. Set up backups
 
@@ -165,6 +167,8 @@ Done for now? Choose **Go back to read-only** in the left menu.
 ## What next
 
 - Follow the [good patterns](GOOD-PATTERNS.md), which set out a safe order for the rest.
+- Work down **Priority To Do**, one group at a time.
+- Mark old folders as **Finished with**, and check what you own inside before you let them go.
 - Drive Auditor syncs once a day while it's running, or when you press **Update**. **Overview** then lists what changed in Drive since last time.
 - Run `make update` in the `drive-auditor` folder to get the newest version.
 - To stop using it, run `make stop`, then remove the app from your [Google Account's connections](https://myaccount.google.com/connections).

@@ -1,5 +1,5 @@
 {
   "description": "A private tool for the Mac that shows who can open your Google Drive files, points out the risky ones, and helps fix them, with a preview and a record of every change.",
   "status_note": "in use, still being built",
-  "focus_value": "Cleaning up public links, old addresses and other people's files in bulk, without losing access to anything by accident."
+  "focus_value": "Working through sharing problems worst first, on your own files and on what others share, without losing access to anything by accident."
 }

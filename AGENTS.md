@@ -9,6 +9,8 @@ Start here, whether you are a person or an agent.
 | Document | What it is for |
 | --- | --- |
 | [README.md](README.md) | Setting up and using the tool |
+| [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) | From nothing to a first safe fix, for someone new |
+| [docs/GOOD-PATTERNS.md](docs/GOOD-PATTERNS.md) | Numbered patterns for cleaning up sharing safely |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | What is built, and which module owns what |
 | [docs/PRIVACY-AND-SAFETY.md](docs/PRIVACY-AND-SAFETY.md) | What the tool can see, keep and change, and how to recover |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What is done, what is next, and what is only an idea |
