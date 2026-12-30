@@ -272,7 +272,35 @@ CREATE TABLE not_same (
     PRIMARY KEY (email, other)
 );
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11]
+# Priority To Do: when each share was first seen, what was set aside, which fixes are approved, and rules for collections.
+SCHEMA_V12 = """
+CREATE TABLE access_seen (
+    file_id TEXT NOT NULL,
+    permission_id TEXT NOT NULL,
+    edits INTEGER NOT NULL,
+    found_at TEXT,
+    PRIMARY KEY (file_id, permission_id)
+) WITHOUT ROWID;
+CREATE TABLE todo_aside (
+    kind TEXT NOT NULL,
+    item TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (kind, item)
+);
+CREATE TABLE todo_fixes (
+    fix TEXT PRIMARY KEY,
+    approved INTEGER NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE TABLE todo_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    rule TEXT NOT NULL CHECK (rule IN ('links', 'editors')),
+    created_at TEXT NOT NULL,
+    UNIQUE (collection_id, rule)
+);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12]
 
 
 class DatabaseError(Exception):

@@ -440,6 +440,44 @@ export function watchTask(id: string, onUpdate: (task: Task) => void, onLost: ()
   return () => source.close();
 }
 
+/** Where a sharing problem starts: a folder, a file or an address. */
+export interface TodoPlace {
+  id: string;
+  name: string;
+  path: string | null;
+  mime_type: string | null;
+  is_folder: boolean;
+  mine: boolean;
+  owner: string | null;
+  /** How many items the problem covers, and how many of those look private or are new this week. */
+  files: number;
+  private: number;
+  fresh: number;
+  emails: string[];
+  /** The trusted address this one resembles. */
+  near?: string;
+  /** Items outside the rule's collection that the same change would cover. */
+  others?: number;
+}
+export interface TodoEntry {
+  key: string;
+  title: string;
+  why: string;
+  level: "urgent" | "soon" | "later";
+  patterns: string[];
+  /** Has to be ticked one by one, because some are probably fine. */
+  choose: boolean;
+  rule: number | null;
+  fix: { id: "close" | "view" | "remove" | "retire"; title: string; text: string; approved: boolean };
+  total: number;
+  files: number;
+  fresh: number;
+  stuck: number;
+  places: TodoPlace[];
+  aside: TodoPlace[];
+  to_copy?: number;
+}
+export interface TodoList { entries: TodoEntry[]; rules: { id: number; title: string }[] }
 export interface PlanTemplate { id: string; title: string; text: string; steps: string[] }
 export interface PlanStep {
   key: string;

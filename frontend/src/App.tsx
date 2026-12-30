@@ -1,4 +1,4 @@
-import { Archive, Copy, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, Users, Wrench } from "lucide-react";
+import { Archive, Copy, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
@@ -17,12 +17,14 @@ import { Links } from "./pages/Links";
 import { OldAccounts } from "./pages/OldAccounts";
 import { MyCopies } from "./pages/MyCopies";
 import { Overview } from "./pages/Overview";
+import { Todo } from "./pages/Todo";
 import { Types } from "./pages/Types";
 import { People } from "./pages/People";
 import { Plans } from "./pages/Plans";
 
 const PAGES = {
   overview: { title: "Overview", icon: Gauge, view: Overview },
+  todo: { title: "Priority To Do", icon: ListTodo, view: Todo },
   folders: { title: "Folders", icon: FoldersIcon, view: Folders },
   files: { title: "Files", icon: FileSearch, view: Files },
   types: { title: "Types", icon: Shapes, view: Types },

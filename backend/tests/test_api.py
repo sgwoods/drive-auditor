@@ -207,7 +207,7 @@ def test_the_browser_always_checks_for_a_newer_build(api):
 
 
 def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
-    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.old_accounts, main.people, main.plans, main.profiles)
+    changing = {(route.path, method) for module in (main.collections, main.files, main.jobs, main.old_accounts, main.people, main.plans, main.profiles, main.todo)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
@@ -218,7 +218,8 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items",
         "/api/collections/{collection_id}/group",
-        "/api/plans", "/api/plans/{plan_id}", "/api/plans/{plan_id}/steps/{step}", "/api/plans/{plan_id}/retire"}
+        "/api/plans", "/api/plans/{plan_id}", "/api/plans/{plan_id}/steps/{step}", "/api/plans/{plan_id}/retire",
+        "/api/todo/aside", "/api/todo/fixes/{fix}", "/api/todo/rules", "/api/todo/rules/{rule_id}"}
 
 
 # Views

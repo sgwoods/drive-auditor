@@ -133,6 +133,21 @@ a link or a group, **Add me by name** adds your own account, so turning the link
 
 **People** lists your own addresses. If you have a second Google account, open its address there and choose **This is one of my own addresses**.
 
+## Priority To Do
+
+**Priority To Do** lists the sharing problems worth fixing, worst first. After every sync it looks for new ones and marks them as new for a week:
+links that let anyone edit, private papers open by link, files anyone can find, addresses one letter off someone you trust, untrusted people
+who can edit private papers, old addresses that still have access, and other open links to go through. A new file inside a folder that is
+already open counts as new too.
+
+- Each entry says what is wrong and recommends one fix for the whole group. The button only opens a preview, and leaves out files you don't
+  own unless you tick them.
+- **Close the links** is ready to use. Other fixes are suggestions until you choose **Approve this fix**, and you can take that back.
+- **Your own rules** watch a collection you choose, such as "nothing here should open by link".
+- **Set aside for now** hides something until a sync finds something new in it. **Public on purpose** hides it for good.
+
+"Private" is judged by names and folders, using the `sensitive_words` setting, so it can miss things or flag harmless ones.
+
 ## Plans
 
 **Plans** has ready-made steps for common situations: an old work or school account, someone who has died, someone you no longer work with, and

@@ -41,7 +41,7 @@ Each pattern has a number that never changes, so you can refer to it.
 
 **Do:** start with links that let anyone edit, then links to sensitive files, then links people can find by searching.  
 **Why:** a handful of links usually carries most of the risk.  
-**In the tool:** **Overview**, then **Links**.
+**In the tool:** **Priority To Do**, which is in this order.
 
 ### P5. Try one before many
 
@@ -111,7 +111,7 @@ copies** records where each one came from.
 
 ### P15. Look again regularly
 
-**Do:** read what changed on **Overview** every week or so. Drive Auditor syncs once a day while it's running.  
+**Do:** look at **Priority To Do** and what changed on **Overview** every week or so. Drive Auditor syncs once a day while it's running.  
 **Why:** access is taken away and links are turned on without anyone telling you.
 
 ### P16. Share folders, not scattered files
@@ -131,9 +131,15 @@ copies** records where each one came from.
 **In the tool:** **People** lists them under **Check these addresses**.  
 **Watch out:** don't link a nearly matching address to the person it resembles until they confirm that it's theirs.
 
+### P19. Watch the folders that must stay private
+
+**Do:** gather what must never be public in a collection, and add a rule for it.  
+**Why:** a new file takes on the sharing of the folder it lands in, so a private paper can become public the moment you save it.  
+**In the tool:** **Your own rules** on **Priority To Do**.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and
 use made-up examples only. If a pattern turns out to be wrong, say so under its number instead of reusing the number.
 
-Later, some of these could become checks that the tool runs for you. The [roadmap](ROADMAP.md) lists that as an idea.
+Some of these are already checks on **Priority To Do**. The [roadmap](ROADMAP.md) lists more as an idea.

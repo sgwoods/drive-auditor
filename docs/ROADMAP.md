@@ -16,7 +16,7 @@ copies of files other people own into one archive folder, see whether each origi
 Drive since the last sync, which runs by itself once a day. Keep a private checklist of old
 accounts to close. Follow ready-made plans for a person, a group or a domain. Your own access is recognised under any of your addresses, and is never
 removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust. Add your own account by
-name to a file you can already edit.
+name to a file you can already edit. Work through a Priority To Do list that each sync adds to, with a recommended fix for each group.
 
 **Planned:**
 
@@ -27,7 +27,7 @@ name to a file you can already edit.
 
 ## Ideas
 
-- Turn the [good patterns](GOOD-PATTERNS.md) into checks the tool can run. Four of the most common situations are already guided plans.
+- Turn the [good patterns](GOOD-PATTERNS.md) into checks the tool can run. Several now feed the Priority To Do list, and four common situations are guided plans.
 - Use collections to label and tidy email as well.
 - One Workspace Auditor that covers Drive and Gmail.
 

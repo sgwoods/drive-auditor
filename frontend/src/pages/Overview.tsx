@@ -1,6 +1,7 @@
 import type { Dashboard } from "../api/client";
 import { Notices } from "../components/Notices";
 import { ShareList } from "../components/ShareList";
+import { TodoSummary } from "../components/TodoSummary";
 import { Card, Heading, Loaded } from "../components/ui";
 import { useData } from "../lib/data";
 import { count } from "../lib/format";
@@ -25,6 +26,7 @@ export function Overview() {
   ];
   return <>
     <Heading title="Overview">Who can open this account's Drive files, as of the last sync.</Heading>
+    <TodoSummary />
     <Notices />
     <Loaded state={state}>
       <div className="grid gap-3 md:grid-cols-3">{main?.map((tile) => <a key={tile.text} href={tile.to}

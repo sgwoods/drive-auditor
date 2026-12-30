@@ -29,6 +29,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
 | `own.py` | Which access is the owner's own, by Google account id, so it's never taken away |
+| `todo.py` | The Priority To Do list: finds problems in the local copy, notes when each share was first seen, and names a fix. It never changes Drive |
 | `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original once its copy is confirmed. Run by `remediation.py` |
@@ -55,6 +56,8 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `copies` | Which copy came from which original, where the original was, and when you left it |
 | `notices` | What syncs found and you haven't cleared yet |
 | `old_accounts` | Your checklist of accounts to close |
+| `access_seen` | When a sync first saw each share, so new ones can be marked |
+| `todo_aside`, `todo_fixes`, `todo_rules` | What you set aside, which fixes you approved, and your rules for collections |
 | `plans`, `plan_steps` | Plans you started, and the steps you ticked or skipped |
 | `not_same` | Addresses you said belong to different people |
 | `person_names` | Names you chose, and names of people whose access was removed |
