@@ -3,10 +3,10 @@ import { useState } from "react";
 import type { ChangeRequest, Collection, TodoEntry, TodoPlace, TodoList } from "../api/client";
 import { ActionButton, type Action } from "../components/Actions";
 import { FolderContents, ItemName, Owner } from "../components/FolderContents";
-import { Button, Card, Heading, Loaded, Message } from "../components/ui";
+import { Button, Card, Heading, Loaded, Message, SearchBox } from "../components/ui";
 import { useChange, useData } from "../lib/data";
 import { count, folderOf, plural } from "../lib/format";
-import { href } from "../lib/route";
+import { href, useRoute } from "../lib/route";
 
 const GUIDE = "https://github.com/sgwoods/drive-auditor/blob/main/docs/GOOD-PATTERNS.md";
 const LEVEL = { urgent: ["Do first", "bg-high-bg text-high"], soon: ["Do soon", "bg-mid-bg text-mid"], later: ["When you have time", "bg-tint text-accent"] } as const;
@@ -39,6 +39,7 @@ function Place({ entry, place, ticked, onTick }: { entry: TodoEntry; place: Todo
       {address ? <a className="font-medium hover:underline [overflow-wrap:anywhere]" href={href("people", { search: place.name, open: place.name })}>{place.name}</a>
         : <ItemName id={place.id} name={place.name} mime={place.mime_type!} isFolder={place.is_folder} open={open} onToggle={() => setOpen(!open)} />}
       {place.path && <p className="truncate text-xs text-soft" title={place.path}>{folderOf(place.path)}</p>}
+      {place.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
       {place.near && <p className="text-xs text-soft">Looks like {place.near}</p>}
       {!address && !place.mine && <Owner mine={false} email={place.owner} />}</div>
     <div className="basis-56 text-right text-xs text-soft">
@@ -49,15 +50,18 @@ function Place({ entry, place, ticked, onTick }: { entry: TodoEntry; place: Todo
     {open && <div className="px-4 pb-3 pl-8"><FolderContents id={place.id} name={place.name} /></div>}</li>;
 }
 
-function Entry({ entry, first }: { entry: TodoEntry; first: boolean }) {
+function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; searching: boolean }) {
   const change = useChange();
-  const [open, setOpen] = useState(first);
+  const [opened, setOpen] = useState<boolean>();
   const [all, setAll] = useState(false);
   const [showAside, setShowAside] = useState(false);
   const [ids, setIds] = useState<Set<string>>(new Set());
+  const open = opened ?? (first || searching || ids.size > 0);
+  // Rows stay ticked when a search hides them, and "all" only means the rows on show.
+  const shown = entry.places.filter((place) => place.match), setAside = entry.aside.filter((place) => place.match);
   const ticked = entry.places.filter((place) => ids.has(place.id));
   // Other people's files are never part of "all", because closing those is a choice about someone else's work.
-  const mine = entry.places.filter((place) => place.mine);
+  const mine = shown.filter((place) => place.mine);
   const chosen = ticked.length ? ticked : entry.choose ? [] : mine;
   const toggle = (id: string) => setIds((before) => { const next = new Set(before); if (!next.delete(id)) next.add(id); return next; });
   const links = entry.fix.id === "close";
@@ -65,11 +69,13 @@ function Entry({ entry, first }: { entry: TodoEntry; first: boolean }) {
   const tooMany = (request.emails?.length ?? 0) > MOST_PEOPLE;
   const aside = (places: string[], on: boolean) => change("/todo/aside", "PUT", { key: entry.key, items: places, aside: on }, on ? "Set aside. It comes back if something new turns up in it." : "Back on the list.")
     .then((done) => { if (done) setIds(new Set()); });
+  const hidden = ticked.filter((place) => !place.match).length;
+  if (searching && !shown.length && !setAside.length) return null;
   return <Card className="mb-4 overflow-hidden"><section aria-label={entry.title}>
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 px-4 py-3 text-left">
       {open ? <ChevronDown size={16} className="mt-1 shrink-0" /> : <ChevronRight size={16} className="mt-1 shrink-0" />}
       <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-base font-semibold">{entry.title}</span><Level level={entry.level} /><Fresh value={entry.fresh} /></span>
-        <span className="block text-soft">{entry.total ? `${thing(entry, entry.total)}${isAddress(entry) ? "" : `, covering ${plural(entry.files, "item")}`}` : "Everything here is set aside"}</span></span></button>
+        <span className="block text-soft">{entry.total ? `${thing(entry, entry.total)}${isAddress(entry) ? "" : `, covering ${plural(entry.files, "item")}`}` : "Everything here is set aside"}{searching && `. ${count(shown.length + setAside.length)} found`}</span></span></button>
     {open && <>
       <div className="space-y-3 px-4 pb-4">
         <p className="max-w-[75ch]">{entry.why}{entry.patterns.length > 0 && <>{" "}<a className="whitespace-nowrap text-accent hover:underline" href={GUIDE} target="_blank" rel="noreferrer noopener">Good patterns {entry.patterns.join(", ")}</a></>}</p>
@@ -84,20 +90,22 @@ function Entry({ entry, first }: { entry: TodoEntry; first: boolean }) {
             {!entry.fix.approved ? <><Button kind="main" onClick={() => change(`/todo/fixes/${entry.fix.id}`, "PUT", { approved: true }, "Approved. Each use still shows a preview first.")}>Approve this fix</Button>
                 <span className="text-soft">Approving changes nothing in Drive. It lets you use this fix here from now on.</span></>
               : tooMany ? <span>This covers more than {MOST_PEOPLE} people. Tick fewer places.</span>
-              : chosen.length ? <ActionButton action={action} request={request} label={`Preview for ${ticked.length ? `the ${count(ticked.length)} ticked` : `${chosen.length === 1 ? "the" : "all"} ${thing(entry, chosen.length).replace(/^1 /, "")}${chosen.length < entry.total ? " you own" : ""}`}`} />
+              : chosen.length ? <ActionButton action={action} request={request} label={`Preview for ${ticked.length ? `the ${count(ticked.length)} ticked` : `${chosen.length === 1 ? "the" : "all"} ${thing(entry, chosen.length).replace(/^1 /, "")}${chosen.length < shown.length ? " you own" : ""}${searching ? " found" : ""}`}`} />
               : <span className="text-soft">Tick what you want to change.</span>}
+            {hidden > 0 && <span className="text-soft">{count(hidden)} of them {hidden === 1 ? "isn't" : "aren't"} shown by this search.</span>}
             {links && ticked.length > 0 && <Button onClick={() => change("/public-on-purpose", "POST", { ids: ticked.map((place) => place.id), kept: true }, "Marked as public on purpose.").then((done) => { if (done) setIds(new Set()); })}>Public on purpose</Button>}
             {ticked.length > 0 && <Button kind="quiet" onClick={() => aside(ticked.map((place) => place.id), true)}>Set aside for now</Button>}
             {entry.fix.approved && !entry.rule && !(links && ticked.length) && <Button kind="quiet" onClick={() => change(`/todo/fixes/${entry.fix.id}`, "PUT", { approved: false }, "No longer approved.")}>Take back approval</Button>}</div></div>}
         {entry.stuck > 0 && <p className="text-soft">{plural(entry.stuck, "more place")} can't be changed here, because only the owner can change the sharing or because something you marked as public on purpose depends on it.</p>}
       </div>
-      {entry.places.length > 0 && <>
-        <label className="flex items-center gap-3 border-t border-line px-4 py-2 text-soft"><input type="checkbox" checked={ticked.length === entry.places.length}
-          onChange={() => setIds(ticked.length === entry.places.length ? new Set() : new Set(entry.places.map((place) => place.id)))} />Select all</label>
-        <ul>{entry.places.slice(0, all ? undefined : SHORT).map((place) => <Place key={place.id} entry={entry} place={place} ticked={ids.has(place.id)} onTick={() => toggle(place.id)} />)}</ul>
-        {entry.places.length > SHORT && <Button kind="quiet" className="m-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${count(entry.places.length)}`}</Button>}</>}
-      {entry.aside.length > 0 && <div className="border-t border-line px-4 py-2"><Button kind="quiet" aria-expanded={showAside} onClick={() => setShowAside(!showAside)}>{count(entry.aside.length)} set aside</Button>
-        {showAside && <ul className="mt-1">{entry.aside.map((place) => <li key={place.id} className="flex items-center justify-between gap-3 py-1"><span className="min-w-0 truncate" title={place.path ?? undefined}>{place.name}</span>
+      {shown.length > 0 && <>
+        <label className="flex items-center gap-3 border-t border-line px-4 py-2 text-soft"><input type="checkbox" checked={shown.every((place) => ids.has(place.id))}
+          onChange={() => setIds((before) => { const next = new Set(before), off = shown.every((place) => before.has(place.id));
+            for (const place of shown) if (off) next.delete(place.id); else next.add(place.id); return next; })} />{searching ? "Select all found" : "Select all"}</label>
+        <ul>{shown.slice(0, all ? undefined : SHORT).map((place) => <Place key={place.id} entry={entry} place={place} ticked={ids.has(place.id)} onTick={() => toggle(place.id)} />)}</ul>
+        {shown.length > SHORT && <Button kind="quiet" className="m-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${count(shown.length)}`}</Button>}</>}
+      {setAside.length > 0 && <div className="border-t border-line px-4 py-2"><Button kind="quiet" aria-expanded={showAside} onClick={() => setShowAside(!showAside)}>{count(setAside.length)} set aside</Button>
+        {showAside && <ul className="mt-1">{setAside.map((place) => <li key={place.id} className="flex items-center justify-between gap-3 py-1"><span className="min-w-0 truncate" title={place.path ?? undefined}>{place.name}</span>
           <Button kind="quiet" onClick={() => aside([place.id], false)}>Put back</Button></li>)}</ul>}</div>}
     </>}</section></Card>;
 }
@@ -121,14 +129,22 @@ function Rules({ rules }: { rules: TodoList["rules"] }) {
       : <p className="mt-3 text-soft">Make a collection first.</p>}</Card>;
 }
 
+const entriesFound = (list?: TodoList) => (list?.entries ?? []).reduce((sum, entry) => sum + [...entry.places, ...entry.aside].filter((place) => place.match).length, 0);
+
 export function Todo() {
-  const state = useData<TodoList>("/todo");
+  const { params, update } = useRoute();
+  const search = params.search ?? "";
+  const state = useData<TodoList>("/todo", { search });
+  const searching = Boolean(state.search);
+  const found = entriesFound(state.data);
   const entries = state.data?.entries ?? [];
   return <>
     <Heading title="Priority To Do">Sharing problems worth fixing, worst first. Every sync looks for new ones and marks them for a week. Nothing changes in Drive until you've seen a preview and confirmed it.</Heading>
+    <div className="mb-4 flex"><SearchBox value={search} placeholder="Search by folder, file or address" onSearch={(text) => update({ search: text || undefined }, true)} /></div>
     <Loaded state={state}>
-      {!entries.some((entry) => entry.total) && <Card className="mb-4"><Message title="Nothing to do"><PartyPopper className="mx-auto mb-2" aria-hidden />The last sync found no sharing problems you haven't dealt with.</Message></Card>}
-      {entries.map((entry, index) => <Entry key={entry.key} entry={entry} first={index === 0 && entry.total > 0} />)}
+      {searching && !found && <Card className="mb-4"><Message title="Nothing on this list matches your search">It may be fine already, or its sharing may not be one of the problems this list looks for.</Message></Card>}
+      {!searching && !entries.some((entry) => entry.total) && <Card className="mb-4"><Message title="Nothing to do"><PartyPopper className="mx-auto mb-2" aria-hidden />The last sync found no sharing problems you haven't dealt with.</Message></Card>}
+      {entries.map((entry, index) => <Entry key={entry.key} entry={entry} first={index === 0 && entry.total > 0} searching={searching} />)}
       {state.data && <Rules rules={state.data.rules} />}</Loaded>
   </>;
 }

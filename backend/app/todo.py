@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import collections, copies, lookup, search, sync
+from . import collections, copies, lookup, queries, search, sync
 
 FRESH_DAYS = 7
 EDITS = "p.role IN ('writer', 'fileOrganizer', 'organizer')"
@@ -136,8 +136,12 @@ def _collection(conn: sqlite3.Connection, collection_id: int) -> tuple[str, set[
         return None
 
 
-def find(conn: sqlite3.Connection, now: str | None = None) -> list[dict[str, Any]]:
-    """Every problem, worst first. An open link is listed once, under the worst thing about it."""
+def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> list[dict[str, Any]]:
+    """Every problem, worst first. An open link is listed once, under the worst thing about it.
+
+    `text` hides nothing here. It marks each place where the place itself, or anything it covers, is found by it.
+    """
+    matched, typed = queries.matching(conn, text), search.fold(text).strip()
     recent = (datetime.fromisoformat((now or sync._now()).replace("Z", "+00:00")) - timedelta(days=FRESH_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     aside = {(row["kind"], row["item"]): row["at"] for row in conn.execute("SELECT * FROM todo_aside")}
     approved = {row["fix"]: bool(row["approved"]) for row in conn.execute("SELECT * FROM todo_fixes")}
@@ -154,7 +158,9 @@ def find(conn: sqlite3.Connection, now: str | None = None) -> list[dict[str, Any
             at = aside.get((key, place["id"]))
             newest = max(place["covers"].values())
             row = {**place, "files": len(place["covers"]), "private": len(place["private"]), "emails": sorted(place["emails"]),
-                   "fresh": sum(found[:19] >= recent for found in place["covers"].values() if found)}
+                   "fresh": sum(found[:19] >= recent for found in place["covers"].values() if found),
+                   "match": matched is None or place["id"] in matched or not matched.isdisjoint(place["covers"]) or any(typed in email for email in place["emails"]),
+                   "inside": matched is not None and place["mime_type"] is not None and place["id"] not in matched and not matched.isdisjoint(place["covers"])}
             del row["covers"], row["can"]
             # Something new since it was set aside brings it back.
             (set_aside if at is not None and newest <= at else shown).append(row)

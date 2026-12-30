@@ -337,6 +337,16 @@ def test_links_are_grouped_by_where_they_start(api):
     assert names(api.get("/api/links", params={"role": "writer"})) == ["Draft"]
 
 
+def test_links_can_be_searched_by_name_or_by_what_is_inside(api):
+    def look(text, path="links"):
+        return {row["name"]: row["inside"] for row in api.get(f"/api/{path}", params={"search": text}).json()["items"]}
+    assert look("dra") == {"Draft": False} and look("open")["Open"] is False
+    assert look("flyer") == {"Open": True} == look("FLYER", "public-folders")
+    assert api.get("/api/links", params={"search": "flyer"}).json()["items"][0]["item_count"] == 2  # The row still counts everything it covers.
+    assert look("diary") == {} == look("diary", "public-folders")  # It isn't shared by link.
+    assert api.get("/api/links", params={"search": "group:nobody"}).status_code == 422
+
+
 def test_people_and_domains(api):
     rows = {row["value"]: row for row in api.get("/api/people").json()["items"]}
     assert set(rows) == {"sam@partner.example", "kim@friend.example"}

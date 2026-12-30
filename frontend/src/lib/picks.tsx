@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, type Page, type Params } from "../api/client";
 import { count } from "./format";
 import { useShared } from "./data";
@@ -7,11 +7,22 @@ import { useShared } from "./data";
 export const MOST = 5000, AT_ONCE = 200;
 export interface Picked { ids: Set<string>; set: (ids: Set<string>) => void; toggle: (id: string) => void }
 
-/** Ticks that stay while you move between pages, and clear once the list itself changes. */
-export function usePicked(query: Params, total?: number): Picked {
+/** Ticks that stay while you move between pages, and clear once the list itself changes. With `search`, the one that `total` is for,
+    they also stay when only the search changes. */
+export function usePicked(query: Params, total?: number, search?: string): Picked {
   const [ids, set] = useState(new Set<string>());
-  const key = JSON.stringify(query);
-  useEffect(() => set(new Set()), [key, total]);
+  const key = JSON.stringify(search === undefined ? query : { ...query, search: undefined });
+  const seen = useRef<{ key: string; totals: Record<string, number> }>({ key, totals: {} });
+  useEffect(() => {
+    if (total === undefined) return;
+    const at = search ?? "", before = seen.current;
+    const known = before.key === key ? before.totals[at] : undefined;
+    // A different count for the same list means something in it changed, so old ticks can't be trusted.
+    if (before.key !== key || (search === undefined ? Object.keys(before.totals).length > 0 && known !== total : known !== undefined && known !== total)) {
+      set(new Set());
+      seen.current = { key, totals: { [at]: total } };
+    } else before.totals[at] = total;
+  }, [key, total, search]);
   return { ids, set, toggle: (id) => set((now) => {
     const next = new Set(now);
     if (!next.delete(id)) next.add(id);
@@ -23,10 +34,9 @@ export function usePicked(query: Params, total?: number): Picked {
 export function useSelectAll<T>(path: string, query: Params, total: number, idOf: (item: T) => string, picked: Picked) {
   const { profile, notify } = useShared();
   const [busy, setBusy] = useState(false);
-  // Several rows can be about one file, so the number ticked may be lower than the number of rows.
-  const [full, setFull] = useState(Infinity);
+  const [done, setDone] = useState<Set<string>>();
   const key = JSON.stringify(query);
-  useEffect(() => setFull(Infinity), [key, total]);
+  useEffect(() => setDone(undefined), [key, total]);
   async function all() {
     setBusy(true);
     try {
@@ -35,8 +45,9 @@ export function useSelectAll<T>(path: string, query: Params, total: number, idOf
         const page = await api<Page<T>>(path, { profile, params: { ...query, limit: AT_ONCE, offset } });
         for (const item of page.items) ids.add(idOf(item));
       }
-      setFull(ids.size);
-      picked.set(ids);
+      setDone(ids);
+      // Ticks from an earlier search stay.
+      picked.set(new Set([...picked.ids, ...ids]));
     } catch (error) {
       notify((error as Error).message, true);
     } finally {
@@ -44,7 +55,7 @@ export function useSelectAll<T>(path: string, query: Params, total: number, idOf
     }
   }
   return { all, busy, label: total > MOST ? `Select the first ${count(MOST)}` : `Select all ${count(total)}`,
-    offered: total > 0 && picked.ids.size < Math.min(total, MOST, full) };
+    offered: total > 0 && !(done && [...done].every((id) => picked.ids.has(id))) };
 }
 
 /** Lets rows inside a folder that is open in place be ticked along with the list around it. `within` means a folder above is ticked. */

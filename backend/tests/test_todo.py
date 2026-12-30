@@ -158,3 +158,13 @@ def test_a_rule_watches_a_collection(api, drive):  # noqa: F811
     assert ids(look(api)["edit"]) == ["plan"]
     api.delete(f"/api/collections/{made}")
     assert api.get("/api/todo").json()["rules"] == []
+
+
+def test_a_search_marks_what_it_finds_and_hides_nothing(api, drive):  # noqa: F811
+    fill(drive)
+    begin(api)
+    found = {entry["key"]: entry for entry in api.get("/api/todo", params={"search": "return"}).json()["entries"]}
+    assert {place["id"]: (place["match"], place["inside"]) for place in found["private"]["places"]} == {"papers": (True, True), "scan": (False, False)}
+    assert not any(place["match"] for place in found["edit"]["places"])
+    found = {entry["key"]: entry for entry in api.get("/api/todo", params={"search": "partner.example"}).json()["entries"]}
+    assert found["editors"]["places"][0]["match"]  # Found by who can edit it.

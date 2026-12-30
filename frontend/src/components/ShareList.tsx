@@ -20,7 +20,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
   const [open, setOpen] = useState<string>();
   const change = useChange();
   const state = useData<Page<Share>>(path, { ...query, limit, offset });
-  const picked = usePicked(query, state.data?.total);
+  const picked = usePicked(query, state.data?.total, state.search ?? "");
   return <Card className="overflow-hidden">
     {pick && state.data && <PickBar<Share> path={path} query={query} total={state.data.total} idOf={(share) => share.source_id}
       noun={whose ? "place" : "link"} whose={whose} skipOwners={skipOwners} picked={picked} kept={query.kept === "true"} />}
@@ -35,6 +35,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
             <ItemName id={share.source_id} name={share.name} mime={share.mime_type} isFolder={share.is_folder}
               open={open === key} onToggle={() => setOpen(open === key ? undefined : key)} />
             <p className="truncate text-xs text-soft" title={share.path}>{folderOf(share.path)}</p>
+            {share.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
             <Owner mine={share.owned_by_me} email={share.owner_email} />
           </HoverCard>
           <div className="basis-44">

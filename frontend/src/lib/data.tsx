@@ -26,14 +26,14 @@ export function useShared(): Shared {
 /** Load from the local service, keeping the previous result on screen while the next one arrives. */
 export function useData<T>(path: string | null, params: Params = {}) {
   const { profile, version } = useShared();
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean; /** The search the data on screen answers. */ search?: string }>({ loading: true });
   const key = JSON.stringify(params);
   useEffect(() => {
     if (!path) return;
     const control = new AbortController();
-    setState((previous) => ({ data: previous.data, loading: true }));
+    setState((previous) => ({ data: previous.data, search: previous.search, loading: true }));
     api<T>(path, { profile, params: JSON.parse(key), signal: control.signal })
-      .then((data) => setState({ data, loading: false }))
+      .then((data) => setState({ data, search: String(JSON.parse(key).search ?? ""), loading: false }))
       .catch((error: Error) => {
         if (!control.signal.aborted) setState({ error: error.message, loading: false });
       });

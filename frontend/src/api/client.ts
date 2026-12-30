@@ -266,6 +266,8 @@ export interface FileDetail extends DriveFile {
 /** What the signed-in account can do, and whether that is by name or through a link, a domain or a group. */
 export interface MyAccess { role: Role | null; via: "name" | AccessType | null; can_add: boolean }
 export interface Share {
+  /** Only something it covers matches the search. */
+  inside: boolean;
   my_access: MyAccess;
   source_id: string;
   permission_id: string;
@@ -293,6 +295,8 @@ export interface Share {
 }
 /** A folder where public access starts, or that directly holds files with links of their own. */
 export interface PublicFolder {
+  /** Only something it covers matches the search. */
+  inside: boolean;
   id: string;
   name: string;
   path: string;
@@ -454,6 +458,9 @@ export interface TodoPlace {
   private: number;
   fresh: number;
   emails: string[];
+  /** Found by the search, itself or through something it covers. `inside` means only the latter. */
+  match: boolean;
+  inside: boolean;
   /** The trusted address this one resembles. */
   near?: string;
   /** Items outside the rule's collection that the same change would cover. */

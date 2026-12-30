@@ -220,7 +220,7 @@ def type_folders(conn: sqlite3.Connection, kind: str, *, owned_only: bool = Fals
         {**dict(row), "name": row["name"] or SECTIONS.get(row["folder_id"], ("Elsewhere",))[0]} for row in rows]}
 
 
-def public_folders(conn: sqlite3.Connection, *, owned_only: bool = False, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+def public_folders(conn: sqlite3.Connection, *, owned_only: bool = False, text: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """Folders where public access starts, or that directly hold files with a public link of their own.
 
     A folder that is only public because of the folder above isn't listed, because it is fixed there.
@@ -229,6 +229,8 @@ def public_folders(conn: sqlite3.Connection, *, owned_only: bool = False, limit:
     for file_id, parent_id in conn.execute("SELECT file_id, parent_id FROM file_parents"):
         parents.setdefault(file_id, []).append(parent_id)
     found: dict[str, dict[str, int]] = {}
+    matched = matching(conn, text)
+    holds = set(matched or ())  # Folders that match, or that hold a public file that does.
 
     def entry(folder: str) -> dict[str, int]:
         return found.setdefault(folder, {"starts_here": 0, "own_links": 0, "public_files": 0, "editable": 0})
@@ -253,8 +255,12 @@ def public_folders(conn: sqlite3.Connection, *, owned_only: bool = False, limit:
         for folder in above:
             entry(folder)["public_files"] += 1
             entry(folder)["editable"] += row["edit"]
+        if matched is not None and row["id"] in matched:
+            holds |= above
     found = {folder: counts for folder, counts in found.items() if counts["starts_here"] or counts["own_links"]}
-    rows = [{**dict(row), **found[row["id"]]} for row in conn.execute(
+    if matched is not None:
+        found = {folder: counts for folder, counts in found.items() if folder in holds}
+    rows = [{**dict(row), **found[row["id"]], "inside": matched is not None and row["id"] not in matched} for row in conn.execute(
         "SELECT id, name, full_path AS path, mime_type, owned_by_me, owner_email, can_share FROM files"
         " WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(found)),)) if row["owned_by_me"] or not owned_only]
     rows.sort(key=lambda row: (-row["public_files"], -row["own_links"], search.fold(row["path"]), row["id"]))
@@ -370,10 +376,21 @@ def _safe_link(link: str | None) -> str | None:
     return link if link and link.startswith("https://") else None
 
 
+def matching(conn: sqlite3.Connection, text: str) -> set[str] | None:
+    """The files and folders a search finds, or nothing to narrow by."""
+    check_groups(conn, text)
+    conditions, values = search.parse(text)
+    if not conditions:
+        return None
+    return {row[0] for row in conn.execute(f"SELECT f.id FROM files f WHERE {' AND '.join(conditions)}", values)}
+
+
 def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = None, owned_only: bool = False,
            external_only: bool = False, email: str | None = None, emails: list[str] | None = None, domain: str | None = None, kept: bool | None = None,
-           limit: int = 50, offset: int = 0) -> dict[str, Any]:
-    """Shares grouped by where they start, so one shared folder is one row. `kept` picks those public on purpose, or the rest."""
+           text: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    """Shares grouped by where they start, so one shared folder is one row. `kept` picks those public on purpose, or the rest.
+
+    `text` finds rows by where the sharing starts, or by anything it covers."""
     conditions = ["p.role != 'owner'", f"p.type IN ({','.join('?' * len(types))})"]
     values: list[Any] = list(types)
     if emails:
@@ -392,6 +409,10 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
         conditions.append("s.owned_by_me = 1")
     if kept is not None:
         conditions.append(f"s.id {'' if kept else 'NOT '}IN ({search.KEPT})")
+    if (matched := matching(conn, text)) is not None:
+        conditions.append("(p.source_file_id, p.permission_id) IN (SELECT m.source_file_id, m.permission_id FROM permissions m"
+                          " WHERE m.file_id IN (SELECT value FROM json_each(?)))")
+        values.append(json.dumps(list(matched)))
     where = " AND ".join(conditions)
     body = (" FROM permissions p JOIN files f ON f.id = p.file_id JOIN files s ON s.id = p.source_file_id"
             f" WHERE {where} GROUP BY p.source_file_id, p.permission_id")
@@ -409,6 +430,7 @@ def shares(conn: sqlite3.Connection, *, types: list[str], role: str | None = Non
     items = []
     for row in rows:
         item = dict(row)
+        item["inside"] = matched is not None and item["source_id"] not in matched
         item["link"] = _safe_link(item.pop("web_view_link"))
         for key in ("findable", "closed", "is_folder", "owned_by_me", "can_share", "on_fix_list", "kept", "old"):
             item[key] = bool(item[key])

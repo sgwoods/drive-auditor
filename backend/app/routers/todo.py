@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .. import sync, todo
@@ -29,8 +29,8 @@ class Rule(BaseModel):
 
 
 @router.get("")
-def todo_list(conn: Reader, brief: bool = False) -> dict[str, Any]:
-    entries = todo.find(conn)
+def todo_list(conn: Reader, brief: bool = False, search: Annotated[str, Query(max_length=500)] = "") -> dict[str, Any]:
+    entries = todo.find(conn, text=search)
     if brief:
         entries = [{key: value for key, value in entry.items() if key not in ("places", "aside")} for entry in entries if entry["total"]]
     return {"entries": entries, "rules": todo.rules(conn)}

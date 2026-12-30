@@ -13,6 +13,7 @@ from ..drive_client import DriveError, ReauthRequired
 from ..deps import Reader, Slug, prepare, writer
 
 router = APIRouter(prefix="/api")
+Search = Annotated[str, Query(max_length=500)]
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
 Role = Literal["reader", "commenter", "writer", "fileOrganizer", "organizer"]
@@ -41,7 +42,7 @@ def type_folders(kind: Annotated[str, Path(pattern="^[a-z]+$")], conn: Reader, o
 
 @router.get("/files")
 def files(conn: Reader, parent_id: str | None = None, under: str | None = None,
-          search: Annotated[str, Query(max_length=500)] = "",
+          search: Search = "",
           risk_min: Annotated[int, Query(ge=0, le=100)] = 0, anyone_only: bool = False, owned_only: bool = False,
           external_only: bool = False, email: str | None = None, domain: str | None = None,
           people: Annotated[str, Query(max_length=20000)] = "",
@@ -86,13 +87,13 @@ def refresh_file(file_id: str, slug: Slug, request: Request) -> dict[str, Any]:
 
 @router.get("/links")
 def links(conn: Reader, type: Literal["anyone", "domain"] = "anyone", role: Role | None = None,
-          owned_only: bool = False, kept: bool | None = None, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
-    return queries.shares(conn, types=[type], role=role, owned_only=owned_only, kept=kept, limit=limit, offset=offset)
+          owned_only: bool = False, kept: bool | None = None, search: Search = "", limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.shares(conn, types=[type], role=role, owned_only=owned_only, kept=kept, text=search, limit=limit, offset=offset)
 
 
 @router.get("/public-folders")
-def public_folders(conn: Reader, owned_only: bool = False, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
-    return queries.public_folders(conn, owned_only=owned_only, limit=limit, offset=offset)
+def public_folders(conn: Reader, owned_only: bool = False, search: Search = "", limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+    return queries.public_folders(conn, owned_only=owned_only, text=search, limit=limit, offset=offset)
 
 
 @router.get("/own-copies")

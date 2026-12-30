@@ -146,6 +146,8 @@ already open counts as new too.
 - **Your own rules** watch a collection you choose, such as "nothing here should open by link".
 - **Set aside for now** hides something until a sync finds something new in it. **Public on purpose** hides it for good.
 
+Search the list by part of a folder name, file name or address. The button then covers what the search found, or only your ticks if you have any.
+
 "Private" is judged by names and folders, using the `sensitive_words` setting, so it can miss things or flag harmless ones.
 
 ## Plans
@@ -171,7 +173,10 @@ If a suggested address belongs to someone else, choose **Not them** and it won't
 
 ## Cleaning up public links in bulk
 
-On **Links**, tick the rows you want, or use **Select all**, then choose **Stop link sharing**. One preview covers everything you
+On **Links**, search by part of a folder or file name to find a row. A folder also comes up when something inside it matches. Your ticks stay when
+you change the search, so you can find several things one after another.
+
+Tick the rows you want, or use **Select all**, then choose **Stop link sharing**. One preview covers everything you
 ticked, up to 5,000 at a time.
 
 **Folders with public files** lists folders that are public themselves, and private folders that hold files with their own public

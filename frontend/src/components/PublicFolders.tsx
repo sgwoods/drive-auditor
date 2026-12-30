@@ -14,17 +14,18 @@ import { Card, Loaded, Message, PAGE_SIZE, Pager } from "./ui";
 export function PublicFolders({ query, offset, onPage }: { query: Params; offset: number; onPage: (offset: number) => void }) {
   const [open, setOpen] = useState<string>();
   const state = useData<Page<PublicFolder>>("/public-folders", { ...query, limit: PAGE_SIZE, offset });
-  const picked = usePicked(query, state.data?.total);
+  const picked = usePicked(query, state.data?.total, state.search ?? "");
   return <Card className="overflow-hidden"><Loaded state={state}>
     {state.data && <PickBar<PublicFolder> path="/public-folders" query={query} total={state.data.total} idOf={(folder) => folder.id}
       noun="folder" picked={picked} />}
-    {!state.data?.items.length ? <Message title="No folders hold public files." /> : <ul>{state.data.items.map((folder) =>
+    {!state.data?.items.length ? <Message title={query.search ? "No folders match your search." : "No folders hold public files."} /> : <ul>{state.data.items.map((folder) =>
       <li key={folder.id} className="border-b border-line last:border-0"><div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <input type="checkbox" aria-label={`Select ${folder.name}`} checked={picked.ids.has(folder.id)} onChange={() => picked.toggle(folder.id)} />
         <HoverCard id={folder.id} className="min-w-0 flex-1 basis-64">
           <ItemName id={folder.id} name={folder.name} mime={folder.mime_type} isFolder open={open === folder.id}
             onToggle={() => setOpen(open === folder.id ? undefined : folder.id)} />
           <p className="truncate text-xs text-soft" title={folder.path}>{folderOf(folder.path)}</p>
+          {folder.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
           <Owner mine={folder.owned_by_me} email={folder.owner_email} />
         </HoverCard>
         <div className="basis-60"><p>{folder.starts_here ? "The folder itself is public" : "The folder isn't public"}</p>
