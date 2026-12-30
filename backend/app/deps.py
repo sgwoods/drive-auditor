@@ -10,7 +10,7 @@ from typing import Annotated
 import sqlite3
 from fastapi import Depends, Header, HTTPException, Query
 
-from . import auth, config, db, own, remediation, search, sync
+from . import auth, config, db, own, private_words, remediation, search, sync
 
 _prepared: set[str] = set()
 _prepare_lock = threading.Lock()
@@ -44,6 +44,10 @@ def prepare(slug: str) -> None:
                 with sync.exclusive(conn):
                     if own.learn(conn):
                         sync.rescore(conn, config.load_settings())
+            used = conn.execute("SELECT words_used FROM sync_state").fetchone()
+            if used and used[0] != private_words.signature(config.load_settings()):
+                with sync.exclusive(conn):  # This version, or the settings file, looks for other private words.
+                    sync.rescore(conn, config.load_settings())
             remediation.recover(conn, config.load_settings())
         finally:
             conn.close()

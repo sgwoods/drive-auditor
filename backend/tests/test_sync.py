@@ -291,6 +291,10 @@ def test_risk_is_capped_and_trust_is_respected(conn):
 @pytest.mark.parametrize("name,matches", [
     ("Tax 2024.pdf", True), ("2024_invoices.csv", True), ("TaxReturn.pdf", True), ("taxes", True), ("SIN card", True),
     ("Monday agenda", False), ("using keyboard", False), ("syntax notes", False),
+    ("2019-12 Will Drafts", True), ("last_will.pdf", True), ("My Will", True), ("Wills and estates", True), ("LifeInsurance.pdf", True),
+    ("Power-of-Attorney", True), ("POA signed", True), ("Driver's license", True), ("Old policies", True), ("Beneficiaries", True), ("Health records", True),
+    ("Will and Sam at the lake", False), ("Will's birthday", False), ("Things we will do", False), ("Good will", False), ("Release notes", False),
+    ("Indeed", False), ("Healthy recipes", False), ("Reclaimed wood", False), ("sinécure", False),
 ])
 def test_sensitive_words_match_whole_words(conn, name, matches):
     full(conn, item("shared", name, permissions=(OWNER, user("x@other.example"))), item("private", name))

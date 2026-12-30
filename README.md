@@ -146,7 +146,10 @@ already open counts as new too.
 
 Search the list by part of a folder name, file name or address. The button then covers what the search found, or only your ticks if you have any.
 
-"Private" is judged by names and folders, using the `sensitive_words` setting, so it can miss things or flag harmless ones.
+"Private" is judged by words in file and folder names, such as "tax", "insurance", "estate" or "passport", so it can miss things or flag harmless
+ones. **What counts as private**, at the bottom of the page, shows every word and how many shared items it finds. Add your own words there, or remove
+ones that find mostly harmless things. The lists change at once, without a sync. The word "will" is only recognised in phrases such as "last will" or
+"will draft", because it is also a name. If your papers are filed another way, add that phrase.
 
 ## Things other people own
 
@@ -277,7 +280,7 @@ Run these from `backend/`.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 
 Settings are optional, in `~/.drive-auditor/config.json` (make it private with `chmod 600`): `sensitive_words`,
-`read_requests_per_second`, `write_requests_per_second`, `gemini_model`, `backup_folder`, `daily_sync`.
+`private_words_added`, `private_words_removed`, `read_requests_per_second`, `write_requests_per_second`, `gemini_model`, `backup_folder`, `daily_sync`.
 
 ## Safety standard
 

@@ -145,6 +145,13 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 **Why:** they may have meant it, and other people may rely on it.  
 **In the tool:** **Shared with me** on **Priority To Do**, which also writes the message to the owner.
 
+### P21. Teach it your own words for private things
+
+**Do:** look through the words that count as private, and add the ones you use, such as the name of your insurer or a nickname for a folder.  
+**Why:** only names are checked, so a private paper with an ordinary name is treated like any other file.  
+**In the tool:** **What counts as private**, at the bottom of **Priority To Do**.  
+**Watch out:** a common word can find a lot of harmless things. Check the number beside it after adding it.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

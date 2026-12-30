@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import own
+from . import own, private_words
 from .config import Settings
 from .drive_client import DriveError
 
@@ -361,13 +361,6 @@ def rebuild_sources(conn: sqlite3.Connection) -> None:
     conn.executemany("UPDATE permissions SET source_file_id = ? WHERE file_id = ? AND permission_id = ?", updates)
 
 
-def sensitive_pattern(words: list[str]) -> re.Pattern[str] | None:
-    if not words:
-        return None
-    joined = "|".join(f"(?:{word})" for word in words)
-    return re.compile(rf"(?<![a-z])(?:{joined})(?:e?s)?(?![a-z])", re.IGNORECASE)
-
-
 def score(file: Any, permissions: list[Any], trust: dict[tuple[str, str], str],
           pattern: re.Pattern[str] | None) -> tuple[int, list[str]]:
     """Score one file from 0 to 100. Each rule counts once."""
@@ -386,8 +379,7 @@ def score(file: Any, permissions: list[Any], trust: dict[tuple[str, str], str],
     elif "mostly" in levels:
         points.append((10, "mostly_trusted_writer"))
     if file["shared"] and pattern:
-        text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{file['full_path'] or ''}\n{file['name']}")
-        if pattern.search(text):
+        if pattern.search(private_words.text(file["full_path"], file["name"])):
             points.append((25, "sensitive_name"))
     if not file["permissions_known"]:
         points.append((0, "permissions_unknown"))
@@ -402,7 +394,7 @@ def _trust_level(permission: Any, trust: dict[tuple[str, str], str]) -> str:
 
 def rescore(conn: sqlite3.Connection, settings: Settings) -> None:
     trust = {(row[0], row[1]): row[2] for row in conn.execute("SELECT match_type, value, level FROM trusted_identities")}
-    pattern = sensitive_pattern(settings.sensitive_words)
+    pattern = private_words.pattern(settings)
     permissions: dict[str, list[sqlite3.Row]] = defaultdict(list)
     for row in conn.execute("SELECT * FROM permissions"):
         permissions[row["file_id"]].append(row)
@@ -411,3 +403,4 @@ def rescore(conn: sqlite3.Connection, settings: Settings) -> None:
         value, reasons = score(file, permissions[file["id"]], trust, pattern)
         updates.append((value, json.dumps(reasons), file["id"]))
     conn.executemany("UPDATE files SET risk_score = ?, risk_reasons = ? WHERE id = ?", updates)
+    conn.execute("UPDATE sync_state SET words_used = ?", (private_words.signature(settings),))

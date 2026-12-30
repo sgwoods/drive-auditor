@@ -2,6 +2,7 @@ import { Check, ChevronDown, ChevronRight, PartyPopper, Trash2 } from "lucide-re
 import { useState } from "react";
 import type { ChangeRequest, Collection, TodoEntry, SharedCase, TodoPlace, TodoList } from "../api/client";
 import { Fresh, Level } from "../components/Level";
+import { PrivateWords } from "../components/PrivateWords";
 import { SharedTodo } from "../components/SharedTodo";
 import { ActionButton, type Action } from "../components/Actions";
 import { FolderContents, ItemName } from "../components/FolderContents";
@@ -146,5 +147,6 @@ export function Todo() {
       {!searching && !entries.some((entry) => entry.total) && <Card className="mb-4"><Message title="Nothing to do"><PartyPopper className="mx-auto mb-2" aria-hidden />The last sync found no sharing problems you haven't dealt with.</Message></Card>}
       {entries.map((entry, index) => <Entry key={entry.key} entry={entry} first={index === 0 && entry.total > 0} searching={searching} />)}
       {state.data && <Rules rules={state.data.rules} />}</Loaded>}
+    <PrivateWords />
   </>;
 }

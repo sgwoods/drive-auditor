@@ -9,14 +9,11 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import private_words
+
 DIR_MODE = 0o700
 FILE_MODE = 0o600
 SLUG_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
-
-DEFAULT_SENSITIVE_WORDS = [
-    "tax", "bank", "passport", "ssn", "sin", "trust", "legal", "medical",
-    "statement", "password", "nda", "board", "payroll", "invoice",
-]
 
 
 class ConfigError(Exception):
@@ -25,7 +22,9 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Settings:
-    sensitive_words: list[str] = field(default_factory=lambda: list(DEFAULT_SENSITIVE_WORDS))
+    sensitive_words: list[str] = field(default_factory=lambda: list(private_words.DEFAULT))
+    private_words_added: list[str] = field(default_factory=list)  # Changed on the page.
+    private_words_removed: list[str] = field(default_factory=list)
     read_requests_per_second: float = 10.0
     write_requests_per_second: float = 5.0
     gemini_model: str = "gemini-2.5-flash"
@@ -100,6 +99,7 @@ def load_settings() -> Settings:
         settings = Settings(**raw)
         for word in settings.sensitive_words:
             re.compile(word)
+        private_words.pattern(settings)
     except (ValueError, TypeError, re.error) as exc:
         raise ConfigError(f"{path} is not valid: {exc}") from exc
     if settings.read_requests_per_second <= 0 or settings.write_requests_per_second <= 0:
@@ -108,10 +108,14 @@ def load_settings() -> Settings:
 
 
 def save_setting(name: str, value: object) -> None:
+    save_settings({name: value})
+
+
+def save_settings(changes: dict[str, object]) -> None:
     load_settings()  # Never build on a file that is already broken.
     path = ensure_home() / "config.json"
     raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    write_private_json(path, {**raw, name: value})
+    write_private_json(path, {**raw, **changes})
 
 
 def permission_problems() -> list[str]:

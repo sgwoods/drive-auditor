@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from app import tasks, todo
+from app import deps, tasks, todo
 from app.deps import writer
 from test_remediation import LEE, MYSELF, SAM, api, drive, finish, ready  # noqa: F401
 from test_sync import ANYONE, home, keychain, user  # noqa: F401
@@ -211,3 +211,47 @@ def test_what_others_own_is_sorted_by_your_three_reasons(api, drive):  # noqa: F
     assert ids(others(api)["other"]) == [] and ids(others(api)["other"], "aside") == ["wiki"]  # For good, whatever changes.
     assert api.put(f"/api/groups/{group['id']}/family", json={"family": False}).status_code == 204
     assert "family" not in others(api) and drive.changed == []
+
+
+def test_private_words_can_be_changed_on_the_page(api, drive):  # noqa: F811
+    fill(drive)
+    drive.add("regatta", ANYONE, name="Regatta 2020")
+    begin(api)
+    assert ids(look(api)["private"]) == ["papers", "scan"] and "regatta" in ids(look(api)["open"])
+    words = {row["word"]: row for row in api.get("/api/private-words").json()["words"]}
+    assert words["tax"]["count"] == 2 and words["passport"]["count"] == 1 and "regatta" not in words  # The folder and its file.
+
+    assert api.put("/api/private-words", json={"word": "  Regatta ", "on": True}).status_code == 204
+    assert "regatta" in ids(look(api)["private"]) and look(api)["private"]["fresh"] == 0
+    assert {"word": "regatta", "added": True, "count": 1} in api.get("/api/private-words").json()["words"]
+    assert api.put("/api/private-words", json={"word": "tax", "on": False}).status_code == 204
+    assert sorted(ids(look(api)["private"])) == ["regatta", "scan"] and "papers" in ids(look(api)["open"])
+    tasks.run_sync("me", "full")  # A sync keeps the choice.
+    assert sorted(ids(look(api)["private"])) == ["regatta", "scan"] and api.get("/api/private-words").json()["removed"] == ["tax"]
+
+    api.put("/api/private-words", json={"word": "regatta", "on": False})
+    api.put("/api/private-words", json={"word": "tax", "on": True})
+    assert ids(look(api)["private"]) == ["papers", "scan"]
+    answer = api.get("/api/private-words").json()
+    assert answer["removed"] == [] and "regatta" not in [row["word"] for row in answer["words"]]
+    for wrong in ("", "a", "(tax", ".*", "x" * 61):
+        assert api.put("/api/private-words", json={"word": wrong, "on": True}).status_code in (400, 422)
+    assert drive.changed == []
+
+
+def test_words_stay_the_same_while_a_sync_runs(api, drive):  # noqa: F811
+    with writer("me"):
+        assert api.put("/api/private-words", json={"word": "regatta", "on": True}).status_code == 409
+    assert "regatta" not in [row["word"] for row in api.get("/api/private-words").json()["words"]]
+
+
+def test_a_new_version_looks_again_without_a_sync(api, drive, monkeypatch):  # noqa: F811
+    fill(drive)
+    drive.add("cover", ANYONE, name="Life insurance")
+    begin(api)
+    with writer("me") as conn:  # As an earlier version left it.
+        conn.execute("UPDATE files SET risk_reasons = '[\"anyone_reader\"]' WHERE id = 'cover'")
+        conn.execute("UPDATE sync_state SET words_used = NULL")
+    assert "cover" in ids(look(api)["open"])
+    monkeypatch.setattr(deps, "_prepared", set())
+    assert "cover" in ids(look(api)["private"])
