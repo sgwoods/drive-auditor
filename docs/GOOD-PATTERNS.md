@@ -41,7 +41,7 @@ Each pattern has a number that never changes, so you can refer to it.
 
 **Do:** start with links that let anyone edit, then links to sensitive files, then links people can find by searching.  
 **Why:** a handful of links usually carries most of the risk.  
-**In the tool:** **Priority To Do**, which is in this order.
+**In the tool:** **Priority To Do**, which is in this order. The report at the top shows what each problem adds to your risk score.
 
 ### P5. Try one before many
 

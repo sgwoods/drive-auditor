@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import sync, todo
+from .. import score, sync, todo
 from ..deps import Reader, Slug, writer
 
 router = APIRouter(prefix="/api/todo")
@@ -34,6 +34,12 @@ def todo_list(conn: Reader, brief: bool = False, search: Annotated[str, Query(ma
     if brief:
         entries = [{key: value for key, value in entry.items() if key not in ("places", "aside")} for entry in entries if entry["total"]]
     return {"entries": entries, "rules": todo.rules(conn)}
+
+
+@router.get("/score")
+def risk_score(conn: Reader) -> dict[str, Any]:
+    """The score for the whole list, and what it is made of."""
+    return score.current(conn)
 
 
 @router.get("/shared")

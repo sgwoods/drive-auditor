@@ -73,7 +73,7 @@ def _state(conn: sqlite3.Connection, client: Any) -> sqlite3.Row:
 
 def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
               progress: Progress = lambda stage, count: None) -> SyncResult:
-    from . import notices, todo  # They read the copy rules, which build on this module.
+    from . import notices, score, todo  # They read the copy rules, which build on this module.
 
     with exclusive(conn):
         state = _state(conn, client)
@@ -96,12 +96,13 @@ def full_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
             "UPDATE sync_state SET root_folder_id = ?, start_page_token = ?, last_full_sync_at = ?,"
             " total_files = ?, needs_full_sync = 0 WHERE id = 1", (root_id, token, now, total))
         todo.record(conn, now)
+        score.record(conn, now)
         return SyncResult(total, total, 0, _unknown(conn), False, notices.record(conn, before, now))
 
 
 def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
                      progress: Progress = lambda stage, count: None) -> SyncResult:
-    from . import notices, todo  # They read the copy rules, which build on this module.
+    from . import notices, score, todo  # They read the copy rules, which build on this module.
 
     with exclusive(conn):
         state = _state(conn, client)
@@ -154,6 +155,7 @@ def incremental_sync(conn: sqlite3.Connection, client: Any, settings: Settings,
             "UPDATE sync_state SET start_page_token = ?, last_incremental_sync_at = ?, total_files = ?,"
             " needs_full_sync = ? WHERE id = 1", (next_token, now, total, int(needs_full)))
         todo.record(conn, now)
+        score.record(conn, now)
         return SyncResult(total, changed, removed, _unknown(conn), needs_full, notices.record(conn, before_sync, now))
 
 

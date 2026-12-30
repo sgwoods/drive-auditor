@@ -756,6 +756,27 @@ def test_only_old_backups_of_this_account_are_removed(saved, monkeypatch):
     assert sorted(path.name for path in saved.iterdir()) == sorted([other.name, "notes.txt", made[1].name, made[2].name])
 
 
+def test_the_last_backup_of_each_day_is_kept_as_well(saved, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(backup, "KEEP_BACKUPS", 2)
+    noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+
+    def old(days, hour):
+        at = (noon - timedelta(days=days)).replace(hour=hour).astimezone(timezone.utc)
+        path = saved / f"drive-auditor-test-{at.strftime('%Y%m%dT%H%M%S%fZ')}.dabackup"
+        path.write_bytes(b"x" * 100)
+        return path
+
+    morning, evening, before, ancient = old(3, 8), old(3, 20), old(9, 8), old(backup.KEEP_DAYS + 5, 8)
+    today = [backup.create("test") for _ in range(4)]
+    assert set(saved.iterdir()) == {evening, before, *today[2:]}
+    assert not morning.exists() and not ancient.exists()
+    monkeypatch.setattr(backup, "KEEP_BYTES", sum(path.stat().st_size for path in today[2:]) + 1100)
+    before.write_bytes(b"x" * 5000)
+    newest = backup.create("test")  # Not enough room for the oldest one any more.
+    assert set(saved.iterdir()) == {evening, today[3], newest}
+
+
 def test_backup_commands(synced, keychain, monkeypatch, tmp_path, capsys):  # noqa: F811
     config.write_private_json(config.meta_path("test"), {"slug": "test", "email": ME, "label": "T", "created_at": "x"})
     monkeypatch.setattr(backup, "new_code", lambda: "-".join(["ABCD"] * 7 + ["WXYZ"]))

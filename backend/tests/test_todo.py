@@ -331,3 +331,47 @@ def test_linking_an_address_keeps_someone_untrusted(api, drive):  # noqa: F811
     assert sorted(ids(look(api)["untrusted"])) == ["sam@home.example", SAM["emailAddress"]]
     assert api.put("/api/people/many", json={"match_type": "email", "values": [SAM["emailAddress"]], "level": "mostly"}).status_code == 204
     assert "untrusted" not in look(api)
+
+
+# The score
+
+def test_the_score_comes_from_the_list_and_falls_as_it_is_worked_through(api, drive):  # noqa: F811
+    from app import score
+    fill(drive)
+    begin(api)
+    first = api.get("/api/todo/score").json()
+    parts = {part["key"]: part for part in first["parts"]}
+    entries = look(api)
+    assert {key: part["items"] for key, part in parts.items()} == {key: entry["files"] for key, entry in entries.items()}
+    assert [part["points"] for part in first["parts"]] == sorted((part["points"] for part in first["parts"]), reverse=True)
+    assert first["score"] == round(sum(part["points"] for part in first["parts"])) and all(part["entry"] in entries for part in first["parts"])
+    assert first["left_out"]["others"] == 1 and first["history"][-1]["score"] == first["score"]
+    api.put("/api/todo/aside", json={"key": "open", "items": ["poster"]})
+    aside = api.get("/api/todo/score").json()
+    assert aside["score"] < first["score"] and aside["left_out"]["aside"] == 1 and "open" not in {part["key"] for part in aside["parts"]}
+    api.post("/api/public-on-purpose", json={"ids": ["scan"], "kept": True})
+    assert api.get("/api/todo/score").json()["left_out"]["on_purpose"] == 1
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "link": True, "file_ids": ["papers", "plan", "album"]}).json()
+    finish(api, api.post(f"/api/jobs/{shown['id']}/execute", json={"total": shown["total"]}))
+    after = api.get("/api/todo/score").json()
+    assert {part["key"] for part in after["parts"]} == {"editors"} and after["since"]["score"] == first["score"]
+    with writer("me") as conn:
+        assert score.report(conn)["score"] == after["score"] > 0
+
+
+def test_a_few_serious_things_are_not_drowned_out():
+    from app import score
+    assert sum(part.most for part in score.PARTS.values()) == 100
+    assert score.points(22, 0) == 0 and score.points(22, 3) > score.points(8, 5000)
+    assert [round(score.points(60, count)) for count in (1, 10, 100, 1000, 10_000, 90_000)] == [20, 30, 40, 50, 60, 60]
+
+
+def test_an_item_under_two_rules_counts_once(api, drive):  # noqa: F811
+    fill(drive)
+    begin(api)
+    for name in ("One", "Two"):
+        made = api.post("/api/collections", json={"name": name, "terms": ["passport"]})
+        assert made.status_code in (200, 201), made.text
+        api.post("/api/todo/rules", json={"collection": made.json()["id"], "rule": "links"})
+    part = next(part for part in api.get("/api/todo/score").json()["parts"] if part["key"] == "private")
+    assert part["items"] == 3 and part["entry"].startswith("rule-")

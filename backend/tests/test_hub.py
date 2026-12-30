@@ -124,6 +124,7 @@ def project(tmp_path, github):
     (root / "tools").mkdir(parents=True)
     for name in ("hub-page.html", "hub-status.json"):
         (root / "tools" / name).write_text((SOURCE / name).read_text())
+    (root / "tools" / "version.json").write_text(json.dumps({**json.loads((SOURCE / "version.json").read_text()), "commits_before": 0}))
     git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     subprocess.run(["git", *AUTHOR, "commit", "-q", "-m", "one"], cwd=root, check=True,
@@ -138,7 +139,7 @@ def test_a_release_names_the_commit_on_main(project, github):
     assert tuple(status) == hub.STATUS_KEYS and len(status) == 19 and set(files) == {hub.MANIFEST, hub.PAGE}
     assert status["source_commit"] == github.head["sha"] and status["source_dirty"] is False
     assert status["repo_pushed_at"] == status["source_commit_at"] == "2026-12-29T03:00:00Z"
-    assert status["status_generated_at"] == "2026-12-29T20:30:00Z" and status["status_value"].startswith("0.1.001 ")
+    assert status["status_generated_at"] == "2026-12-29T20:30:00Z" and status["status_value"].startswith("0.9.001 beta ·")
     assert status["dashboard_url"] is None and status["experience_url"] is None
     assert files[hub.MANIFEST].startswith('{\n  "schema_version"') and files[hub.MANIFEST].endswith("}\n")
     assert files[hub.PAGE].count(github.head["sha"]) == 2 and "@@" not in files[hub.PAGE]

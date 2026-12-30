@@ -10,6 +10,7 @@ Commit first. Nothing here changes a file or a commit, and nothing is pushed unl
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -121,7 +122,8 @@ def check() -> None:
 
 
 def version() -> str:
-    return f"0.1.{int(git('rev-list', '--count', 'HEAD')):03}"
+    facts = json.loads((ROOT / "tools/version.json").read_text())
+    return f"{facts['series']}.{int(git('rev-list', '--count', 'HEAD')) - facts['commits_before']:03} {facts['label']}".strip()
 
 
 def publish(trailer: str) -> None:

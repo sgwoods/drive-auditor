@@ -1,8 +1,9 @@
 import { Check, ChevronDown, ChevronRight, PartyPopper, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeRequest, Collection, TodoEntry, SharedCase, TodoPlace, TodoList } from "../api/client";
 import { Fresh, Level } from "../components/Level";
 import { PrivateWords } from "../components/PrivateWords";
+import { ScoreReport } from "../components/Score";
 import { SharedTodo } from "../components/SharedTodo";
 import { ActionButton, type Action } from "../components/Actions";
 import { FolderContents, ItemName } from "../components/FolderContents";
@@ -53,12 +54,14 @@ function Place({ entry, place, ticked, onTick }: { entry: TodoEntry; place: Todo
     {open && <div className="px-4 pb-3 pl-8"><FolderContents id={place.id} name={place.name} /></div>}</li>;
 }
 
-function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; searching: boolean }) {
+function Entry({ entry, first, searching, asked }: { entry: TodoEntry; first: boolean; searching: boolean; /** Goes up each time the report asks for this one. */ asked: number }) {
+  const card = useRef<HTMLElement>(null);
   const change = useChange();
   const [opened, setOpen] = useState<boolean>();
   const [all, setAll] = useState(false);
   const [showAside, setShowAside] = useState(false);
   const [ids, setIds] = useState<Set<string>>(new Set());
+  useEffect(() => { if (asked) { setOpen(true); card.current?.scrollIntoView({ block: "start", behavior: "smooth" }); } }, [asked]);
   const open = opened ?? (first || searching || ids.size > 0);
   // Rows stay ticked when a search hides them, and "all" only means the rows on show.
   const shown = entry.places.filter((place) => place.match), setAside = entry.aside.filter((place) => place.match);
@@ -72,7 +75,7 @@ function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; 
     .then((done) => { if (done) setIds(new Set()); });
   const hidden = ticked.filter((place) => !place.match).length;
   if (searching && !shown.length && !setAside.length) return null;
-  return <Card className="mb-4 overflow-hidden"><section aria-label={entry.title}>
+  return <Card className="mb-4 overflow-hidden"><section ref={card} aria-label={entry.title} className="scroll-mt-4">
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 px-4 py-3 text-left">
       {open ? <ChevronDown size={16} className="mt-1 shrink-0" /> : <ChevronRight size={16} className="mt-1 shrink-0" />}
       <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-base font-semibold">{entry.title}</span><Level level={entry.level} /><Fresh value={entry.fresh} /></span>
@@ -140,15 +143,17 @@ export function Todo() {
   const searching = Boolean(state.search);
   const found = entriesFound(state.data);
   const entries = state.data?.entries ?? [];
+  const [asked, setAsked] = useState({ key: "", times: 0 });
   return <>
     <Heading title="Priority To Do">Sharing problems worth fixing, worst first. Every sync looks for new ones and marks them for a week. Nothing changes in Drive until you've seen a preview and confirmed it.</Heading>
+    {!search && <ScoreReport onOpen={(key) => { setAsked((before) => ({ key, times: before.times + 1 })); if (shared) update({ whose: undefined, case: undefined }); }} />}
     <div className="mb-4 flex"><SearchBox value={search} placeholder="Search by folder, file or address" onSearch={(text) => update({ search: text || undefined }, true)} /></div>
     <div className="mb-4"><Tabs label="Whose" value={shared ? "shared" : "mine"} options={[["mine", "What I own"], ["shared", "Shared with me"]]}
       onChange={(value) => update({ whose: value === "shared" ? value : undefined, case: undefined }, true)} /></div>
     {shared ? <SharedTodo search={search} only={params.case as SharedCase | undefined} onCase={(value) => update({ case: value }, true)} /> : <Loaded state={state}>
       {searching && !found && <Card className="mb-4"><Message title="Nothing on this list matches your search">It may be fine already, or its sharing may not be one of the problems this list looks for.</Message></Card>}
       {!searching && !entries.some((entry) => entry.total) && <Card className="mb-4"><Message title="Nothing to do"><PartyPopper className="mx-auto mb-2" aria-hidden />The last sync found no sharing problems you haven't dealt with.</Message></Card>}
-      {entries.map((entry, index) => <Entry key={entry.key} entry={entry} first={index === 0 && entry.total > 0} searching={searching} />)}
+      {entries.map((entry, index) => <Entry key={entry.key} entry={entry} first={index === 0 && entry.total > 0} searching={searching} asked={asked.key === entry.key ? asked.times : 0} />)}
       {state.data && <Rules rules={state.data.rules} />}</Loaded>}
     <PrivateWords />
   </>;

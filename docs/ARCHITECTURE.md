@@ -33,6 +33,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `private_words.py` | The words in names that suggest something is private, and how they are matched. A new list is applied when the database is next opened, without a sync |
 | `marks.py` | Why a row gets a warning flag, and what is marked as finished with. It never changes Drive |
 | `todo.py` | The Priority To Do list: finds problems in the local copy, notes when each share was first seen, and names a fix. `shared` sorts what other people own. It never changes Drive |
+| `score.py` | The overall risk score, worked out from the Priority To Do list, and how it has moved |
 | `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original, or a whole folder, once every copy is confirmed. Run by `remediation.py` |
@@ -62,6 +63,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `old_accounts` | Your checklist of accounts to close |
 | `access_seen` | When a sync first saw each share, so new ones can be marked |
 | `todo_aside`, `todo_fixes`, `todo_rules` | What you set aside, which fixes you approved, and your rules for collections |
+| `score_history` | The score after each sync |
 | `plans`, `plan_steps` | Plans you started, and the steps you ticked or skipped |
 | `not_same` | Addresses you said belong to different people |
 | `person_names` | Names you chose, and names of people whose access was removed |

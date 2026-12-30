@@ -31,7 +31,7 @@ Start here, whether you are a person or an agent.
 
 ## Releases
 
-Each commit on `main` is a release. Its version is `0.1.` and the number of commits, which the page shows at the bottom of the
+Each commit on `main` is a release. Its version, such as `0.9.001 beta`, comes from `tools/version.json` and the number of commits, which the page shows at the bottom of the
 left menu.
 
 **Follow [docs/RELEASING.md](docs/RELEASING.md) for every version, before the Mac is switched to it.** `python3 tools/release.py publish`

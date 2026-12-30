@@ -64,6 +64,8 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Public on purpose | Not covered | `kept_public`. Plans that change links skip marked items, everything inside them, and any folder link they depend on | Bulk clean-up needs a way to leave some things public. |
 | Finished with | Not covered | `finished`, with `/api/finished`. A local mark, with counts of what the owner has inside each folder | The owner wants to find old folders to clear without losing anything of their own in them. |
 | Warning flags | Not covered | `marks.py` and `POST /api/marks`, which only reads. The page asks for all rows on screen at once | Lists open without waiting for the flags. Unmarked people don't raise one, because nearly every item would have it. |
+| Overall score | Only a score for each file | `score.py`, `GET /api/todo/score` and `score_history`. Points come from the Priority To Do list and grow with each tenfold of items. `FORMULA` goes up when the weights change | The owner wants one number. Two separate lists could disagree, and a plain count would bury a few serious things. |
+| Old backups | Not covered | The newest 30, and the last of each day for 60 days, within 2 GB for each account | A busy day of changes would push out every older one. |
 | Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
 | Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves | |
 

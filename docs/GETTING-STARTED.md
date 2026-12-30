@@ -1,5 +1,7 @@
 # Getting started
 
+Drive Auditor is a beta. [How proven it is](../README.md#how-proven-it-is) says which parts have been used on a real Drive.
+
 This takes you from nothing to your first safe fix. Allow about an hour, plus the time the first sync takes. The Google part is the
 fiddliest, and you only do it once.
 
@@ -167,7 +169,7 @@ Done for now? Choose **Go back to read-only** in the left menu.
 ## What next
 
 - Follow the [good patterns](GOOD-PATTERNS.md), which set out a safe order for the rest.
-- Work down **Priority To Do**, one group at a time.
+- Work down **Priority To Do**, one group at a time, and watch the risk score in the left menu fall.
 - Mark old folders as **Finished with**, and check what you own inside before you let them go.
 - Drive Auditor syncs once a day while it's running, or when you press **Update**. **Overview** then lists what changed in Drive since last time.
 - Run `make update` in the `drive-auditor` folder to get the newest version.

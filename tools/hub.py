@@ -92,6 +92,12 @@ def public_repo(api: Api) -> dict[str, Any]:
 
 # Release
 
+def version(root: Path, commits: int) -> str:
+    """Such as "0.9.012 beta": the series, then the commits since it began. tools/version.json says which series this is."""
+    facts = json.loads((root / "tools/version.json").read_text())
+    return f"{facts['series']}.{commits - facts['commits_before']:03d} {facts['label']}".strip()
+
+
 def released(root: Path, api: Api) -> dict[str, str]:
     """The commit this checkout and GitHub's main branch agree on, or a clear refusal."""
     def git(*args: str) -> str:
@@ -111,7 +117,7 @@ def released(root: Path, api: Api) -> dict[str, str]:
     at = utc(moment(git("show", "-s", "--format=%cI", "HEAD")))
     if at != utc(moment(remote["commit"]["committer"]["date"])):
         raise HubError("GitHub and this checkout disagree on when the commit was made.")
-    return {"commit": commit, "at": at, "version": f"0.1.{int(git('rev-list', '--count', 'HEAD')):03d}"}
+    return {"commit": commit, "at": at, "version": version(root, int(git("rev-list", "--count", "HEAD")))}
 
 
 def release_files(root: Path, api: Api, now: datetime) -> dict[str, str]:

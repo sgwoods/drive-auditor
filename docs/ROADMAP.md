@@ -8,6 +8,20 @@
 | 4. Questions in plain language, using Gemini | Not started |
 | 5. Packaging | Mostly done: one-command setup, run and update, and exports of the change history |
 
+## What 1.0 needs
+
+Drive Auditor is a beta, from version 0.9.001. The owner agreed on 30 December 2026 that 1.0 needs all of these:
+
+- [ ] Every action that changes Drive has been tried on a real Drive at least once.
+- [ ] A backup has been restored into a working setup on a real Mac.
+- [ ] Two weeks of normal use, with no lost access and no unexplained errors.
+- [ ] It starts by itself when you log in, if you choose that.
+- [ ] Someone else has set it up using only the [guide](GETTING-STARTED.md).
+- [ ] A security review has left no serious problem open.
+
+The next two versions add starting at login, and a button to move your own files out of someone else's folder. The [README](../README.md#how-proven-it-is) says
+which actions have been used for real. Other moves, the holding folder and email can wait until after 1.0.
+
 ## Phase 3
 
 **Works now:** turn off link sharing, and remove or lower a person's or domain's access, on what you own, and on other
@@ -19,12 +33,13 @@ accounts to close. Follow ready-made plans for a person, a group or a domain. Yo
 removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust. Add your own account by
 name to a file you can already edit. Work through a Priority To Do list that each sync adds to, with a recommended fix for each group.
 Say who is untrusted, and see what they can still open. See who keeps access before any change. Choose the words that count as private.
-See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside.
+See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside. Follow one risk score as you work through the list.
 
 **Planned:**
 
 - Make everything inside a folder match the folder's sharing.
-- Move items, with a preview of who gains, keeps and loses access.
+- Move your own files out of a folder someone else owns. This comes before 1.0.
+- Other moves, with a preview of who gains, keeps and loses access.
 - A holding folder instead of deleting. Only you empty it, by hand and with warnings.
 - Block downloading and copying.
 - A live log for following a sync, copy or change while it runs, and seeing when it ends or hits a problem. It stays on this Mac and leaves out file names

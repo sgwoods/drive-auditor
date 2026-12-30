@@ -4,6 +4,7 @@ import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
 import { BuildInfo } from "./components/BuildInfo";
 import { ChangeDialog } from "./components/ChangeDialog";
+import { ScoreBadge } from "./components/Score";
 import { FileDrawer } from "./components/FileDrawer";
 import { Message } from "./components/ui";
 import { SharedContext } from "./lib/data";
@@ -120,7 +121,8 @@ export function App() {
   return <SharedContext.Provider value={shared}><MarksProvider>
     <div className="md:grid md:min-h-dvh md:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="flex flex-col border-b border-line bg-card p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-b-0 md:border-r">
-        <p className="mb-4 text-base font-semibold tracking-tight">Drive Auditor</p>
+        <p className="mb-4 text-base font-semibold tracking-tight">Drive Auditor <span className="rounded bg-tint px-1.5 py-0.5 text-xs font-medium text-accent">beta</span></p>
+        <ScoreBadge />
         <nav aria-label="Main" className="mb-5 flex flex-wrap gap-1 md:flex-col">
           {Object.entries(PAGES).map(([key, { title, icon: Icon }]) => <a key={key} href={href(key)}
             aria-current={title === current.title ? "page" : undefined} className={`flex items-center gap-2.5 rounded-md px-2.5

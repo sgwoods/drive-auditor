@@ -1,7 +1,9 @@
 # Releasing a version
 
 Drive Auditor changes often while it is in use, so every version follows the same steps **before** the Mac is switched to it. Each
-commit on `main` is a version, numbered `0.1.` and the count of commits.
+commit on `main` is a version, numbered by its series and the commits since that series began, such as `0.9.001 beta`.
+`tools/version.json` sets the series, how many commits came before it, and the label. The page, `tools/release.py` and `tools/hub.py` all read it. To begin a new
+series, change all three in the first commit of that series, with `commits_before` set to the number of commits already on `main`. Versions up to `0.1.036` counted every commit.
 
 ## Every version
 

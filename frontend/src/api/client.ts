@@ -586,3 +586,12 @@ export interface FinishedItem {
   mine: number; mine_size: number; others: number; to_copy: number;
   in_marked: string | null; household: boolean; has_copy: boolean; inside_match: boolean;
 }
+
+/** One number for the sharing risk left on Priority To Do. `score` is null before the first sync. */
+export interface RiskScore {
+  score: number | null; synced_at: string;
+  parts: { key: string; title: string; most: number; items: number; points: number; /** The first group on the list about it. */ entry: string | null }[];
+  weights: { title: string; most: number }[];
+  since: { at: string; score: number } | null; history: { at: string; score: number }[];
+  left_out: { stuck: number; aside: number; others: number; on_purpose: number; unknown: number };
+}

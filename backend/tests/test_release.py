@@ -48,6 +48,8 @@ def checkout(tmp_path, monkeypatch):
     work, steps = tmp_path / "work", []
     git("checkout", "-B", "main")
     (work / "a.py").write_text("one\n")
+    (work / "tools").mkdir()
+    (work / "tools" / "version.json").write_text('{"series": "0.9", "commits_before": 0, "label": "beta"}')
     git("add", "."), git("commit", "-m", "First"), git("push", "origin", "main")
     (tmp_path / "words.txt").write_text("zebedee\n")
     monkeypatch.setattr(release, "ROOT", work)
@@ -82,3 +84,12 @@ def test_private_words_stop_a_release(checkout, name, text, message, capsys):
     commit(name, "removed again\n", "Docs: no change needed")  # It would still be in the history.
     assert release.main(["publish"]) == 1 and steps == []
     assert "Private details found" in capsys.readouterr().err
+
+
+def test_versions_count_up_from_where_the_series_began(checkout):
+    commit, _, work = checkout
+    assert release.version() == "0.9.001 beta"
+    commit("b.py", "two\n")
+    assert release.version() == "0.9.002 beta"
+    (work / "tools" / "version.json").write_text('{"series": "1.0", "commits_before": 1, "label": ""}')
+    assert release.version() == "1.0.001"

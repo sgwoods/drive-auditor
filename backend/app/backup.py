@@ -16,7 +16,7 @@ import struct
 import tempfile
 import zlib
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,8 @@ from . import config, db, secret_store
 MAGIC = b"DriveAuditorBackup1\n"
 SUFFIX = ".dabackup"
 KEEP_BACKUPS = 30
+KEEP_DAYS = 60  # Also the last backup of each of these days, so a busy day can't push out all the older ones.
+KEEP_BYTES = 2 * 1024 ** 3  # Older daily ones go first once all backups of an account pass this. The newest 30 always stay.
 KEEP_SNAPSHOTS = 10
 CODE_BYTES = 20
 
@@ -83,6 +85,27 @@ def _copy(source: Path, target: Path) -> None:
 def _prune(files: list[Path], keep: int) -> None:
     for path in sorted(files, reverse=True)[keep:]:
         path.unlink(missing_ok=True)
+
+
+def _prune_backups(files: list[Path]) -> None:
+    newest_first = sorted(files, reverse=True)
+    recent, older = newest_first[:KEEP_BACKUPS], newest_first[KEEP_BACKUPS:]
+    size, days = sum(path.stat().st_size for path in recent), {_day(path) for path in recent}
+    oldest = date.today() - timedelta(days=KEEP_DAYS)
+    for path in older:
+        day = _day(path)
+        # Newest first, so the first one seen for a day is that day's last.
+        if day not in days and day >= oldest and size + path.stat().st_size <= KEEP_BYTES:
+            days.add(day)
+            size += path.stat().st_size
+        else:
+            path.unlink(missing_ok=True)
+
+
+def _day(path: Path) -> date:
+    """The day here, not in UTC, when a backup was made."""
+    stamp = path.name.removesuffix(SUFFIX).rsplit("-", 1)[1]
+    return datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc).astimezone().date()
 
 
 def snapshot(slug: str, name: str) -> Path:
@@ -153,7 +176,7 @@ def create(slug: str) -> Path:
         if read(target, code)[1] != data:
             raise BackupError("The backup didn't match when it was read back.")
         own = re.compile(rf"drive-auditor-{re.escape(slug)}-\d{{8}}T\d+Z{re.escape(SUFFIX)}")
-        _prune([path for path in folder.iterdir() if own.fullmatch(path.name)], KEEP_BACKUPS)
+        _prune_backups([path for path in folder.iterdir() if own.fullmatch(path.name)])
     except OSError as exc:
         raise BackupError(f"The backup couldn't be written to {folder} ({exc.strerror}).") from exc
     config.write_private_json(config.profile_dir(slug) / "backup.json",

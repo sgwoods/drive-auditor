@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, held, names, own, search, sync
+from . import copies, held, names, own, score, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -522,6 +522,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     """Run or continue a confirmed job, one item at a time. Returns how it ended."""
     job = get_job(conn, job_id)
     total = job["actionable_items"]
+    score.record(conn, only_first=True)  # Something to compare with after the very first change.
     others_too = bool(json.loads(job["parameters_json"]).get("others_reason"))
     me: own.Own | None = None
     copier, leaver = copies.Copier(conn, client), copies.Leaver(conn, client)

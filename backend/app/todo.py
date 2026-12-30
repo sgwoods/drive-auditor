@@ -174,9 +174,15 @@ def _recent(now: str | None) -> str:
 
 
 def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> list[dict[str, Any]]:
-    """Every problem with what this account owns, worst first. An open link is listed once, under the worst thing about it.
+    """Every problem with something to show, worst first."""
+    return [{key: value for key, value in entry.items() if key != "items"} for entry in every(conn, now, text) if entry["places"] or entry["aside"]]
 
-    `text` hides nothing here. It marks each place where the place itself, or anything it covers, is found by it.
+
+def every(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> list[dict[str, Any]]:
+    """Every kind of problem with what this account owns, empty ones included. An open link is listed once, under the worst thing about it.
+
+    `text` hides nothing here. It marks each place where the place itself, or anything it covers, is found by it. `items` is what the
+    score counts: each item, once for every address the entry is about.
     """
     matched, typed = queries.matching(conn, text), search.fold(text).strip()
     recent = _recent(now)
@@ -188,7 +194,7 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     result = []
 
     def entry(key: str, kind: Kind, places: list[dict[str, Any]], rule: int | None = None, **extra: Any) -> None:
-        shown, set_aside, stuck = [], [], 0
+        shown, set_aside, stuck, items = [], [], 0, set()
         for place in places:
             if not place["mine"]:
                 continue  # Listed by `shared` instead.
@@ -203,16 +209,18 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
                    "inside": matched is not None and place["mime_type"] is not None and place["id"] not in matched and not matched.isdisjoint(place["covers"])}
             del row["covers"], row["can"]
             # Something new since it was set aside brings it back.
-            (set_aside if at is not None and newest <= at else shown).append(row)
-        if not shown and not set_aside:
-            return
+            if at is not None and newest <= at:
+                set_aside.append(row)
+            else:
+                shown.append(row)
+                items |= {(file_id, place["id"] if place["mime_type"] is None else kind.title if key.startswith("domain-") else "") for file_id in place["covers"]}
         for rows in (shown, set_aside):
             rows.sort(key=lambda row: (not row["fresh"], -row["private"], -row["files"], search.fold(row["path"] or row["name"]), row["id"]))
         fix = FIXES[kind.fix]
         result.append({"key": key, "title": kind.title, "why": kind.why, "level": kind.level, "patterns": kind.patterns, "choose": kind.choose, "rule": rule,
                        "fix": {"id": kind.fix, "title": fix.title, "text": fix.text, "approved": rule is not None or approved.get(kind.fix, fix.approved)},
                        "total": len(shown), "files": sum(row["files"] for row in shown), "fresh": sum(row["fresh"] for row in shown), "stuck": stuck,
-                       "places": shown, "aside": set_aside, **extra})
+                       "places": shown, "aside": set_aside, "items": items, **extra})
 
     for rule in conn.execute("SELECT * FROM todo_rules ORDER BY id").fetchall():
         found = _collection(conn, rule["collection_id"])

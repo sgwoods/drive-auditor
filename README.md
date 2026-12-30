@@ -1,4 +1,4 @@
-# Drive Auditor
+# Drive Auditor (beta)
 
 A private tool for your Mac that shows who can open your Google Drive files, points out the risky ones, and helps you fix them.
 
@@ -9,12 +9,24 @@ A private tool for your Mac that shows who can open your Google Drive files, poi
 - **Keep it private:** what it reads stays on your Mac, apart from encrypted backups in a folder you choose. It starts read-only,
   and Google won't let it change anything until you allow that.
 
-It is in use and still being built. The [roadmap](docs/ROADMAP.md) shows what's next, [privacy and safety](docs/PRIVACY-AND-SAFETY.md)
+It is a beta: in everyday use by its owner, with some parts still to be proven (see [How proven it is](#how-proven-it-is)). The [roadmap](docs/ROADMAP.md) shows what's next and what 1.0 needs, [privacy and safety](docs/PRIVACY-AND-SAFETY.md)
 explains what it can see and how to recover, and [architecture](docs/ARCHITECTURE.md) explains how it works. If you want to change
 the code, start with [AGENTS.md](AGENTS.md).
 
 **New here?** Follow [Getting started](docs/GETTING-STARTED.md), from nothing to your first safe fix, including the Google part. Then read
 [Good patterns](docs/GOOD-PATTERNS.md) for the order to do things in and the mistakes to avoid.
+
+## How proven it is
+
+**Used on a real Drive, for thousands of items:** full and incremental sync, turning off link sharing on files and folders, and removing a person's access. The encrypted
+backup before each change is read back every time.
+
+**Used for real once or twice:** making your own copy of a file.
+
+**Tested only with made-up data so far:** leaving other people's files, **Copy, then remove myself**, **Remove myself**, adding your own account by name, and
+rebuilding a working setup from a backup. Lowering someone to viewing, and the guided plans from start to end, haven't been confirmed on a real Drive either.
+
+Try any of these on one small, unimportant item first.
 
 ## Set up
 
@@ -164,6 +176,29 @@ from what other people own, and how many of their files you have no copy of. Fol
 The mark is a note on this Mac. It deletes, moves and shares nothing, and Drive Auditor can't delete anything. For a folder someone else owns, you can choose
 **Copy, then remove myself** or **Remove myself** there, with the usual preview.
 
+## Your risk score
+
+The left menu shows one number for your sharing, from 0 to 100. Lower is better, and it changes as you fix things. Click it to open **Priority To Do**, where a
+short report shows how many points each problem adds, worst first, and how much fixing it takes off. Click a line to go to its fix. The score is worked out
+from that list, so the two always agree.
+
+| Problem | Adds at most |
+| --- | --- |
+| Anyone with the link can edit | 22 |
+| Private papers open by link | 20 |
+| People you don't trust can open your things | 18 |
+| Addresses no longer in use still have access | 12 |
+| Anyone can find these by searching | 8 |
+| Other open links | 8 |
+| Addresses one letter off someone you trust | 6 |
+| People you haven't marked can edit private papers | 6 |
+
+One item adds a third of a problem's most. 10 items add half, 100 add two thirds, 1,000 add five sixths, and 10,000 or more add all of it. So a few serious things
+still show beside thousands of harmless ones.
+
+It counts only what you can fix here. What other people own, what you set aside, and what is public on purpose are listed beside it instead. It rests on the last sync,
+plus changes made here since. It can go up when you tell the tool more, such as marking someone as untrusted. A zero means nothing on the list is left, not that nothing is shared.
+
 ## Priority To Do
 
 **Priority To Do** has two lists: **What I own** and **Shared with me**. The first shows the sharing problems worth fixing, worst first. After every sync it looks for new ones and marks them as new for a week:
@@ -280,7 +315,7 @@ Click a copy to see its original: who owns it, a link to it, and whether it has 
 open or own. For each one it shows how many of their files you've copied, how many
 files they can still open, and your own mark that the account is closed. Drive Auditor never closes an account itself.
 
-The version and build time are at the bottom of the left menu. The last part of the version is the number of commits, and an old
+The version and build time are at the bottom of the left menu. The last part of the version goes up by one with each release, and an old
 tab says when a newer build has replaced it.
 
 ## Command line
@@ -309,7 +344,7 @@ Run these from `backend/`.
 
 - **macOS Keychain**, service `drive-auditor`: the OAuth client, one sign-in per account, and the backup recovery code.
 - **`~/.drive-auditor/`**: one database per account, your trust levels, groups, collections and fix list, and settings. Only your user can open it.
-- **Your backup folder**: one encrypted file per backup, the newest 30 for each account. They hold file names, people's addresses and your notes, but no file contents or sign-ins.
+- **Your backup folder**: one encrypted file per backup. For each account it keeps the newest 30, and the last one of each day for 60 days. The older daily ones go sooner if an account's backups pass 2 GB. They hold file names, people's addresses and your notes, but no file contents or sign-ins.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 
 Settings are optional, in `~/.drive-auditor/config.json` (make it private with `chmod 600`): `sensitive_words`,
