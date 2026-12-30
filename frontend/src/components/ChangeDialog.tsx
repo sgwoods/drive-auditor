@@ -21,7 +21,7 @@ export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | 
 }
 
 type Skipped = Job["skipped"][number];
-function whyNot({ reason, owner, owned_by_me }: Skipped): string {
+function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "no_copy") return "You don't have your own copy yet. Make one first.";
   if (reason === "yours") return "You own this.";
   if (reason === "already_named") return "You're already on this by name.";
@@ -32,7 +32,8 @@ function whyNot({ reason, owner, owned_by_me }: Skipped): string {
   if (reason === "shortcut") return "A shortcut only points to something somewhere else, so there's nothing in it to copy.";
   if (reason === "no_copying") return "The owner blocks copying, so this can't be saved here. You could ask them for it.";
   if (reason === "not_all_copied") return "Some files inside can't be copied, so you'd stay on this folder.";
-  if (reason === "others") return `${owner ? `${owner} owns this` : "Someone else owns this"}, so its sharing is left alone.`;
+  if (reason === "others" && reach === "above") return `This is a folder above what you ticked, owned by ${owner ?? "someone else"}. The access comes from there, so it stays as it is. For your own files inside, you can move them to a folder of yours in Drive.`;
+  if (reason === "others") return `${reach === "inside" ? "This is inside a folder you ticked. " : ""}${owner ? `${owner} owns this` : "Someone else owns this"}, so its sharing is left alone.`;
   if (reason === "others_folder") return `You own this, but the access comes from ${owner ? `a folder owned by ${owner}` : "someone else's folder"}. That's for them to change.`;
   if (reason === "kept") return "You marked this as public on purpose, or it's inside something you marked.";
   if (reason === "holds_kept") return "Something inside is marked as public on purpose, and would lose its link too.";
@@ -43,6 +44,17 @@ function whyNot({ reason, owner, owned_by_me }: Skipped): string {
   if (owned_by_me) return "Google won't let you change this.";
   return owner ? `Ask ${owner}, who owns it.` : "Only its owner can change it.";
 }
+/** Which things belong to other people, and where they are compared with what was ticked. */
+function Theirs({ items }: { items: Skipped[] }) {
+  const named = (found: Skipped[]) => `${found.slice(0, 3).map((item) => `"${item.name}" (${item.owner ?? "someone else"})`).join(", ")}${found.length > 3 ? ` and ${count(found.length - 3)} more` : ""}`;
+  const above = items.filter((item) => item.reach === "above"), inside = items.filter((item) => item.reach === "inside"), ticked = items.filter((item) => item.reach === "chosen");
+  return <ul className="mt-1 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+    {above.map((item) => <li key={item.file_id}><strong>A folder above:</strong> "{item.name}", owned by {item.owner ?? "someone else"}. {item.picked ? `${plural(item.picked, "item")} you ticked ${item.picked === 1 ? "gets" : "get"} this access from it` : "The access comes from it"}, even if you own what's inside.{" "}
+      <span className="text-mid">Choosing a reason would change the whole folder: {plural(item.count, "item")}, not just what you ticked.</span></li>)}
+    {inside.length > 0 && <li><strong>Inside what you ticked:</strong> {named(inside)}. {inside.length === 1 ? "It's" : "They're"} also shared separately from your folder.</li>}
+    {ticked.length > 0 && <li><strong>Ticked by you:</strong> {named(ticked)}.</li>}</ul>;
+}
+
 /** Folders of other people that give the access being changed. Listed once each, because no run can change what they give. */
 function Held({ folders, who, preview, lowering }: { folders: Skipped[]; who: string[]; preview: boolean; lowering: boolean }) {
   return <section className="mt-3 rounded-md bg-mid-bg p-3 text-mid"><p className="font-medium">{plural(folders.reduce((sum, item) => sum + item.count, 0), "item")} {preview ? "left out" : "were left out"}, because a folder above gives this access</p>
@@ -88,7 +100,7 @@ function Place({ place, preview, few, copying, leaving, adding }: { place: JobPl
         Also applies to {plural(place.below, "item")} inside{!preview && place.below_others > 0 && `, ${count(place.below_others)} owned by other people`}</p>}
       {owners.length > 0 && <p className="mt-0.5 text-xs text-mid [overflow-wrap:anywhere]">Inside, {owners.slice(0, 3).map((item) => `${count(item.count)} owned by ${item.mine ? "you" : item.owner ?? "a shared drive"}`).join(", ")}{owners.length > 3 && ` and ${plural(owners.length - 3, "other owner")}`}</p>}
       {place.people_inside && place.people_inside.length > 0 && <People label="Also on some items inside" people={place.people_inside} few={false} />}
-      {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
+      {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.{!place.owned_by_me && ` That changes the whole folder, which ${place.owner ?? "someone else"} owns, not just what you ticked.`}</p>}
       {preview && !copying && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
       {preview && place.remains && <p className="mt-0.5 text-xs text-mid">They still {roleText[place.remains.role]?.replace(/^can /, "could ")} this afterwards, through "{place.remains.name}", a folder owned by {place.remains.owner ?? "someone else"}.</p>}
       {place.copy_id && <SavedCopy id={place.copy_id} path={place.copy_path} folder={place.copy_folder_id} className="mt-0.5 text-xs" />}
@@ -270,7 +282,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             {plural(job.succeeded, "item")} done of {count(job.total)}{job.failed ? `, ${count(job.failed)} not changed` : ""}. {job.message}</p>}
         {preview && stillOpen > 0 && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid">In {plural(stillOpen, "place")} here, a link, a group or a whole domain stays on. It could still let them in, so close that too if you want them out. "Keeps access" shows which.</p>}
         {askWhy && <fieldset className="mt-3 rounded-md border border-line bg-paper p-3"><legend className="px-1 font-medium">Some of these belong to other people</legend>
-          <p className="text-soft">Their sharing stays as it is, unless one of these is true. Drive Auditor can't tell for sure, so it's your call.</p>
+          <Theirs items={job.skipped.filter((item) => item.reason === "others")} />
+          <p className="mt-2 text-soft">Their sharing stays as it is, unless one of these is true. Drive Auditor can't tell for sure, so it's your call.</p>
           <div className="mt-2 space-y-1">{([[undefined, "None of these. Leave their sharing alone"], ...REASONS] as [OthersReason | undefined, string][]).map(([value, label]) =>
             <label key={label} className="flex items-start gap-2"><input type="radio" name="others" className="mt-1" checked={request!.others_reason === value}
               onChange={() => setRequest({ ...request!, others_reason: value })} />{label}</label>)}</div></fieldset>}

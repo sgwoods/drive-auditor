@@ -689,9 +689,12 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(
         "SELECT i.skip_reason AS reason, f.owner_email AS owner, COALESCE(f.owned_by_me, 0) AS owned_by_me,"
-        " COUNT(DISTINCT i.file_id) AS count, COALESCE(f.id, i.file_id) AS file_id, COALESCE(f.name, i.file_name) AS name"
+        " COUNT(DISTINCT i.file_id) AS count, COUNT(DISTINCT CASE WHEN i.file_id IN (SELECT value FROM json_each(?)) THEN i.file_id END) AS picked,"
+        " COALESCE(f.id, i.file_id) AS file_id, COALESCE(f.name, i.file_name) AS name"
         " FROM job_items i LEFT JOIN files f ON f.id = i.origin_id WHERE i.job_id = ? AND i.action = 'skip'"
-        " GROUP BY COALESCE(i.origin_id, i.file_id), i.skip_reason ORDER BY f.owner_email, 4 DESC", (job_id,))]
+        " GROUP BY COALESCE(i.origin_id, i.file_id), i.skip_reason ORDER BY f.owner_email, 4 DESC", (json.dumps(list(chosen)), job_id))]
+    for item in skipped:
+        item["reach"] = _reach(conn, item["file_id"], chosen) if chosen else None
     others = [dict(row) for row in conn.execute(
         "SELECT COALESCE(f.owner_email, '') AS owner, COUNT(DISTINCT f.id) AS count FROM job_items i JOIN files f ON f.id = i.file_id"
         " WHERE i.job_id = ? AND i.action != 'skip' AND f.owned_by_me = 0 GROUP BY 1 ORDER BY 2 DESC", (job_id,))]

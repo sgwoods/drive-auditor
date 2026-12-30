@@ -105,6 +105,9 @@ Files you own inside **someone else's folder** take on that folder's sharing, an
 time, so the preview leaves those files out and lists each folder once, with who to ask. The other way out is to move your files to a folder of your own
 in Drive.
 
+If some of it belongs to other people, the preview says whether that is a folder above what you ticked, something inside it, or something you ticked. For a
+folder above, confirming a reason changes the whole folder, not just your ticks.
+
 If a sync is running, the preview says so, waits, and opens by itself when the sync ends. The daily sync also starts by itself while Drive Auditor is running.
 
 After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still

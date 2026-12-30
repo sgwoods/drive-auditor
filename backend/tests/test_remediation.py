@@ -1331,3 +1331,19 @@ def test_old_accounts_and_plans_count_only_what_can_be_changed(pats):
     account = old_accounts(pats)[0]
     assert (account["can_open"], account["stuck"]) == (4, 3)
     assert plans._access(pats, "person", PAT, [PAT]) == (1, 3)
+
+
+def test_the_preview_says_where_other_peoples_things_are(synced, drive):
+    """My own file in Lee's folder, my folder with a file of Lee's in it, and a file of Lee's."""
+    drive.add("lees-own", ANYONE, MYSELF, parent="photos", owner=LEE)
+    drive.add("lees-folder", ANYONE, MYSELF, parent=None, owner=LEE, folder=True)
+    for name in ("mine-1", "mine-2", "mine-3"):
+        drive.add(name, parent="lees-folder")
+    drive.direct["trip"].pop("anyoneWithLink", None)
+    full(synced, client=drive)
+    request = {"action": "remove", "link": True, "file_ids": ["mine-1", "mine-2", "photos", "open-theirs"]}
+    shown = remediation.describe(synced, remediation.get_job(synced, remediation.plan(synced, remediation.Request(**request))))
+    assert {one["file_id"]: (one["reach"], one["picked"], one["count"]) for one in shown["skipped"] if one["reason"] == "others"} == {
+        "lees-folder": ("above", 2, 4), "lees-own": ("inside", 0, 1), "open-theirs": ("chosen", 1, 1)}
+    shown = remediation.describe(synced, remediation.get_job(synced, remediation.plan(synced, remediation.Request(**request, others_reason="personal"))))
+    assert {place["file_id"]: place["reach"] for place in shown["places"]} == {"lees-folder": "above", "lees-own": "inside", "open-theirs": "chosen"}

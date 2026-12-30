@@ -112,7 +112,8 @@ export interface Job extends JobSummary {
   places: JobPlace[];
   place_count: number;
   /** One for each place that can't be changed, with how many items it covers. */
-  skipped: { reason: string; file_id: string; name: string; owner: string | null; owned_by_me: number; count: number }[];
+  /** `reach` is where it is, compared with what was ticked. `picked` is how many of the ticked items it holds back. */
+  skipped: { reason: string; file_id: string; name: string; owner: string | null; owned_by_me: number; count: number; picked: number; reach: JobPlace["reach"] | null }[];
   /** Items that would change but belong to someone else. */
   others: { owner: string; count: number }[];
   results: Record<string, number>;
