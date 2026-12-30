@@ -592,6 +592,52 @@ def _reach(conn: sqlite3.Connection, file_id: str, chosen: set[str]) -> str:
     return "above"
 
 
+def _who_else(conn: sqlite3.Connection, job_id: str, places: list[dict[str, Any]]) -> None:
+    """Add to each place its owner's name, who else keeps access to it, and what differs inside it: other owners, and more people."""
+    me = own.load(conn)
+    touched = {(row[0], row[1]) for row in conn.execute(
+        "SELECT file_id, permission_id FROM job_items WHERE job_id = ? AND action != 'skip' AND permission_id IS NOT NULL", (job_id,))}
+    columns = "p.file_id, p.permission_id, p.type, p.role, p.email_address AS email, p.domain, p.display_name AS name"
+    known = {row[0]: bool(row[1]) for row in conn.execute(
+        "SELECT id, permissions_known FROM files WHERE id IN (SELECT value FROM json_each(?))", (json.dumps([place["file_id"] for place in places]),))}
+    on: dict[str, dict[str, sqlite3.Row]] = defaultdict(dict)
+    for row in conn.execute(f"SELECT {columns} FROM permissions p WHERE p.deleted = 0 AND p.role != 'owner' AND p.file_id IN (SELECT value FROM json_each(?))",
+                            (json.dumps(list(known)),)):
+        on[row["file_id"]][row["permission_id"]] = row
+    inside: dict[tuple[str, str], dict[str, tuple[sqlite3.Row, int]]] = defaultdict(dict)
+    for row in conn.execute(f"SELECT b.origin_id, b.permission_id AS changed, {columns} FROM job_items b JOIN permissions p ON p.file_id = b.file_id"
+                            " WHERE b.job_id = ? AND b.action = 'check' AND p.deleted = 0 AND p.role != 'owner'", (job_id,)):
+        if row["permission_id"] in on[row["origin_id"]] or (row["file_id"], row["permission_id"]) in touched:
+            continue
+        found = inside[row["origin_id"], row["changed"]]
+        best, items = found.get(row["permission_id"], (row, 0))
+        found[row["permission_id"]] = (max(best, row, key=lambda one: own.RANK.get(one["role"], 0)), items + 1)
+    owners: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in conn.execute("SELECT b.origin_id, b.permission_id, f.owner_email, f.owned_by_me, COUNT(*) AS count FROM job_items b JOIN files f ON f.id = b.file_id"
+                            " WHERE b.job_id = ? AND b.action = 'check' GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC", (job_id,)):
+        owners[row["origin_id"], row["permission_id"]].append({"owner": row["owner_email"], "mine": bool(row["owned_by_me"]), "count": row["count"]})
+
+    rows = [*(row for found in on.values() for row in found.values()), *(row for found in inside.values() for row, _ in found.values())]
+    emails = {row["email"] for row in rows if row["email"]} | {place["owner"] for place in places if place["owner"]}
+    called = names.best(conn, {email: [email] for email in emails})
+
+    def person(row: sqlite3.Row, items: int = 0) -> dict[str, Any]:
+        return {"id": row["permission_id"], "type": row["type"], "role": row["role"], "email": row["email"], "domain": row["domain"],
+                "name": called.get(row["email"]) or (row["name"] if not row["email"] or row["type"] == "group" else None),
+                "me": me.is_this_account(row["permission_id"], row["email"]), "items": items}
+
+    def ordered(people: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(people, key=lambda one: (one["type"] == "user", not one["me"], -own.RANK.get(one["role"], 0), search.fold(one["name"] or one["email"] or "")))
+
+    for place in places:
+        key = place["file_id"], place["permission_id"]
+        place["owner_name"] = called.get(place["owner"])
+        place["people_known"] = known.get(place["file_id"], False)
+        place["people"] = ordered(person(row) for permission_id, row in on[place["file_id"]].items() if (place["file_id"], permission_id) not in touched)
+        place["people_inside"] = ordered(person(row, items) for row, items in inside[key].values())
+        place["owners_inside"] = [one for one in owners[key] if (one["mine"], one["owner"]) != (bool(place["owned_by_me"]), place["owner"])]
+
+
 def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     """A job as one row for each place it changes, with a count of everything below that follows."""
     job_id = job["id"]
@@ -612,6 +658,8 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     for place in places:
         place.update(saved.get(place["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         place["reach"] = _reach(conn, place["file_id"], chosen)
+    if job["status"] == "dry_run":  # Later, the lists would show today's sharing rather than what was confirmed.
+        _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(
         "SELECT i.skip_reason AS reason, f.owner_email AS owner, COALESCE(f.owned_by_me, 0) AS owned_by_me,"
         " COUNT(DISTINCT i.file_id) AS count, COALESCE(f.id, i.file_id) AS file_id, COALESCE(f.name, i.file_name) AS name"

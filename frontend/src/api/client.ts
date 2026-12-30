@@ -70,6 +70,8 @@ export interface JobSummary {
   started_at: string | null;
   completed_at: string | null;
 }
+/** Someone, or a link, that this change leaves as they are. `items` counts items inside a folder that they can open. */
+export interface JobPerson { id: string; type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null; me: boolean; items: number }
 export interface JobPlace {
   id: number;
   file_id: string;
@@ -94,6 +96,15 @@ export interface JobPlace {
   copy_folder_id: string | null;
   owner: string | null;
   owned_by_me: number;
+  /** Only on a preview. */
+  owner_name?: string | null;
+  /** False when Google hides who is on it. */
+  people_known?: boolean;
+  people?: JobPerson[];
+  /** On something inside, but not on the folder itself. */
+  people_inside?: JobPerson[];
+  /** Where the owner isn't the folder's owner. */
+  owners_inside?: { owner: string | null; mine: boolean; count: number }[];
 }
 export interface Job extends JobSummary {
   places: JobPlace[];

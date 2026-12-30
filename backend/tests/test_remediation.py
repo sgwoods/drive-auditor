@@ -1229,3 +1229,38 @@ def test_adding_yourself_checks_drive_first(synced, drive):
     run(synced, drive, job_id)
     assert drive.changed == []
     assert statuses(synced, job_id) == {"named": "skipped", "locked": "skipped", "crash": "succeeded", "refused": "failed"}
+
+
+# Who else is on it
+
+def test_a_preview_shows_the_owner_and_who_keeps_access(synced, drive):
+    def shown(request):
+        return {place["file_id"]: place for place in remediation.describe(synced, remediation.get_job(synced, remediation.plan(synced, request)))["places"]}
+
+    def on(place, part="people"):
+        return [(one["email"] or one["type"], one["role"]) for one in place[part]]
+
+    drive.direct["beach"][KIM["id"]] = dict(KIM)
+    full(synced, client=drive)
+    trip = shown(link_off("trip"))["trip"]
+    assert trip["owned_by_me"] and trip["people_known"] and on(trip) == [("sam@partner.example", "writer")]
+    assert on(trip, "people_inside") == [("kim@friend.example", "reader")] and trip["people_inside"][0]["items"] == 1
+    assert trip["owners_inside"] == [{"owner": LEE, "mine": False, "count": 1}]
+    letter = shown(Request("remove", emails=["sam@partner.example"], file_ids=["letter", "trip"]))
+    assert on(letter["letter"]) == [("kim@friend.example", "reader")]
+    assert on(letter["trip"]) == [("anyone", "reader")]  # The link stays, and that matters.
+    theirs = shown(Request("remove", link=True, file_ids=["open-theirs"], others_reason="personal"))["open-theirs"]
+    assert theirs["owner"] == LEE and [(one["me"], one["role"]) for one in theirs["people"]] == [(True, "writer"), (False, "writer")]
+
+
+def test_a_hidden_list_is_not_shown_as_nobody(synced):
+    job_id = remediation.plan(synced, Request("remove", emails=["kim@friend.example"], file_ids=["letter"]))
+    synced.execute("UPDATE files SET permissions_known = 0 WHERE id = 'letter'")
+    assert not remediation.describe(synced, remediation.get_job(synced, job_id))["places"][0]["people_known"]
+
+
+def test_a_finished_change_does_not_show_todays_sharing_as_its_own(synced, drive):
+    job_id = remediation.plan(synced, Request("remove", emails=["kim@friend.example"], file_ids=["letter"]))
+    run(synced, drive, job_id)
+    place, = remediation.describe(synced, remediation.get_job(synced, job_id))["places"]
+    assert "people" not in place

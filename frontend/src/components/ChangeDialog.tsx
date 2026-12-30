@@ -1,8 +1,8 @@
 import { CornerDownRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type ChangeRequest, type Job, type OthersReason, type JobPlace, type JobSummary, type Profile } from "../api/client";
+import { api, type ChangeRequest, type Job, type OthersReason, type JobPerson, type JobPlace, type JobSummary, type Profile } from "../api/client";
 import { size } from "../lib/preview";
-import { ago, count, folderOf, plural, roleText } from "../lib/format";
+import { ago, count, folderOf, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
 import { SavedCopy } from "./SavedCopy";
@@ -48,15 +48,33 @@ const REASONS: [OthersReason, string][] = [["personal", "It has something person
 const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed",
   removed_via_parent: "Done", changed_via_parent: "Done" };
 
-function Place({ place, preview, copying, leaving, adding }: { place: JobPlace; preview: boolean; copying: boolean; leaving: boolean; adding: boolean }) {
+const called = (person: JobPerson) => person.me ? "You" : person.name ?? who(person);
+
+/** One line of names, which opens to show each address and what they can do. */
+function People({ label, people, few }: { label: string; people: JobPerson[]; few: boolean }) {
+  const [open, setOpen] = useState(few && people.length <= 6);
+  const names = people.slice(0, 3).map(called).join(", ");
+  return <div className="mt-0.5 text-xs [overflow-wrap:anywhere]"><button type="button" className="text-left hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <span className="text-soft">{label}:</span> {open ? plural(people.length, people.some((person) => person.type !== "user") ? "entry" : "person", people.some((person) => person.type !== "user") ? "entries" : "people") : `${names}${people.length > 3 ? ` and ${count(people.length - 3)} more` : ""}`}{" "}
+    <span className="text-accent">{open ? "Hide" : "Show"}</span></button>
+    {open && <ul className="mt-0.5 space-y-0.5 border-l border-line pl-2">{people.map((person) => <li key={person.id}>{called(person)}
+      <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {roleText[person.role]}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
+}
+
+function Place({ place, preview, few, copying, leaving, adding }: { place: JobPlace; preview: boolean; few: boolean; copying: boolean; leaving: boolean; adding: boolean }) {
+  const owners = place.owners_inside ?? [];
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
     <div className="min-w-0 flex-1">
       <p className="font-medium [overflow-wrap:anywhere]">{place.name}</p>
       <p className="text-xs text-soft [overflow-wrap:anywhere]">{folderOf(place.path)}</p>
-      {!place.owned_by_me && !copying && <p className="text-xs text-mid [overflow-wrap:anywhere]">Owned by {place.owner ?? "a shared drive"}</p>}
+      <p className={`text-xs [overflow-wrap:anywhere] ${place.owned_by_me || copying ? "text-soft" : "text-mid"}`}>Owned by {place.owned_by_me ? "you" : place.owner_name ? `${place.owner_name} (${place.owner})` : place.owner ?? "a shared drive"}</p>
+      {place.people && (place.people.length ? <People label={copying || leaving || adding ? "Shared with" : "Keeps access"} people={place.people} few={few} />
+        : <p className="mt-0.5 text-xs text-soft">{place.people_known ? copying || leaving || adding ? "Google shows nobody else on this." : "Nobody else is on this." : "Google doesn't show you who else is on this."}</p>)}
       {place.below > 0 && <p className="mt-0.5 flex items-center gap-1 text-xs"><CornerDownRight size={12} aria-hidden />
-        Also applies to {plural(place.below, "item")} inside{place.below_others > 0 && `, ${count(place.below_others)} owned by other people`}</p>}
+        Also applies to {plural(place.below, "item")} inside{!preview && place.below_others > 0 && `, ${count(place.below_others)} owned by other people`}</p>}
+      {owners.length > 0 && <p className="mt-0.5 text-xs text-mid [overflow-wrap:anywhere]">Inside, {owners.slice(0, 3).map((item) => `${count(item.count)} owned by ${item.mine ? "you" : item.owner ?? "a shared drive"}`).join(", ")}{owners.length > 3 && ` and ${plural(owners.length - 3, "other owner")}`}</p>}
+      {place.people_inside && place.people_inside.length > 0 && <People label="Also on some items inside" people={place.people_inside} few={false} />}
       {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
       {preview && !copying && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
       {place.copy_id && <SavedCopy id={place.copy_id} path={place.copy_path} folder={place.copy_folder_id} className="mt-0.5 text-xs" />}
@@ -224,8 +242,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           their own access. {!job.others_reason ? `These files are inside your folders. ${job.link ? "The public link on your folders" : "The people you're changing"} would ${job.new_role
             ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
             : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
-        {job.places.length > 0 && <ul className="mt-3 max-h-72 overflow-y-auto rounded-md border border-line">
-          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
+        {job.places.length > 0 && <ul className="mt-3 max-h-96 overflow-y-auto rounded-md border border-line">
+          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{job.problems.map((item, at) => <li key={at} className="[overflow-wrap:anywhere]">

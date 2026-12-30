@@ -96,7 +96,8 @@ Do these once, before the first change:
    access, to make copies in your archive folder, and to take you off a share or add you by name if you ask, after you confirm. **Go back to read-only** is in the left menu.
 
 Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
-and who to ask. Sharing on things other people own stays as it is, unless you confirm a reason (see "Things other people own" below). Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
+and who to ask. Each place in it names the owner and everyone who keeps access, including a link that stays on. For a folder, it also says when items inside
+belong to someone else or are shared with more people. If Google hides who else is on something, the preview says that instead. Sharing on things other people own stays as it is, unless you confirm a reason (see "Things other people own" below). Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
 than the item you chose. After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
