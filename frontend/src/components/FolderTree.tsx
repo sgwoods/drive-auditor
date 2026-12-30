@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Folder } from "../api/client";
 import { useData } from "../lib/data";
+import { Flag } from "./Flag";
 import { count, plural } from "../lib/format";
 
 function Branch({ folder, current, trail, onOpen, level }: {
@@ -32,6 +33,7 @@ function Branch({ folder, current, trail, onOpen, level }: {
         {!!folder.anyone_count && <span className="ml-auto rounded bg-mid-bg px-1.5 text-xs tabular-nums text-mid">
           {count(folder.anyone_count)}</span>}
       </button>
+      {level > 0 && <Flag id={folder.id} />}
     </div>
     {open && canOpen && state.error && <p className="px-6 py-1 text-high">{state.error}</p>}
     {open && canOpen && state.data && <ul>{state.data.map((child) => <Branch key={child.id} folder={child}

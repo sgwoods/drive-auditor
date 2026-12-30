@@ -1347,3 +1347,54 @@ def test_the_preview_says_where_other_peoples_things_are(synced, drive):
         "lees-folder": ("above", 2, 4), "lees-own": ("inside", 0, 1), "open-theirs": ("chosen", 1, 1)}
     shown = remediation.describe(synced, remediation.get_job(synced, remediation.plan(synced, remediation.Request(**request, others_reason="personal"))))
     assert {place["file_id"]: place["reach"] for place in shown["places"]} == {"lees-folder": "above", "lees-own": "inside", "open-theirs": "chosen"}
+
+
+def test_a_job_still_opens_after_the_folder_above_is_gone(pats, drive):
+    shown, _, _ = preview(pats, emails=["kim@friend.example"], owned_only=True)
+    assert any(place["remains"] for place in shown["places"])
+    run(pats, drive, shown["id"])
+    del drive.items["pats-folder"]
+    for name in ("plan-a", "plan-b", "plan-c"):
+        drive.items[name]["parent"] = "root"
+    full(pats, client=drive)
+    later = remediation.describe(pats, remediation.get_job(pats, shown["id"]))
+    assert "plan-c" in {place["file_id"] for place in later["places"]} and not any(place["remains"] for place in later["places"])
+
+
+# Warnings on rows, and what the owner is probably finished with
+
+def untrust(conn, value, match_type="email"):  # noqa: F811
+    conn.execute("INSERT INTO trusted_identities (match_type, value, label, level, created_at) VALUES (?, ?, '', 'untrusted', ?)", (match_type, value, NOW))
+
+
+def test_flags_say_what_is_wrong_on_an_item_and_inside_it(synced):
+    from app import marks
+    before = marks.describe(synced, ["trip", "photos", "letter", "ticket", "shared"])
+    assert "letter" not in before  # Kim and Sam simply haven't been marked, which is no warning by itself.
+    assert (before["trip"]["level"], before["trip"]["here"]["link"], before["trip"]["inside"]["link_edits"]) == ("high", "view", 1)
+    assert (before["photos"]["level"], before["photos"]["here"]["unmarked"], before["photos"]["inside"]["links"]) == ("mid", 1, 1)
+    untrust(synced, "sam@partner.example")
+    untrust(synced, "other.example", "domain")
+    after = marks.describe(synced, ["trip", "photos", "letter", "shared"])
+    assert after["letter"]["level"] == "high" and after["letter"]["here"]["people"] == [{"who": "sam@partner.example", "name": None, "edits": True}]
+    assert (after["trip"]["inside"]["owned"], after["trip"]["inside"]["owners"][0]["who"]) == (1, LEE)
+    assert after["shared"]["here"]["owner"]["who"] == LEE and after["photos"]["here"]["unmarked"] == 0
+
+
+def test_a_link_kept_on_purpose_is_not_flagged(synced):
+    from app import marks
+    synced.execute("INSERT INTO kept_public VALUES ('trip', ?)", (NOW,))
+    assert marks.describe(synced, ["trip", "photos", "beach"]) == {}
+
+
+def test_what_is_finished_with_shows_what_is_mine_inside(synced, drive):
+    from app import marks, todo
+    synced.executemany("INSERT INTO finished VALUES (?, ?)", [(each, NOW) for each in ("trip", "photos", "shared", "left-long-ago")])
+    found = marks.finished(synced, None, todo.FAMILY)
+    rows = {row["id"]: row for row in found["items"]}
+    assert found["gone"] == ["left-long-ago"]
+    assert (rows["trip"]["mine"], rows["trip"]["others"], rows["trip"]["to_copy"]) == (4, 1, 1)
+    assert (rows["shared"]["mine"], rows["shared"]["owned_by_me"], rows["shared"]["others"]) == (1, False, 0)
+    assert rows["photos"]["in_marked"] == "trip" and rows["trip"]["in_marked"] is None
+    assert [marks.describe(synced, [each])[each]["finished"] for each in ("trip", "beach")] == ["self", "above"]
+    assert {row["id"] for row in marks.finished(synced, {"beach"}, todo.FAMILY)["items"]} == {"trip", "photos"}

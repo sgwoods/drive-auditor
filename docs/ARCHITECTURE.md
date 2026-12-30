@@ -30,6 +30,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
 | `own.py` | Which access is the owner's own, by Google account id, so it's never taken away |
 | `private_words.py` | The words in names that suggest something is private, and how they are matched. A new list is applied when the database is next opened, without a sync |
+| `marks.py` | Why a row gets a warning flag, and what is marked as finished with. It never changes Drive |
 | `todo.py` | The Priority To Do list: finds problems in the local copy, notes when each share was first seen, and names a fix. `shared` sorts what other people own. It never changes Drive |
 | `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |

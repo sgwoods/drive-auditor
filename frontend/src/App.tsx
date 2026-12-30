@@ -1,4 +1,4 @@
-import { Archive, Copy, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, Users, Wrench } from "lucide-react";
+import { Archive, Copy, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, PackageCheck, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
@@ -7,9 +7,11 @@ import { ChangeDialog } from "./components/ChangeDialog";
 import { FileDrawer } from "./components/FileDrawer";
 import { Message } from "./components/ui";
 import { SharedContext } from "./lib/data";
+import { MarksProvider } from "./lib/marks";
 import { href, useRoute } from "./lib/route";
 import { Collections } from "./pages/Collections";
 import { Files } from "./pages/Files";
+import { Finished } from "./pages/Finished";
 import { FixList } from "./pages/FixList";
 import { Folders } from "./pages/Folders";
 import { History } from "./pages/History";
@@ -33,6 +35,7 @@ const PAGES = {
   plans: { title: "Plans", icon: ListChecks, view: Plans },
   links: { title: "Links", icon: Link2, view: Links },
   fix: { title: "Fix list", icon: Wrench, view: FixList },
+  finished: { title: "Finished with", icon: PackageCheck, view: Finished },
   old: { title: "Old accounts", icon: Archive, view: OldAccounts },
   copies: { title: "My copies", icon: Copy, view: MyCopies },
   history: { title: "History", icon: HistoryIcon, view: History },
@@ -114,7 +117,7 @@ export function App() {
     <AddAccount notify={notify} onCancel={profile ? () => setAdding(false) : undefined}
       onDone={(added) => { void load().then(() => choose(added)); }} />{toast}</main>;
 
-  return <SharedContext.Provider value={shared}>
+  return <SharedContext.Provider value={shared}><MarksProvider>
     <div className="md:grid md:min-h-dvh md:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="flex flex-col border-b border-line bg-card p-4 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:border-b-0 md:border-r">
         <p className="mb-4 text-base font-semibold tracking-tight">Drive Auditor</p>
@@ -140,5 +143,5 @@ export function App() {
     {changing && <ChangeDialog key={JSON.stringify(changing)} {...changing} profile={profile} onAllow={() => signIn(true)}
       onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} onBusy={() => void load()} />}
     {toast}
-  </SharedContext.Provider>;
+  </MarksProvider></SharedContext.Provider>;
 }

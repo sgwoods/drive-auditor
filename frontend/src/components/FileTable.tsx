@@ -5,6 +5,7 @@ import type { DriveFile, Page, Params } from "../api/client";
 import { useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
+import { FinishedTag, Flag } from "./Flag";
 import { FileIcon } from "./FileIcon";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
@@ -50,11 +51,11 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
         <div className="min-w-0">
           {file.is_folder && !onOpenFolder ? <ItemName id={file.id} name={file.name} mime={file.mime_type} isFolder
             open={expanded === file.id} onToggle={() => setExpanded(expanded === file.id ? undefined : file.id)} />
-          : <button type="button" className="block max-w-full truncate text-left font-medium hover:underline" title={file.name}
+          : <span className="flex min-w-0 items-center gap-1"><button type="button" className="block min-w-0 truncate text-left font-medium hover:underline" title={file.name}
             onClick={(event) => {
               event.stopPropagation();
               if (file.is_folder && onOpenFolder) onOpenFolder(file.id); else openFile(file.id);
-            }}>{file.name}</button>}
+            }}>{file.name}</button><Flag id={file.id} /><FinishedTag id={file.id} /></span>}
           {showFolder && <span className="block truncate text-xs text-soft" title={file.path}>{folderOf(file.path)}</span>}
           {file.copy_id && <span className="block text-xs text-accent">You have your own copy</span>}
           {file.copy_of !== null && <span className="block truncate text-xs text-accent" title={file.copy_of}>Your copy{file.copy_of && ` of a file owned by ${file.copy_of}`}</span>}

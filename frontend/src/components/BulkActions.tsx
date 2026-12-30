@@ -1,4 +1,4 @@
-import { Wrench } from "lucide-react";
+import { PackageCheck, Wrench } from "lucide-react";
 import { useState } from "react";
 import { api, type ChangeRequest, type Collection } from "../api/client";
 import { useData, useShared } from "../lib/data";
@@ -49,6 +49,8 @@ export function BulkActions({ ids, whose, collection, stopLink = !whose, skipOwn
         {collections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
     <Button disabled={busy} onClick={() => send("/fix-list", (part) => ({ items: part.map((value) => ({ kind: "file", value })) }), `Added ${items} to your fix list.`)}>
       <Wrench size={14} />Add to fix list</Button>
+    <Button disabled={busy} title="A note that you probably don't need these any more. Nothing changes in Drive." onClick={() => send("/finished", (part) => ({ ids: part, finished: true }), `Marked ${items} as probably finished with. Nothing changed in Drive.`)}>
+      <PackageCheck size={14} />Mark finished with</Button>
     <Button kind="quiet" onClick={onDone}>Clear</Button>
   </>;
 }

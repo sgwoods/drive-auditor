@@ -1,11 +1,13 @@
-import { ExternalLink, FolderOpen, Globe, RefreshCw, Wrench, X } from "lucide-react";
+import { ExternalLink, FolderOpen, Globe, PackageCheck, RefreshCw, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
 import { ago, date, folderOf, kindOf, reasonText, roleText, who, yourAccess } from "../lib/format";
+import { useMark } from "../lib/marks";
 import { previewUrl, size } from "../lib/preview";
 import { href } from "../lib/route";
 import { ActionButton, Planned } from "./Actions";
+import { Reasons } from "./Flag";
 import { OriginalFile } from "./OriginalFile";
 import { SavedCopy } from "./SavedCopy";
 import { Preview } from "./Preview";
@@ -46,6 +48,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
     return () => window.removeEventListener("focus", back);
   }, [check]);
   const file = state.data;
+  const mark = useMark(id);
   return <dialog ref={panel} aria-label="File details" onCancel={(event) => { event.preventDefault(); onClose(); }}
     onClick={(event) => event.target === panel.current && onClose()}
     className="ml-auto mr-0 mt-0 h-dvh max-h-dvh w-full max-w-xl border-l border-line bg-card text-ink backdrop:bg-black/40">
@@ -64,12 +67,16 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
           <a href={href("folders", { folder: file.is_folder ? file.id : file.breadcrumbs.at(-1)?.id })}
             className="inline-flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 font-medium hover:bg-hover">
             <FolderOpen size={15} />Show folder</a>
+          {mark?.finished !== "above" && <Button title="Only a note on your Mac. Nothing changes in Drive." onClick={() => change("/finished", "POST", { ids: [file.id], finished: !mark?.finished },
+            mark?.finished ? "No longer marked as finished with." : "Marked as probably finished with. Nothing changed in Drive.")}><PackageCheck size={15} />{mark?.finished ? "Not finished with" : "Mark finished with"}</Button>}
         </div>
         <p className="mt-3 flex flex-wrap items-center gap-2 text-soft"><span aria-live="polite">{checking ? "Checking Drive…" : `Last checked against Drive ${ago(file.checked_at)}.`}</span>
           <Button kind="quiet" className="py-1" disabled={checking} title="Reads this one from Drive again. Changes nothing there." onClick={() => check(false)}>
             <RefreshCw size={14} />Refresh</Button></p>
-        {previewUrl(file, account) && <div className="mt-4"><Preview file={file} className="h-80" />
-          <p className="mt-1.5 text-xs text-soft">Shown by Google with your browser's sign-in. If it's blank or asks for access,
+        {mark?.finished && <p className="mt-2 text-soft">{mark.finished === "self" ? "You marked this" : "It's inside a folder you marked"} as probably finished with. <a className="text-accent hover:underline" href={href("finished")}>See the list</a></p>}
+        {mark?.level && <div className={`mt-3 rounded-md p-3 ${mark.level === "high" ? "bg-high-bg text-high" : "bg-mid-bg text-mid"}`}><Reasons mark={mark} /></div>}
+        {previewUrl(file, account) && <div className="mt-4"><Preview file={file} className="h-80" grows />
+          <p className="mt-1.5 text-xs text-soft">Click the preview to see it larger. It's shown by Google with your browser's sign-in. If it's blank or asks for access,
             use Open in Drive.</p></div>}
 
         <h3 className="mb-2 mt-6 font-semibold">Actions</h3>

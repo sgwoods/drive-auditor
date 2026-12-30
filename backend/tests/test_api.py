@@ -214,7 +214,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
         "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge", "/api/groups/{group_id}/family",
         "/api/fix-list", "/api/fix-list/{item_id}",
-        "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/notices",
+        "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/finished", "/api/marks", "/api/notices",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items",
@@ -1088,3 +1088,16 @@ def test_a_preview_says_what_it_is_waiting_for(api, monkeypatch):
 def test_the_preview_before_the_newest_is_kept(api):
     first, second, third = (api.post("/api/jobs/plan", json={"action": "remove", "emails": ["sam@partner.example"]}).json()["id"] for _ in range(3))
     assert [api.get(f"/api/jobs/{job}").status_code for job in (first, second, third)] == [404, 200, 200]
+
+
+def test_finished_with_is_only_a_note(api, drive):
+    files = api.get("/api/files").json()["items"]
+    one = files[0]["id"]
+    assert api.post("/api/finished", json={"ids": [one, "nowhere"], "finished": True}).status_code == 404
+    assert api.get("/api/finished").json() == {"items": [], "gone": []}
+    assert api.post("/api/finished", json={"ids": [one], "finished": True}).status_code == 204
+    assert [row["id"] for row in api.get("/api/finished").json()["items"]] == [one]
+    assert one in {row["id"] for row in api.get("/api/files", params={"search": "is:finished"}).json()["items"]}
+    assert api.post("/api/marks", json={"ids": [one]}).json()[one]["finished"] == "self"
+    assert api.post("/api/finished", json={"ids": [one], "finished": False}).status_code == 204
+    assert api.get("/api/finished").json()["items"] == []

@@ -569,3 +569,20 @@ export interface Plan {
   steps: PlanStep[];
   finished: boolean;
 }
+
+/** What to warn about on a row, and whether you're probably finished with it. */
+export interface Mark {
+  finished: "self" | "above" | null;
+  level: "high" | "mid" | null;
+  here: { owner: Named | null; people: (Named & { edits: boolean })[]; people_total: number; link: "edit" | "view" | null; private: boolean; unmarked: number } | null;
+  inside: { owned: number; owners: (Named & { count: number })[]; owners_total: number; reached: number; edited: number; people: (Named & { count: number })[]; people_total: number;
+    links: number; link_edits: number; private: number } | null;
+}
+interface Named { who: string; name: string | null }
+
+export interface FinishedItem {
+  id: string; name: string; path: string; mime_type: string; is_folder: boolean; owned_by_me: boolean; owner_email: string | null;
+  /** Items inside, at any depth. */
+  mine: number; mine_size: number; others: number; to_copy: number;
+  in_marked: string | null; household: boolean; has_copy: boolean; inside_match: boolean;
+}

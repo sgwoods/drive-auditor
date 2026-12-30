@@ -166,6 +166,13 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 **In the tool:** the preview for a change names each folder where this happens.  
 **Watch out:** moving a file out also ends the access of everyone who only had it through that folder.
 
+### P24. Check what's yours before you let a folder go
+
+**Do:** mark old folders as finished with, then look at what you own inside each one before you leave or clear it.  
+**Why:** a folder that looks like someone else's can hold the only copy of something of yours, several levels down.  
+**In the tool:** **Mark finished with** in any list, then **Finished with** in the left menu.  
+**Watch out:** the mark changes nothing in Drive, so an open link on the folder stays open until you close it.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

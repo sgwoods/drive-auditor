@@ -10,7 +10,7 @@ import { useRoute } from "../lib/route";
 
 const SHARING: [string, string][] = [
   ["is:public-edit", "Anyone can edit"], ["is:public", "Anyone with the link"], ["is:external", "Shared outside"],
-  ["is:closed", "Closed accounts"], ["is:old-account", "Old accounts"], ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"],
+  ["is:closed", "Closed accounts"], ["is:old-account", "Old accounts"], ["is:untrusted", "Untrusted people"], ["is:finished", "Finished with"], ["is:mine", "Owned by me"], ["is:not-mine", "Owned by others"],
 ];
 const TYPES: [string, string][] = [
   ["type:folder", "Folders"], ["type:document", "Documents"], ["type:spreadsheet", "Spreadsheets"],
@@ -23,7 +23,7 @@ const COMMANDS: [string, string][] = [
   ["group:family", "Shared with or owned by anyone in one of your groups"],
   ['in:"folder name"', "In a folder, or anywhere below it"], ["type:image", "One type of file"],
   ["word:art", "A whole word in the name, so not party"],
-  ["is:public", "Open to anyone with the link"], ["is:on-purpose", "Marked as public on purpose"], ["is:unknown", "Google doesn't show the sharing"],
+  ["is:public", "Open to anyone with the link"], ["is:on-purpose", "Marked as public on purpose"], ["is:untrusted", "Owned by or shared with someone untrusted"], ["is:finished", "Probably finished with, or inside such a folder"], ["is:unknown", "Google doesn't show the sharing"],
   ["-is:mine", "A minus sign leaves something out"],
 ];
 const words = (text: string): string[] => text.match(/(?:[^\s"]|"[^"]*")+/g) ?? [];

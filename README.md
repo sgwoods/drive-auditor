@@ -78,8 +78,13 @@ edit a file, its risk score goes up by 20. For someone mostly trusted it goes up
 they can only view. A person's own level counts before their domain's. Marking someone changes nothing in Drive. What an untrusted person
 can still open is listed first on **Priority To Do**, and `is:untrusted` finds it in Files. Groups only help you filter and don't affect the score.
 
+A flag beside a name means something about its sharing needs a look. Rest the mouse on it, click it, or reach it with the Tab key to see why. A filled flag is about
+that item, and an outline is only about something inside the folder. Red means an untrusted owner or person, a link that lets anyone edit, or a private
+paper open by link. Amber means any other open link. Items you marked as public on purpose aren't flagged for their link. People you haven't marked never raise a flag by themselves, because
+that would flag nearly everything. History and change previews don't show flags.
+
 Rest the mouse on a file for a quick look, or click it for its details and a preview. Google shows the preview in your
-browser with your own Google sign-in, so Drive Auditor never receives or stores what's in the file. Previews may count as a view
+browser with your own Google sign-in. Click the preview in the details to fill the window with it, or choose **New tab**. Drive Auditor never receives or stores what's in the file. Previews may count as a view
 in Drive. For that reason, files owned by a work or school account only show one when you ask, and previews on hover are off
 until you tick **Preview files on hover**. A browser that blocks third-party cookies, such as Safari, may show a sign-in
 message instead.
@@ -144,6 +149,15 @@ Lists about other people also show how you get in, such as **You: owner** or **Y
 a link or a group, **Add me by name** adds your own account, so turning the link off won't lock you out. It can't add anyone else.
 
 **People** lists your own addresses. If you have a second Google account, open its address there and choose **This is one of my own addresses**.
+
+## Finished with
+
+Tick folders or files in a list and choose **Mark finished with** when you probably don't need them any more. The same button is in an item's details. **Finished with** in the left menu
+lists them, and `is:finished` finds them in Files, with everything inside marked folders. For each folder it counts what you own inside, at any depth, apart
+from what other people own, and how many of their files you have no copy of. Folders with nothing of yours inside come first.
+
+The mark is a note on this Mac. It deletes, moves and shares nothing, and Drive Auditor can't delete anything. For a folder someone else owns, you can choose
+**Copy, then remove myself** or **Remove myself** there, with the usual preview.
 
 ## Priority To Do
 

@@ -1,5 +1,6 @@
 import type { OwnCopy, Page } from "../api/client";
 import { ActionButton } from "../components/Actions";
+import { Flag } from "../components/Flag";
 import { FileIcon } from "../components/FileIcon";
 import { inDrive, SavedCopy } from "../components/SavedCopy";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox, Tabs } from "../components/ui";
@@ -45,7 +46,7 @@ export function MyCopies() {
           <input type="checkbox" className="mt-1" aria-label={`Select ${copy.name}`} disabled={!copy.can_leave} checked={copy.can_leave && picked.ids.has(copy.id)}
             onChange={() => picked.toggle(copy.id)} />
           <span className="mt-0.5"><FileIcon mime={copy.mime_type ?? ""} /></span>
-          <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{copy.name}</p>
+          <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{copy.name} {copy.copy_there && <Flag id={copy.copy_id} />}</p>
             <p className="text-xs text-soft [overflow-wrap:anywhere]">Owned by {copy.owner_name ? `${copy.owner_name} (${copy.owner})` : copy.owner ?? "someone else"}{copy.path && `. Was in ${folderOf(copy.path)}`}</p>
             <p className="mt-0.5 text-xs"><Original copy={copy} /></p>
             {copy.copy_there ? <SavedCopy id={copy.copy_id} path={copy.copy_path} folder={copy.copy_folder_id} className="mt-1.5 text-xs" />

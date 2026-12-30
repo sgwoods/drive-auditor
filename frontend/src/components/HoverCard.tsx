@@ -58,7 +58,9 @@ export function HoverCard({ id, className = "", children }: { id: string; classN
     }), 400);
   }
   const leave = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setAt(undefined), 200); };
-  return <div className={className} onPointerEnter={enter} onPointerLeave={leave} onPointerDown={close}>
+  return <div className={className} onPointerEnter={enter} onPointerLeave={leave} onPointerDown={close}
+    // A flag has its own card, so the two never open together.
+    onPointerOver={(event) => { if ((event.target as Element).closest("[data-no-card]")) close(); }}>
     {children}
     {at && createPortal(<div style={{ ...at, width: WIDTH, maxHeight: "calc(100dvh - 16px)" }} onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}

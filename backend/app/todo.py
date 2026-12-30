@@ -279,9 +279,9 @@ def _from_untrusted(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return found
 
 
-def _family() -> str:
-    members = "SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id WHERE g.family = 1 AND m.match_type"
-    return (f"(COALESCE(f.owner_email, '') IN ({members} = 'email') OR substr(f.owner_email, instr(f.owner_email, '@') + 1) IN ({members} = 'domain'))")
+_MEMBERS = "SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id WHERE g.family = 1 AND m.match_type"
+# Whether the owner of `f` is in a group that counts as family.
+FAMILY = (f"(COALESCE(f.owner_email, '') IN ({_MEMBERS} = 'email') OR substr(f.owner_email, instr(f.owner_email, '@') + 1) IN ({_MEMBERS} = 'domain'))")
 
 
 def shared(conn: sqlite3.Connection, now: str | None = None, text: str = "", case: str | None = None) -> list[dict[str, Any]]:
@@ -310,7 +310,7 @@ def shared(conn: sqlite3.Connection, now: str | None = None, text: str = "", cas
         return []
     chosen = json.dumps(list(candidates))
     about = {row["id"]: row for row in conn.execute(
-        f"SELECT f.id, f.owner_display_name, f.web_view_link, f.drive_id, f.is_folder, {copies.HAS_COPY} AS has_copy, {_family()} AS family,"
+        f"SELECT f.id, f.owner_display_name, f.web_view_link, f.drive_id, f.is_folder, {copies.HAS_COPY} AS has_copy, {FAMILY} AS family,"
         " (SELECT t.level FROM trusted_identities t WHERE t.match_type = 'email' AND t.value = f.owner_email) AS level"
         " FROM files f WHERE f.id IN (SELECT value FROM json_each(?))", (chosen,))}
     standing = {row["id"]: copies.why_named_on(row) for row in copies.named_on(conn, list(candidates))}

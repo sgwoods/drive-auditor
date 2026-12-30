@@ -62,6 +62,8 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Whose files | Everywhere, or a folder | Also `owned_only`: only where the access starts on something the owner owns | Other people's files can be left as they are. |
 | Past access | `audit_log` | Also listed by person, with names kept in `person_names` | The owner wants to know later who was on what. |
 | Public on purpose | Not covered | `kept_public`. Plans that change links skip marked items, everything inside them, and any folder link they depend on | Bulk clean-up needs a way to leave some things public. |
+| Finished with | Not covered | `finished`, with `/api/finished`. A local mark, with counts of what the owner has inside each folder | The owner wants to find old folders to clear without losing anything of their own in them. |
+| Warning flags | Not covered | `marks.py` and `POST /api/marks`, which only reads. The page asks for all rows on screen at once | Lists open without waiting for the flags. Unmarked people don't raise one, because nearly every item would have it. |
 | Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
 | Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves | |
 

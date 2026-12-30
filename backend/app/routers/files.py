@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import collections, queries, sync
+from .. import collections, marks, queries, sync, todo
 from ..auth import now_utc
 from ..drive_client import DriveError, ReauthRequired
 from ..deps import Reader, Slug, prepare, writer
@@ -129,6 +130,39 @@ def keep_public(body: Kept, slug: Slug) -> None:
                 conn.execute("INSERT OR IGNORE INTO kept_public (file_id, created_at) VALUES (?, ?)", (file_id, now_utc()))
             else:
                 raise HTTPException(404, "This file is not in the last sync.")
+
+
+class Finished(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=5000)
+    finished: bool
+
+
+@router.post("/finished", status_code=204)
+def mark_finished(body: Finished, slug: Slug) -> None:
+    """A local note that these are probably no longer needed. It deletes, moves and shares nothing."""
+    with writer(slug) as conn:
+        if not body.finished:
+            conn.executemany("DELETE FROM finished WHERE file_id = ?", [(file_id,) for file_id in body.ids])
+            return
+        there = {row[0] for row in conn.execute("SELECT id FROM files WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(body.ids),))}
+        if there != set(body.ids):
+            raise HTTPException(404, "Some of these are not in the last sync.")
+        conn.executemany("INSERT OR IGNORE INTO finished (file_id, created_at) VALUES (?, ?)", [(file_id, now_utc()) for file_id in body.ids])
+
+
+@router.get("/finished")
+def finished(conn: Reader, search: Search = "") -> dict[str, Any]:
+    return marks.finished(conn, queries.matching(conn, search), todo.FAMILY)
+
+
+class Items(BaseModel):
+    ids: list[str] = Field(max_length=1000)
+
+
+@router.post("/marks")
+def item_marks(body: Items, conn: Reader) -> dict[str, dict[str, Any]]:
+    """What to warn about on each row. Only reads, but the list of rows is too long for an address."""
+    return marks.describe(conn, body.ids)
 
 
 @router.get("/shares")

@@ -45,6 +45,9 @@ PEOPLE_AT = PEOPLE.format(extra=" AND +p.domain = ?")
 KEPT = ("WITH RECURSIVE kept(id) AS (SELECT file_id FROM kept_public UNION"
         " SELECT c.file_id FROM kept JOIN file_parents c ON c.parent_id = kept.id) SELECT id FROM kept")
 
+# What the owner marked as probably finished with, with everything inside marked folders.
+FINISHED = KEPT.replace("kept_public", "finished")
+
 STATES = {
     "public": ANYONE.format(extra=""),
     "public-edit": ANYONE.format(extra=WRITERS),
@@ -52,6 +55,7 @@ STATES = {
     "old-account": ("(f.owned_by_me = 0 AND f.owner_email IN (SELECT email FROM old_accounts)) OR EXISTS (SELECT 1 FROM permissions p"
                     " WHERE p.file_id = f.id AND p.role != 'owner' AND p.deleted = 0 AND +p.email_address IN (SELECT email FROM old_accounts))"),
     "on-purpose": f"f.id IN ({KEPT})",
+    "finished": f"f.id IN ({FINISHED})",
     "external": EXTERNAL,
     "untrusted": f"({UNTRUSTED_OWNER}) OR EXISTS (SELECT 1 FROM permissions p WHERE p.file_id = f.id AND {UNTRUSTED_PERMISSION})",
     "shared": "f.shared = 1",

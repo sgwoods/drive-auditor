@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, File, FileImage, FileSpreadsheet, FileText, 
   type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { Page, TypeCount, TypeFolder } from "../api/client";
+import { FinishedTag, Flag } from "../components/Flag";
 import { Card, Heading, Loaded, Message, PAGE_SIZE, Pager, Toggle } from "../components/ui";
 import { useData } from "../lib/data";
 import { folderOf, plural } from "../lib/format";
@@ -20,8 +21,8 @@ function Holders({ kind, mine }: { kind: string; mine: boolean }) {
   return <Card className="overflow-hidden"><Loaded state={state}>
     <ul>{state.data?.items.map((folder) => <li key={folder.folder_id}
       className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-2.5 last:border-0">
-      <div className="min-w-0 flex-1 basis-64"><a className="block truncate font-medium hover:underline"
-        href={href("folders", { folder: folder.folder_id })}>{folder.name}</a>
+      <div className="min-w-0 flex-1 basis-64"><span className="flex items-center gap-1"><a className="truncate font-medium hover:underline"
+        href={href("folders", { folder: folder.folder_id })}>{folder.name}</a>{folder.path && <><Flag id={folder.folder_id} /><FinishedTag id={folder.folder_id} /></>}</span>
         {folder.path && <p className="truncate text-xs text-soft" title={folder.path}>{folderOf(folder.path)}</p>}</div>
       <span className="basis-20 text-right text-soft">{size(folder.size)}</span>
       <a className="basis-24 text-right text-accent hover:underline" href={href("files", { search: `type:${kind}${mine ? " is:mine" : ""}`,

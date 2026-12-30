@@ -684,7 +684,9 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         place.update(saved.get(place["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         place["reach"] = _reach(conn, place["file_id"], chosen)
         rest = extra.get("partly", {}).get(f"{place['file_id']} {place['permission_id']}")
-        place["remains"] = rest and {**dict(conn.execute("SELECT name, owner_email AS owner FROM files WHERE id = ?", (rest["folder"],)).fetchone()), "role": rest["role"]}
+        # A later sync may no longer find the folder, and the job must still open in History.
+        folder = rest and conn.execute("SELECT name, owner_email AS owner FROM files WHERE id = ?", (rest["folder"],)).fetchone()
+        place["remains"] = {**dict(folder), "role": rest["role"]} if folder else None
     if job["status"] == "dry_run":  # Later, the lists would show today's sharing rather than what was confirmed.
         _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(

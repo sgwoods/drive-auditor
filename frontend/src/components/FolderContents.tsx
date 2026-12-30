@@ -6,13 +6,14 @@ import { plural, roleText, who } from "../lib/format";
 import { Deeper, InsideTick } from "../lib/picks";
 import { href } from "../lib/route";
 import { AccessSummary } from "./AccessSummary";
+import { FinishedTag, Flag } from "./Flag";
 import { FileIcon } from "./FileIcon";
 import { HoverCard } from "./HoverCard";
 import { Loaded, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 /** A name that opens a folder where it stands, or a file's details. */
-export function ItemName({ id, name, mime, isFolder, open, onToggle }: {
-  id: string; name: string; mime: string; isFolder: boolean; open: boolean; onToggle: () => void;
+export function ItemName({ id, name, mime, isFolder, open, onToggle, tag = true }: {
+  id: string; name: string; mime: string; isFolder: boolean; open: boolean; onToggle: () => void; tag?: boolean;
 }) {
   const { openFile } = useShared();
   return <span className="flex min-w-0 items-center gap-2">
@@ -24,6 +25,7 @@ export function ItemName({ id, name, mime, isFolder, open, onToggle }: {
     {isFolder && <button type="button" aria-label={`Details for ${name}`} title="Details and sharing"
       onClick={(event) => { event.stopPropagation(); openFile(id); }}
       className="shrink-0 rounded p-1 text-soft hover:bg-hover hover:text-ink"><Info size={14} /></button>}
+    <Flag id={id} />{tag && <FinishedTag id={id} />}
   </span>;
 }
 
