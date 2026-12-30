@@ -22,7 +22,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `config.py` | Paths, file permissions and settings in `~/.drive-auditor/` |
 | `secret_store.py` | The Keychain. There is no file fallback |
 | `auth.py` | Accounts and Google sign-in, read-only or with changes allowed |
-| `drive_client.py` | The only code that calls Drive. `DriveClient` reads. `DriveChanger` can also remove or lower access, add the signed-in account itself, and ask Google to copy a file |
+| `drive_client.py` | The only code that calls Drive. `DriveClient` reads. `DriveChanger` can also remove or lower access, add the signed-in account itself, ask Google to copy a file, and move the account's own files |
 | `sync.py` | Full and incremental sync, folder paths, where a share starts, and risk scores |
 | `db.py` | Tables, migrations and read-only connections |
 | `search.py`, `queries.py`, `lookup.py` | Search filters, the lists behind each page, finding people by part of a name, and spotting addresses that are one letter off |
@@ -37,6 +37,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original, or a whole folder, once every copy is confirmed. Run by `remediation.py` |
+| `moves.py` | Moving your own files: which can go, who gains, keeps and loses access, the private folders made for them, and moving back. Run by `remediation.py` |
 | `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
 | `daily.py` | One read-only sync a day for each account while the service runs. After a failure it waits six hours |
 | `backup.py` | Encrypted backups, checking them and restoring them |
@@ -70,6 +71,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `person_names` | Names you chose, and names of people whose access was removed |
 | `kept_public`, `finished` | What you marked as public on purpose, or as probably finished with |
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
+| `job_moves` | Where each moved file was, and where it went |
 
 Your notes and the change history can't be read again from Google, which is why they are backed up.
 

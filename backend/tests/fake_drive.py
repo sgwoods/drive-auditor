@@ -64,6 +64,8 @@ class SharingDrive(FakeDrive):
 
     def current_access(self, file_id):
         self._fail(("read", file_id))
+        if file_id in self.made:
+            return True, True, [OWNER, *self.made[file_id].get("grants", [])]
         if file_id not in self.items:
             raise DriveError("gone", 404)
         if self.lag.get(file_id):
@@ -172,6 +174,22 @@ class SharingDrive(FakeDrive):
             self.unsure -= 1
             raise DriveError("Drive could not be reached (TimeoutError).")
         return made
+
+    # Moves
+
+    def move_details(self, file_id):
+        self._fail(("move_details", file_id))
+        if file_id not in self.items:
+            raise DriveError("gone", 404)
+        entry = self.items[file_id]
+        return {"mimeType": FOLDER if entry["folder"] else "text/plain", "ownedByMe": entry["owner"] is None, "trashed": False,
+                "parents": [entry["parent"]] if entry["parent"] else [], "capabilities": {"canMoveItemWithinDrive": entry["extra"].get("canMove", True)}}
+
+    def move_item(self, file_id, to, old):
+        self._fail(("move", file_id))
+        assert self.items[file_id]["parent"] == old and self.items[file_id]["owner"] is None
+        self.items[file_id]["parent"] = to
+        self._done("move", file_id, to)
 
     def where(self, made):
         """The names of a copy and the folders it is in, from the top."""

@@ -5,17 +5,22 @@ import { size } from "../lib/preview";
 import { ago, count, folderOf, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
+import { MoveTo } from "./MoveTo";
 import { SavedCopy } from "./SavedCopy";
+import { newName } from "../lib/moves";
 import { href } from "../lib/route";
 import { Button, Message, Tabs } from "./ui";
 
-export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | "who">): string {
+export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | "who" | "target">): string {
   const who = job.link ? "anyone with the link" : job.who.length ? job.who[0]! + (job.who.length > 1 ? ` and ${plural(job.who.length - 1, "other address", "other addresses")}` : "") : "one person or group";
   if (job.action === "copy") return `Copy files owned by ${job.who.length ? who : "other people"}`;
   if (job.action === "leave") return "Leave files you've copied";
   if (job.action === "copy_leave") return "Copy, then remove yourself";
   if (job.action === "abandon") return "Remove yourself without a copy";
   if (job.action === "add_me") return "Add yourself by name";
+  if (job.action === "move") return `Move your files to "${job.target.new ?? job.target.name}"`;
+  if (job.action === "gather") return "Gather files that aren't in any folder";
+  if (job.action === "move_back") return "Move files back";
   if (job.action === "change_role") return `Limit ${who} to ${job.new_role === "reader" ? "viewing" : "commenting"}`;
   return job.link ? "Stop link sharing" : `Remove access for ${who}`;
 }
@@ -24,6 +29,15 @@ type Skipped = Job["skipped"][number];
 function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "no_copy") return "You don't have your own copy yet. Make one first.";
   if (reason === "yours") return "You own this.";
+  if (reason === "not_yours") return `${owner ?? "Someone else"} owns this, so it stays where it is.`;
+  if (reason === "holds_others") return "Other people have files in this folder, and they would move with it. Open it and move your own files instead.";
+  if (reason === "already_there") return "It's already in that folder.";
+  if (reason === "inside_itself") return "A folder can't be moved into itself.";
+  if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them.";
+  if (reason === "no_old_folder") return "It wasn't in any folder before.";
+  if (reason === "moved_since") return "It has been moved again since.";
+  if (reason === "old_folder_gone") return "The folder it came from is gone, or you can no longer open it.";
+  if (reason === "old_folder_hidden") return "Google doesn't show who can open the folder it came from.";
   if (reason === "already_named") return "You're already on this by name.";
   if (reason === "not_a_file") return "Only single files can be left, not folders or items in shared drives.";
   if (reason === "through_folder") return "This reaches you through a folder, so you can't leave it by itself.";
@@ -32,7 +46,7 @@ function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "shortcut") return "A shortcut only points to something somewhere else, so there's nothing in it to copy.";
   if (reason === "no_copying") return "The owner blocks copying, so this can't be saved here. You could ask them for it.";
   if (reason === "not_all_copied") return "Some files inside can't be copied, so you'd stay on this folder.";
-  if (reason === "others" && reach === "above") return `This is a folder above what you ticked, owned by ${owner ?? "someone else"}. The access comes from there, so it stays as it is. For your own files inside, you can move them to a folder of yours in Drive.`;
+  if (reason === "others" && reach === "above") return `This is a folder above what you ticked, owned by ${owner ?? "someone else"}. The access comes from there, so it stays as it is. For your own files inside, open that folder and choose Move my files out.`;
   if (reason === "others") return `${reach === "inside" ? "This is inside a folder you ticked. " : ""}${owner ? `${owner} owns this` : "Someone else owns this"}, so its sharing is left alone.`;
   if (reason === "others_folder") return `You own this, but the access comes from ${owner ? `a folder owned by ${owner}` : "someone else's folder"}. That's for them to change.`;
   if (reason === "kept") return "You marked this as public on purpose, or it's inside something you marked.";
@@ -56,15 +70,15 @@ function Theirs({ items }: { items: Skipped[] }) {
 }
 
 /** Folders of other people that give the access being changed. Listed once each, because no run can change what they give. */
-function Held({ folders, who, preview, lowering }: { folders: Skipped[]; who: string[]; preview: boolean; lowering: boolean }) {
+function Held({ folders, who, preview, lowering, onMove }: { folders: Skipped[]; who: string[]; preview: boolean; lowering: boolean; onMove?: (folder: Skipped) => void }) {
   return <section className="mt-3 rounded-md bg-mid-bg p-3 text-mid"><p className="font-medium">{plural(folders.reduce((sum, item) => sum + item.count, 0), "item")} {preview ? "left out" : "were left out"}, because a folder above gives this access</p>
     <p className="mt-1 text-xs">Google passes a folder's sharing to everything in it, so it can't be {lowering ? "lowered" : "taken off"} on each file. Running this again won't change that.</p>
     <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto text-xs">{folders.map((item) => <li key={item.file_id} className="[overflow-wrap:anywhere]">
       {item.owned_by_me ? <><strong>{item.name}</strong> is in a folder Google doesn't show you. Moving it to a folder of your own in Drive is the way out.</>
         : <><strong>{item.name}</strong>, a folder owned by {item.owner ?? "someone else"} ({plural(item.count, "item")} inside).{" "}
-          {item.owner && who.includes(item.owner) ? "Its owner is who you're changing, so the way out is to move your own files to a folder of yours in Drive."
-            : `You can ask ${item.owner ?? "its owner"} to change the folder, or move your own files to a folder of yours in Drive.`}{" "}
-          <a className="text-accent hover:underline" href={`https://drive.google.com/drive/folders/${encodeURIComponent(item.file_id)}`} target="_blank" rel="noreferrer">Open the folder in Drive</a></>}</li>)}</ul>
+          {item.owner && who.includes(item.owner) ? "Its owner is who you're changing, so the way out is to move your own files to a folder of yours."
+            : `You can ask ${item.owner ?? "its owner"} to change the folder, or move your own files to a folder of yours.`}{" "}
+          <a className="text-accent hover:underline" href={`https://drive.google.com/drive/folders/${encodeURIComponent(item.file_id)}`} target="_blank" rel="noreferrer">Open the folder in Drive</a>{onMove && <Button className="mt-1 text-ink" onClick={() => onMove(item)}>Move my files out of this folder</Button>}</>}</li>)}</ul>
     <p className="mt-2 text-xs">Moving a file also ends the access of everyone else who only has it through that folder.</p></section>;
 }
 
@@ -84,6 +98,25 @@ function People({ label, people, few }: { label: string; people: JobPerson[]; fe
     <span className="text-accent">{open ? "Hide" : "Show"}</span></button>
     {open && <ul className="mt-0.5 space-y-0.5 border-l border-line pl-2">{people.map((person) => <li key={person.id}>{called(person)}
       <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {roleText[person.role]}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
+}
+
+function Moving({ place, preview, few }: { place: JobPlace; preview: boolean; few: boolean }) {
+  const { move } = place;
+  return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
+    <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
+    <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{place.name}</p>
+      <p className="text-xs text-soft [overflow-wrap:anywhere]">From: {folderOf(place.path)}{move?.to && `. To: ${folderOf(move.to === "/" ? "/" : `${move.to}/`)}`}{move?.inside && `. Keeps its folder, ${move.inside}`}</p>
+      {move && <>
+        {move.loses.length > 0 && <People label={preview ? "Loses access" : "Expected to lose access"} people={move.loses} few={few} />}
+        {move.gains.length > 0 && <People label={preview ? "Gains access" : "Gained access"} people={move.gains} few={few} />}
+        {move.keeps.length > 0 && <People label={preview ? "Keeps access" : "Kept access"} people={move.keeps} few={few} />}
+        {!move.known ? <p className="text-xs text-mid">Google doesn't show everyone who can open this.</p>
+          : move.loses.length + move.gains.length + move.keeps.length === 0 && <p className="text-xs text-soft">Only you can open it, before and after.</p>}
+        {preview && move.twin && <p className="text-xs text-mid [overflow-wrap:anywhere]">You have a file with the same name and size at {folderOf(`${move.twin}/`)}. One of them may be a spare.</p>}</>}
+      {!preview && place.message && <p className="text-xs text-mid [overflow-wrap:anywhere]">{place.message}</p>}</div>
+    {!preview && <span className="text-right text-xs text-soft">{RESULT[place.status]}{place.status === "succeeded" && move?.folder && <a className="block text-accent hover:underline"
+      href={`https://drive.google.com/drive/folders/${encodeURIComponent(move.folder)}`} target="_blank" rel="noreferrer">Open folder</a>}</span>}
+  </li>;
 }
 
 function Place({ place, preview, few, copying, leaving, adding }: { place: JobPlace; preview: boolean; few: boolean; copying: boolean; leaving: boolean; adding: boolean }) {
@@ -127,7 +160,7 @@ function Setup({ profile, onAllow }: { profile: Profile; onAllow: () => void }) 
       {!profile.can_change && <li><p className="font-medium">Allow changes</p>
         <p className="text-soft">Google has no permission just for sharing, so it will say Drive Auditor can see, edit, create and
           delete all your Drive files. Drive Auditor only uses it to lower or remove access, and to make copies in your archive
-          folder, after you confirm. It can also take you off things other people shared with you, or add you by name to files you can already edit, if you ask. It doesn't open, edit or delete files. You can go back to read-only at any time from the left menu.</p>
+          folder, after you confirm. It can also take you off things other people shared with you, or add you by name to files you can already edit, if you ask. It can also move files you own to another folder of yours. It doesn't open, edit or delete files. You can go back to read-only at any time from the left menu.</p>
         <Button className="mt-2" disabled={Boolean(profile.task)} onClick={onAllow}>
           {waiting ? "Finish in the browser tab that opened…" : "Allow changes with Google"}</Button></li>}
     </ol>
@@ -157,7 +190,9 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
+  const unplaced = request?.action === "move" && !request.to_folder && !request.to_new;
   useEffect(() => {
+    if (unplaced) return;
     let current = true, told = false;
     let again: ReturnType<typeof setTimeout>;
     setProblem(undefined);
@@ -209,11 +244,12 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const adding = (job?.action ?? request?.action) === "add_me";
   const both = (job?.action ?? request?.action) === "copy_leave";
   const abandoning = (job?.action ?? request?.action) === "abandon";
-  const special = copying || leaving || adding || both || abandoning;  // Not a change to someone else's access.
+  const moving = ["move", "gather", "move_back"].includes(job?.action ?? request?.action ?? "");
+  const special = copying || leaving || adding || both || abandoning || moving;  // Not a change to someone else's access.
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
-  const heading = copying ? "Make copies" : leaving || both || abandoning ? "Remove yourself" : adding ? "Add yourself" : "Change sharing";
+  const heading = moving ? "Move files" : copying ? "Make copies" : leaving || both || abandoning ? "Remove yourself" : adding ? "Add yourself" : "Change sharing";
   // Taking a name off doesn't close other ways in.
   const stillOpen = job && job.action === "remove" && !job.link ? job.places.filter((place) => place.people?.some((person) => person.type !== "user")).length : 0;
   const held = job?.skipped.filter((item) => item.reason === "held_above") ?? [];
@@ -237,7 +273,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
         onChange={(value) => setRequest(value === "remove" ? { ...request, action: "remove", new_role: undefined }
           : { ...request, action: "change_role", new_role: value as "reader" | "commenter" })} /></div>}
       {problem && <p role="alert" className="mt-3 rounded-md bg-mid-bg p-3 text-mid">{problem}</p>}
-      {!job && !problem && (waiting ? <div role="status" className="mt-4"><p>{waiting}</p><progress className="mt-2 w-full accent-accent" />
+      {request?.action === "move" && !task && (!job || preview) && <MoveTo request={request} name={job?.target.name} onChoose={setRequest} />}
+      {!job && !problem && !unplaced && (waiting ? <div role="status" className="mt-4"><p>{waiting}</p><progress className="mt-2 w-full accent-accent" />
         <p className="mt-1 text-soft">Your preview opens here by itself when that ends. You can also close this and come back later.</p></div> : <Message title="Working out what would change…" />)}
       {job && <>
         {task ? <div role="status" className="mt-3">
@@ -271,6 +308,12 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
               <label className="mt-2 flex items-start gap-2"><input type="checkbox" className="mt-1" checked={sure} onChange={(event) => setSure(event.target.checked)} />I don't need a copy</label></div>
             {job.mine_inside > 0 && <p>{plural(job.mine_inside, "file")} of your own {job.mine_inside === 1 ? "is" : "are"} inside. You keep {job.mine_inside === 1 ? "it" : "them"}, but may only find {job.mine_inside === 1 ? "it" : "them"} by searching in Drive.</p>}
             <p className="text-soft">History keeps the name, owner and address of each one, so you can ask for it later. Anything with a public link still opens for anyone who has the link.</p></div>
+          : preview && moving && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has moved yet. This would move <strong>{plural(job.total, "item")}</strong> you own{job.action === "move_back" ? " back to where they were"
+              : <> to <strong>{job.target.new ?? job.target.name}</strong>{job.target.new && (job.action === "gather" ? ", a private folder in My Drive" : ", a new private folder in My Drive")}</>}.{" "}
+              <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
+            <p className="text-soft">A file takes on the sharing of the folder it's in. People who were added to the file itself keep it. Google doesn't always show which of the two it is, so
+              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && " You can move everything back from History."}{job.action === "gather" && " A file can't go back to being in no folder, but you can move it on from here."}</p></div>
+          : preview && moving ? <p className="mt-3">There's nothing here to move. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : preview && adding && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would add your own account by name to{" "}
               <strong>{plural(job.total, "item")}</strong> you can already edit. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">You'd keep the access you have now, even if a link or a group is later turned off. The owner and everyone on it can see you're listed.
@@ -295,12 +338,13 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
             : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
         {job.places.length > 0 && <ul className="mt-3 max-h-96 overflow-y-auto rounded-md border border-line">
-          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
+          {job.places.map((place) => moving ? <Moving key={place.id} place={place} preview={preview} few={job.places.length <= 3} /> : <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{[...problems].map(([why, files]) => <li key={why} className="[overflow-wrap:anywhere]">
             <strong>{files.slice(0, 5).join(", ")}{files.length > 5 && ` and ${count(files.length - 5)} more`}</strong>: {why}</li>)}</ul></div>}
-        {held.length > 0 && <Held folders={held} who={job.who} preview={preview} lowering={Boolean(job.new_role)} />}
+        {held.length > 0 && <Held folders={held} who={job.who} preview={preview} lowering={Boolean(job.new_role)}
+          onMove={task ? undefined : (folder) => setRequest({ action: "move", file_ids: [folder.file_id], to_new: newName(folder.name) })} />}
         {same.length > 0 && <div className="mt-3"><p className="font-medium">{plural(same.length, "place")} {preview ? "would stay" : "stayed"} the same</p>
           <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{same.map((item) => <li key={`${item.file_id} ${item.reason}`}
             className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
@@ -317,8 +361,9 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             <Button kind="main" disabled={busy || !ready} onClick={() => send("resume")}>Continue</Button></>
           : preview && job.total > 0 ? <><Button onClick={onClose}>Cancel</Button>
             <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
-              {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
-          : <Button onClick={onClose}>Close</Button>}
+              {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
+          : <>{job?.action === "move" && !preview && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
+            <Button onClick={onClose}>Close</Button></>}
       </div>
     </div>
   </dialog>;

@@ -36,7 +36,7 @@ later table wins where two disagree.
 
 ## How Phase 3 differs from DESIGN.md
 
-So far this covers turning off link sharing, removing or lowering a person's or domain's access, and own copies.
+So far this covers turning off link sharing, removing or lowering a person's or domain's access, own copies, and moving the owner's own files.
 
 | Area | Design | Phase 3 build | Why |
 | --- | --- | --- | --- |
@@ -67,8 +67,9 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Overall score | Only a score for each file | `score.py`, `GET /api/todo/score` and `score_history`. Points come from the Priority To Do list and grow with each tenfold of items. `FORMULA` goes up when the weights change | The owner wants one number. Two separate lists could disagree, and a plain count would bury a few serious things. |
 | Starting at login | Not covered | Off until chosen. A launch agent runs `serve --background` once at login, and never starts it again after `make stop` | The owner found it off after a shutdown. |
 | Old backups | Not covered | The newest 30, and the last of each day for 60 days, within 2 GB for each account | A busy day of changes would push out every older one. |
+| Moves | Not covered | Job types `move`, `gather` and `move_back`, in `moves.py`. Only the owner's things, one at a time, each read again first. `job_moves` keeps the old folder. A new folder is checked as private before anything goes in | Google won't take a folder's sharing off a file inside, so moving it out is the only fix. |
 | Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
-| Not built yet | | `folder_lockdown`, `set_copy_restriction`, moves | |
+| Not built yet | | `folder_lockdown`, `set_copy_restriction` | |
 
 ## Known limits
 

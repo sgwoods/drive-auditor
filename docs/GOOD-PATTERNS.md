@@ -163,8 +163,8 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 
 **Do:** keep what you own in folders you own, and share from there.  
 **Why:** a file takes on the sharing of the folder it's in. In someone else's folder, they decide who opens your file, and you can't take anyone off it.  
-**In the tool:** the preview for a change names each folder where this happens.  
-**Watch out:** moving a file out also ends the access of everyone who only had it through that folder.
+**In the tool:** the preview for a change names each folder where this happens and offers **Move my files out of this folder**.  
+**Watch out:** moving a file out also ends the access of everyone who only had it through that folder. The preview names them.
 
 ### P24. Check what's yours before you let a folder go
 

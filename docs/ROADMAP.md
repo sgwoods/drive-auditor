@@ -19,8 +19,8 @@ Drive Auditor is a beta, from version 0.9.001. The owner agreed on 30 December 2
 - [ ] Someone else has set it up using only the [guide](GETTING-STARTED.md).
 - [ ] A security review has left no serious problem open.
 
-Starting at login is built and waiting for its first real login. Next is a button to move your own files out of someone else's folder. The [README](../README.md#how-proven-it-is) says
-which actions have been used for real. Other moves, the holding folder and email can wait until after 1.0.
+Starting at login is built and waiting for its first real login. So is moving your own files out of someone else's folder, which waits for its first real move. The [README](../README.md#how-proven-it-is) says
+which actions have been used for real. The holding folder and email can wait until after 1.0.
 
 ## Phase 3
 
@@ -33,13 +33,13 @@ accounts to close. Follow ready-made plans for a person, a group or a domain. Yo
 removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust. Add your own account by
 name to a file you can already edit. Work through a Priority To Do list that each sync adds to, with a recommended fix for each group.
 Say who is untrusted, and see what they can still open. See who keeps access before any change. Choose the words that count as private.
-See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside. Follow one risk score as you work through the list. Start by itself when you log in.
+See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside. Follow one risk score as you work through the list. Start by itself when you log in. Move your own files
+to another folder of yours, with a preview of who gains, keeps and loses access and a way back, and gather files that are in no folder.
 
 **Planned:**
 
 - Make everything inside a folder match the folder's sharing.
-- Move your own files out of a folder someone else owns. This comes before 1.0.
-- Other moves, with a preview of who gains, keeps and loses access.
+- Give each collection a home folder, and suggest what to file there. It will use the same moves and preview.
 - A holding folder instead of deleting. Only you empty it, by hand and with warnings.
 - Block downloading and copying.
 - Requests between family accounts. You choose problems on things a family member owns and save them to a protected file. They open it in Drive Auditor under

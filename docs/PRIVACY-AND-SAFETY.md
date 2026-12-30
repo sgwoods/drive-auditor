@@ -6,7 +6,7 @@
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
   your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
-  folder, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
+  folder, move files you own between folders, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
 - **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. That includes the large view and **New tab**. The tool never receives them.
 
 ## Where information goes
@@ -32,14 +32,16 @@ link, which works once. Requests from other websites are refused.
 - Every change starts with a preview, and nothing runs until you confirm it.
 - An encrypted backup must succeed first.
 - Each item is read from Drive again just before it changes.
-- Access can be lowered or removed, never raised, with one exception. You can add your own account by name to something you can already edit
-  through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added.
+- Access can be lowered or removed, never raised, with two exceptions. You can add your own account by name to something you can already edit
+  through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added. And moving a file into
+  a folder you share gives it that folder's sharing, which the preview lists by name first.
+- Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back.
 - The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
 - Sharing on things other people own is left alone, unless you confirm a reason for the things you chose.
 - You are only taken off someone else's file if Drive confirms, just before, that you own a copy and that the original hasn't
   changed since. For a folder, that goes for every file in it that isn't yours. The exception is **Remove myself**, which saves no copy and makes you confirm that you don't need one. Only the owner can let you back in.
-- There is no undo button. **History** shows who had what access, so you can share again in Drive.
+- There is no undo button for sharing. **History** shows who had what access, so you can share again in Drive.
 
 ## Recovering
 

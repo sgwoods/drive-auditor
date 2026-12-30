@@ -1,10 +1,11 @@
 import type { FileDetail } from "../api/client";
 import { FileTable } from "../components/FileTable";
 import { FolderTree } from "../components/FolderTree";
-import { Planned } from "../components/Actions";
+import { ActionButton, Planned } from "../components/Actions";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { NO_FOLDER, NO_FOLDER_WHY } from "../lib/format";
+import { newName } from "../lib/moves";
 import { useRoute } from "../lib/route";
 
 const SECTIONS: Record<string, string> = {
@@ -34,10 +35,11 @@ export function Folders() {
               onClick={() => open(crumb.id)}>{crumb.name}</button> /</span>)}
             <strong className="text-ink">{SECTIONS[current] ?? folder?.name ?? "…"}</strong></nav>
           {folder && <span className="ml-auto flex flex-wrap gap-2"><Planned action="matchFolder" label="Match everything inside" />
-            {folder.owned_by_me && <Planned action="move" />}
+            {folder.owned_by_me ? <ActionButton action="move" request={{ action: "move", file_ids: [folder.id] }} />
+              : <ActionButton action="moveOut" request={{ action: "move", file_ids: [folder.id], to_new: newName(folder.name) }} />}
             <Button onClick={() => openFile(folder.id)}>Folder sharing</Button></span>}
         </div>
-        {current === "~orphaned" && <p className="mb-3 max-w-prose text-soft">{NO_FOLDER_WHY}</p>}
+        {current === "~orphaned" && <div className="mb-3 space-y-2"><p className="max-w-prose text-soft">{NO_FOLDER_WHY}</p><ActionButton action="gather" request={{ action: "gather" }} /></div>}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"
             onSearch={(search) => update({ search, offset: undefined }, true)} />

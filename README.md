@@ -23,7 +23,7 @@ backup before each change is read back every time.
 
 **Used for real once or twice:** making your own copy of a file.
 
-**Tested only with made-up data so far:** starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, adding your own account by name, and
+**Tested only with made-up data so far:** starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, moving files, adding your own account by name, and
 rebuilding a working setup from a backup. Lowering someone to viewing, and the guided plans from start to end, haven't been confirmed on a real Drive either.
 
 Try any of these on one small, unimportant item first.
@@ -125,7 +125,7 @@ Do these once, before the first change:
    Save the recovery code it shows in your password manager. Without it, a backup can't be opened on another Mac.
 2. **Allow changes.** Start any change on the page and choose **Allow changes with Google**. Google has no permission for sharing
    alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
-   access, to make copies in your archive folder, and to take you off a share or add you by name if you ask, after you confirm. **Go back to read-only** is in the left menu.
+   access, to make copies in your archive folder, to move files you own, and to take you off a share or add you by name if you ask, after you confirm. **Go back to read-only** is in the left menu.
 
 Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
 and who to ask. Each place in it names the owner and everyone who keeps access, including a link that stays on. For a folder, it also says when items inside
@@ -133,8 +133,8 @@ belong to someone else or are shared with more people. If Google hides who else 
 than the item you chose. 
 
 Files you own inside **someone else's folder** take on that folder's sharing, and its owner can always edit them. Google won't take that off one file at a
-time, so the preview leaves those files out and lists each folder once, with who to ask. The other way out is to move your files to a folder of your own
-in Drive.
+time, so the preview leaves those files out and lists each folder once, with who to ask. The other way out is **Move my files out of this folder**, right there in the
+preview.
 
 If some of it belongs to other people, the preview says whether that is a folder above what you ticked, something inside it, or something you ticked. For a
 folder above, confirming a reason changes the whole folder, not just your ticks.
@@ -144,7 +144,22 @@ If a sync is running, the preview says so, waits, and opens by itself when the s
 After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
-There is no undo button. History keeps who had what access, so you can share again in Drive.
+There is no undo button for sharing. History keeps who had what access, so you can share again in Drive. A move can be put back from History.
+
+## Moving your own files
+
+Open a folder someone else owns and choose **Move my files out**, or tick files anywhere and choose **Move**. You pick where they go: a new folder that
+only you can open, or a folder you already own. Only things you own ever move. A folder of yours that holds other people's files stays where it is, and the preview says so.
+
+A file takes on the sharing of the folder it's in, so the preview lists who loses, gains and keeps access to each file before anything moves. People who were added to the
+file itself keep it. Google doesn't always show which of the two it is, so someone may keep access the preview says they lose. The result tells you when that happens.
+
+Drive Auditor records where each file was. To put a move back, open it in **History** and choose **Move back…**. That needs the old folder to
+be there and open to you still, and the file takes on that folder's sharing again.
+
+**Files in no folder.** Under **Folders**, **Not in any folder Drive Auditor can see** has a button, **Gather these into one folder**. It moves them into one private folder
+called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone. The
+preview points out a file that has the same name and size as one already in a folder.
 
 ## Removing someone, and looking back
 

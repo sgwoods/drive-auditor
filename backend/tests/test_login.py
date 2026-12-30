@@ -1,7 +1,10 @@
 """Starting at login is one file that macOS reads. Nothing is started or stopped here."""
 
+import os
 import plistlib
+import pwd
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -50,6 +53,13 @@ def test_the_page_and_the_command_set_the_same_thing(mac, capsys):
         assert cli.main(["login", "on"]) == 0 and "Allow that" in capsys.readouterr().out and mac.exists()
 
 
-def test_other_computers_are_told_no(home, capsys):  # noqa: F811
+def test_other_computers_are_told_no(home, capsys, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(login.sys, "platform", "linux")
     assert login.status()["available"] is False
     assert cli.main(["login", "on"]) == 1 and "only works on a Mac" in capsys.readouterr().err
+    assert not login._file().exists()
+
+
+def test_no_test_can_reach_the_real_home_folder():
+    real = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    assert Path.home() != real and real not in config.home().parents and Path.home() in login._file().parents

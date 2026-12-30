@@ -130,13 +130,13 @@ class Copier:
             place = self._folder(row["name"], _short("folder", owner, row["id"]), place)
         return place
 
-    def _show(self, copy_id: str) -> None:
-        """Add a copy and its folders to the local list now, instead of at the next sync."""
+    def _show(self, copy_id: str, again: bool = False) -> None:
+        """Add a copy and its folders to the local list now, instead of at the next sync. With `again`, something already listed is read again."""
         state = self._conn.execute("SELECT account_email, root_folder_id FROM sync_state").fetchone()
         current, seen = copy_id, set[str]()
         try:
             while current and current != state["root_folder_id"] and current not in seen:
-                if self._conn.execute("SELECT 1 FROM files WHERE id = ?", (current,)).fetchone():
+                if not (again and current == copy_id) and self._conn.execute("SELECT 1 FROM files WHERE id = ?", (current,)).fetchone():
                     break
                 seen.add(current)
                 found = self._client.file_details(current)

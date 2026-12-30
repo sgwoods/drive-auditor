@@ -10,7 +10,7 @@ import { FileIcon } from "./FileIcon";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
 import { Picking, useSelectAll, type Picked } from "../lib/picks";
-import { Planned } from "./Actions";
+import { ActionButton } from "./Actions";
 import { BulkActions } from "./BulkActions";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
@@ -88,7 +88,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
       {chosen.length ? <>
         <span className="font-medium">{count(chosen.length)} selected</span>
         <span className="flex flex-wrap justify-end gap-2">
-          <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><Planned action="move" /></BulkActions>
+          <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><ActionButton action="move" request={{ action: "move", file_ids: chosen }} /></BulkActions>
           {everything.offered && <Button disabled={everything.busy} onClick={everything.all}>{everything.label}</Button>}
         </span>
       </> : <>

@@ -28,7 +28,7 @@ export interface Profile {
   daily_sync: boolean;
   daily_problem: string | null;
 }
-export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me";
+export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "move_back";
 export type OthersReason = "personal" | "family" | "direct";
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {
@@ -47,12 +47,17 @@ export interface ChangeRequest {
   domain?: string;
   permission_id?: string;
   file_ids?: string[];
+  /** With `move`: a folder of this account's own, or the name for a new private one. */
+  to_folder?: string;
+  to_new?: string;
+  /** With `move_back`: the move to put back. */
+  undo_job?: string;
   /** Only where the access starts on something this account owns. */
   owned_only?: boolean;
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "move_back";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
   action: JobAction;
@@ -60,6 +65,8 @@ export interface JobSummary {
   new_role: Role | null;
   link: boolean;
   who: string[];
+  /** For moves: the new folder's name, or the name of the one that was chosen. */
+  target: { new?: string; name?: string; back?: boolean };
   everywhere: boolean;
   owned_only: boolean;
   total: number;
@@ -98,6 +105,8 @@ export interface JobPlace {
   copy_folder_id: string | null;
   owner: string | null;
   owned_by_me: number;
+  /** For moves: who gains, keeps and loses access, and a file with the same name and size elsewhere. */
+  move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null };
   /** Only on a preview. */
   owner_name?: string | null;
   /** False when Google hides who is on it. */

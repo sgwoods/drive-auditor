@@ -23,7 +23,7 @@ LOG_COLUMNS = ("timestamp", "action", "status", "file_name", "file_path", "targe
 
 
 class Plan(BaseModel):
-    action: Literal["remove", "change_role", "copy", "leave", "copy_leave", "abandon", "add_me"]
+    action: Literal["remove", "change_role", "copy", "leave", "copy_leave", "abandon", "add_me", "move", "gather", "move_back"]
     new_role: Literal["reader", "commenter"] | None = None
     link: bool = False
     emails: list[str] = Field(default=[], max_length=200)
@@ -34,6 +34,9 @@ class Plan(BaseModel):
     owned_only: bool = False
     reach: bool = False
     skip_owners: list[str] = Field(default=[], max_length=200)
+    to_folder: str | None = Field(default=None, max_length=200)
+    to_new: str | None = Field(default=None, max_length=100)
+    undo_job: str | None = Field(default=None, max_length=40)
     others_reason: Literal["personal", "family", "direct"] | None = None
 
 
