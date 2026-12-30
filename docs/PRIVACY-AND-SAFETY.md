@@ -36,8 +36,9 @@ link, which works once. Requests from other websites are refused.
   through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added.
 - The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
+- Sharing on things other people own is left alone, unless you confirm a reason for the things you chose.
 - You are only taken off someone else's file if Drive confirms, just before, that you own a copy and that the original hasn't
-  changed since. Only the owner can let you back in.
+  changed since. For a folder, that goes for every file in it that isn't yours. The exception is **Remove myself**, which saves no copy and makes you confirm that you don't need one. Only the owner can let you back in.
 - There is no undo button. **History** shows who had what access, so you can share again in Drive.
 
 ## Recovering

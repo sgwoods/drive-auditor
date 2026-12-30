@@ -8,6 +8,7 @@ frontend/src/pages/Todo.tsx.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -36,12 +37,20 @@ class Kind:
     choose: bool = False  # No button for everything at once, because some of these are probably fine as they are.
 
 
+@dataclass(frozen=True)
+class Case:
+    """One kind of thing that other people own. What to do with each is the owner of this account's choice, so nothing covers a whole group."""
+    title: str
+    why: str
+    level: str
+
+
 FIXES = {
     "close": Fix("Close the links", "Turns off link sharing where it starts, which covers everything inside a folder. People added by name keep their"
                  " access. Anyone who only has the link loses theirs, so add those people by name in Drive first. Anything marked as public on"
                  " purpose is left alone.", approved=True),
     "view": Fix("Lower editing to viewing", "They can still open these, but no longer change or delete them. You can let them edit again in Drive."),
-    "remove": Fix("Remove the address", "Takes away this address's access to every file where Google lets you change the sharing. If you meant someone else,"
+    "remove": Fix("Remove the address", "Takes away this address's access to everything you own. If you meant someone else,"
                   " add the right address in Drive."),
     "retire": Fix("Remove old addresses from what you own", "Takes away their access to everything you own. Files they own stay theirs, so copy any you need first."),
 }
@@ -57,6 +66,17 @@ KINDS = {
                 "retire", "soon", ("P9", "P14")),
     "open": Kind("Other open links to go through", "Some of these are probably meant to be public. Mark those as public on purpose, and close the rest.",
                  "close", "later", ("P3", "P6"), choose=True),
+}
+ALONE = "alone"  # In todo_aside: something of someone else's to leave alone for good, whatever changes.
+CASES = {
+    "personal": Case("Other people's things that may hold something personal of yours", "Their names or folders suggest money, health, legal or identity papers,"
+                     " or you put them in a collection with a rule. They open by link, or people you haven't marked as trusted can edit them.", "urgent"),
+    "family": Case("Family may have shared these by accident", "Someone in your family owns these, and anyone with the link can open them. Only they"
+                   " know whether that was meant, so asking them is usually best.", "soon"),
+    "direct": Case("Shared by someone outside your family with only you", "You're the only person Google shows on these, besides the owner. Copy what you want"
+                   " to keep, and take yourself off what you no longer need.", "later"),
+    "other": Case("Other people's things that strangers can edit or find", "None of your three reasons fits, so Drive Auditor won't change their sharing."
+                  " Leaving them alone is usually fine.", "later"),
 }
 RULES = {
     "links": ('Nothing in "{}" should open by link', "You asked to be told when anything in this collection is open to anyone with the link.", "close"),
@@ -109,15 +129,15 @@ def _places(conn: sqlite3.Connection, where: str) -> dict[str, dict[str, Any]]:
     return {key: place for key, place in found.items() if place["covers"]}
 
 
-def _addresses(conn: sqlite3.Connection, emails: list[str], owned_only: bool) -> list[dict[str, Any]]:
-    """Addresses as entries, with what they can open."""
+def _addresses(conn: sqlite3.Connection, emails: list[str]) -> list[dict[str, Any]]:
+    """Addresses as entries, with what they can open that this account owns."""
     found = []
     for email in emails:
         rows = conn.execute(
             "SELECT p.file_id, MAX(a.found_at) AS found_at FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
             " LEFT JOIN access_seen a ON a.file_id = p.file_id AND a.permission_id = p.permission_id"
             " WHERE p.email_address = ? AND p.deleted = 0 AND p.role != 'owner' AND s.can_share = 1"
-            f" {'AND s.owned_by_me = 1' if owned_only else ''} GROUP BY p.file_id", (email,)).fetchall()
+            " AND s.owned_by_me = 1 GROUP BY p.file_id", (email,)).fetchall()
         if rows:
             found.append({"id": email, "name": email, "path": None, "mime_type": None, "is_folder": False, "mine": True, "owner": None, "can": True,
                           "covers": {row[0]: row[1] or "" for row in rows}, "private": set(), "emails": {email}, "edits": False, "findable": False})
@@ -136,13 +156,17 @@ def _collection(conn: sqlite3.Connection, collection_id: int) -> tuple[str, set[
         return None
 
 
+def _recent(now: str | None) -> str:
+    return (datetime.fromisoformat((now or sync._now()).replace("Z", "+00:00")) - timedelta(days=FRESH_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> list[dict[str, Any]]:
-    """Every problem, worst first. An open link is listed once, under the worst thing about it.
+    """Every problem with what this account owns, worst first. An open link is listed once, under the worst thing about it.
 
     `text` hides nothing here. It marks each place where the place itself, or anything it covers, is found by it.
     """
     matched, typed = queries.matching(conn, text), search.fold(text).strip()
-    recent = (datetime.fromisoformat((now or sync._now()).replace("Z", "+00:00")) - timedelta(days=FRESH_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    recent = _recent(now)
     aside = {(row["kind"], row["item"]): row["at"] for row in conn.execute("SELECT * FROM todo_aside")}
     approved = {row["fix"]: bool(row["approved"]) for row in conn.execute("SELECT * FROM todo_fixes")}
     links = _places(conn, "p.type = 'anyone'")
@@ -152,6 +176,8 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     def entry(key: str, kind: Kind, places: list[dict[str, Any]], rule: int | None = None, **extra: Any) -> None:
         shown, set_aside, stuck = [], [], 0
         for place in places:
+            if not place["mine"]:
+                continue  # Listed by `shared` instead.
             if not place["can"]:
                 stuck += 1
                 continue
@@ -167,7 +193,7 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
         if not shown and not set_aside:
             return
         for rows in (shown, set_aside):
-            rows.sort(key=lambda row: (not row["mine"], not row["fresh"], -row["private"], -row["files"], search.fold(row["path"] or row["name"]), row["id"]))
+            rows.sort(key=lambda row: (not row["fresh"], -row["private"], -row["files"], search.fold(row["path"] or row["name"]), row["id"]))
         fix = FIXES[kind.fix]
         result.append({"key": key, "title": kind.title, "why": kind.why, "level": kind.level, "patterns": kind.patterns, "choose": kind.choose, "rule": rule,
                        "fix": {"id": kind.fix, "title": fix.title, "text": fix.text, "approved": rule is not None or approved.get(kind.fix, fix.approved)},
@@ -195,13 +221,11 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     sorted_links: dict[str, list[dict[str, Any]]] = {"edit": [], "private": [], "findable": [], "open": []}
     for place in links.values():
         worst = "edit" if place["edits"] else "private" if place["private"] else "findable" if place["findable"] else "open"
-        # Other people's links are their own choice, so they are only listed when there is something wrong with them.
-        if worst != "open" or place["mine"]:
-            sorted_links[worst].append(place)
+        sorted_links[worst].append(place)
     lookalikes = lookup.near_misses(conn)
     old = [row[0] for row in conn.execute("SELECT email FROM old_accounts WHERE email NOT IN (SELECT value FROM trusted_identities WHERE label = 'self') ORDER BY 1")]
-    old_places = _addresses(conn, old, owned_only=True)
-    found_places = {**sorted_links, "lookalike": [{**place, "near": lookalikes[place["id"]]["email"]} for place in _addresses(conn, list(lookalikes), owned_only=False)],
+    old_places = _addresses(conn, old)
+    found_places = {**sorted_links, "lookalike": [{**place, "near": lookalikes[place["id"]]["email"]} for place in _addresses(conn, list(lookalikes))],
                     "editors": [place for place in editors.values() if place["private"]], "old": old_places}
     for key, kind in KINDS.items():
         extra = {"to_copy": len(copies.choose(conn, [place["id"] for place in old_places], None, None)[0])} if key == "old" and old_places else {}
@@ -209,6 +233,68 @@ def find(conn: sqlite3.Connection, now: str | None = None, text: str = "") -> li
     order = ["urgent", "soon", "later"]
     # Stable, so entries of one level keep the order above. An entry with everything set aside goes last.
     return sorted(result, key=lambda item: (not item["total"], order.index(item["level"])))
+
+
+def _family() -> str:
+    members = "SELECT m.value FROM group_members m JOIN people_groups g ON g.id = m.group_id WHERE g.family = 1 AND m.match_type"
+    return (f"(COALESCE(f.owner_email, '') IN ({members} = 'email') OR substr(f.owner_email, instr(f.owner_email, '@') + 1) IN ({members} = 'domain'))")
+
+
+def shared(conn: sqlite3.Connection, now: str | None = None, text: str = "", case: str | None = None) -> list[dict[str, Any]]:
+    """What other people own and this account can open, that may need something done. Each thing is listed once, under the first case that fits.
+
+    With `case`, only that case is returned, with everything that fits it.
+    """
+    matched, recent = queries.matching(conn, text), _recent(now)
+    alone = {row[0] for row in conn.execute("SELECT item FROM todo_aside WHERE kind = ?", (ALONE,))}
+    ruled: set[str] = set()
+    for rule in conn.execute("SELECT DISTINCT collection_id FROM todo_rules").fetchall():
+        ruled |= (_collection(conn, rule[0]) or ("", set()))[1]
+    links = {key: place for key, place in _places(conn, "p.type = 'anyone'").items() if not place["mine"]}
+    editors = {key: place for key, place in _places(conn, f"p.type IN ('user', 'group') AND p.email_address IS NOT NULL AND {EDITS}"
+               f" AND {search.EXTERNAL_PERMISSION}").items() if not place["mine"] and (place["private"] or ruled & set(place["covers"]))}
+    # Where this account's own access starts, and nobody else is shown. Google hides the list from people who can't share.
+    me = "(p.permission_id = (SELECT my_permission_id FROM sync_state) OR p.email_address = (SELECT account_email FROM sync_state))"
+    named = _places(conn, me)
+    only_me = {row[0] for row in conn.execute(
+        f"SELECT p.file_id FROM permissions p JOIN files f ON f.id = p.file_id WHERE {me} AND p.role != 'owner' AND p.deleted = 0 AND f.owned_by_me = 0"
+        " AND f.permissions_known = 1 AND f.trashed = 0 AND f.drive_id IS NULL AND COALESCE(p.source_file_id, p.file_id) = p.file_id"
+        " AND NOT EXISTS (SELECT 1 FROM permissions o WHERE o.file_id = p.file_id AND o.role != 'owner' AND o.permission_id != p.permission_id)")}
+    candidates = {**{key: named[key] for key in only_me if key in named}, **editors, **links}
+    if not candidates:
+        return []
+    chosen = json.dumps(list(candidates))
+    about = {row["id"]: row for row in conn.execute(
+        f"SELECT f.id, f.owner_display_name, f.web_view_link, f.drive_id, f.is_folder, {copies.HAS_COPY} AS has_copy, {_family()} AS family,"
+        " (SELECT t.level FROM trusted_identities t WHERE t.match_type = 'email' AND t.value = f.owner_email) AS level"
+        " FROM files f WHERE f.id IN (SELECT value FROM json_each(?))", (chosen,))}
+    standing = {row["id"]: copies.why_named_on(row) for row in copies.named_on(conn, list(candidates))}
+    found: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {key: ([], []) for key in CASES}
+    for key, place in candidates.items():
+        info, link, covers = about[key], links.get(key), set(place["covers"])
+        fits = {"personal": bool((link or key in editors) and (place["private"] or ruled & covers)),
+                "family": bool(info["family"] and link), "direct": key in only_me and not info["family"],
+                "other": bool(link and (link["edits"] or link["findable"]))}
+        first = next((name for name in CASES if fits[name] and (case is None or name == case)), None)
+        if first is None or first == "other" and any(fits[name] for name in ("personal", "family", "direct")):
+            continue
+        row = {**place, "files": len(covers), "private": len(place["private"]), "emails": sorted(place["emails"]) if key in editors else [],
+               "fresh": sum(at[:19] >= recent for at in place["covers"].values() if at), "link": link is not None, "edits": bool(link and link["edits"]), "findable": bool(link and link["findable"]), "can_close": bool(link and link["can"]),
+               "match": matched is None or key in matched or not matched.isdisjoint(covers),
+               "inside": matched is not None and key not in matched and not matched.isdisjoint(covers),
+               "owner_name": info["owner_display_name"], "url": info["web_view_link"], "has_copy": bool(info["has_copy"]),
+               "stay": standing.get(key), "household": bool(info["family"] and info["level"] == "trusted")}
+        for hidden in ("covers", "can"):
+            del row[hidden]
+        found[first][key in alone].append(row)
+    result = []
+    for key, (shown, left) in found.items():
+        for rows in (shown, left):
+            rows.sort(key=lambda row: (not row["fresh"], search.fold(row["owner"] or ""), search.fold(row["path"] or row["name"]), row["id"]))
+        if shown or left:
+            result.append({"key": key, "title": CASES[key].title, "why": CASES[key].why, "level": CASES[key].level, "total": len(shown),
+                           "files": sum(row["files"] for row in shown), "fresh": sum(row["fresh"] for row in shown), "places": shown, "aside": left})
+    return sorted(result, key=lambda item: not item["total"])
 
 
 def rules(conn: sqlite3.Connection) -> list[dict[str, Any]]:

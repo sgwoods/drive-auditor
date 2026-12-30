@@ -1,6 +1,6 @@
 import { CornerDownRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type ChangeRequest, type Job, type JobPlace, type JobSummary, type Profile } from "../api/client";
+import { api, type ChangeRequest, type Job, type OthersReason, type JobPlace, type JobSummary, type Profile } from "../api/client";
 import { size } from "../lib/preview";
 import { ago, count, folderOf, plural, roleText } from "../lib/format";
 import { useTask } from "./Account";
@@ -13,6 +13,8 @@ export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | 
   const who = job.link ? "anyone with the link" : job.who.length ? job.who[0]! + (job.who.length > 1 ? ` and ${plural(job.who.length - 1, "other address", "other addresses")}` : "") : "one person or group";
   if (job.action === "copy") return `Copy files owned by ${job.who.length ? who : "other people"}`;
   if (job.action === "leave") return "Leave files you've copied";
+  if (job.action === "copy_leave") return "Copy, then remove yourself";
+  if (job.action === "abandon") return "Remove yourself without a copy";
   if (job.action === "add_me") return "Add yourself by name";
   if (job.action === "change_role") return `Limit ${who} to ${job.new_role === "reader" ? "viewing" : "commenting"}`;
   return job.link ? "Stop link sharing" : `Remove access for ${who}`;
@@ -25,7 +27,13 @@ function whyNot({ reason, owner, owned_by_me }: Skipped): string {
   if (reason === "already_named") return "You're already on this by name.";
   if (reason === "not_a_file") return "Only single files can be left, not folders or items in shared drives.";
   if (reason === "through_folder") return "This reaches you through a folder, so you can't leave it by itself.";
-  if (reason === "others_folder") return `You own this, but the access comes from ${owner ? `a folder owned by ${owner}` : "someone else's folder"}. Choose Everything I can change to include it.`;
+  if (reason === "in_shared_drive") return "This is in a shared drive. Its managers decide who's in it.";
+  if (reason === "not_named") return "You aren't named on this. It reaches you through a link, a group or a domain, so there's nothing to take you off.";
+  if (reason === "shortcut") return "A shortcut only points to something somewhere else, so there's nothing in it to copy.";
+  if (reason === "no_copying") return "The owner blocks copying, so this can't be saved here. You could ask them for it.";
+  if (reason === "not_all_copied") return "Some files inside can't be copied, so you'd stay on this folder.";
+  if (reason === "others") return `${owner ? `${owner} owns this` : "Someone else owns this"}, so its sharing is left alone.`;
+  if (reason === "others_folder") return `You own this, but the access comes from ${owner ? `a folder owned by ${owner}` : "someone else's folder"}. That's for them to change.`;
   if (reason === "kept") return "You marked this as public on purpose, or it's inside something you marked.";
   if (reason === "holds_kept") return "Something inside is marked as public on purpose, and would lose its link too.";
   if (reason === "own_address") return "This is one of your own addresses, so your access stays.";
@@ -35,6 +43,8 @@ function whyNot({ reason, owner, owned_by_me }: Skipped): string {
   if (owned_by_me) return "Google won't let you change this.";
   return owner ? `Ask ${owner}, who owns it.` : "Only its owner can change it.";
 }
+const REASONS: [OthersReason, string][] = [["personal", "It has something personal of mine in it"], ["family", "Someone in my family shared it by accident"],
+  ["direct", "Someone outside my family shared it with only me"]];
 const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed",
   removed_via_parent: "Done", changed_via_parent: "Done" };
 
@@ -48,7 +58,7 @@ function Place({ place, preview, copying, leaving, adding }: { place: JobPlace; 
       {place.below > 0 && <p className="mt-0.5 flex items-center gap-1 text-xs"><CornerDownRight size={12} aria-hidden />
         Also applies to {plural(place.below, "item")} inside{place.below_others > 0 && `, ${count(place.below_others)} owned by other people`}</p>}
       {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.</p>}
-      {preview && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
+      {preview && !copying && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
       {place.copy_id && <SavedCopy id={place.copy_id} path={place.copy_path} folder={place.copy_folder_id} className="mt-0.5 text-xs" />}
       {!preview && (leaving || !place.copy_id) && place.message && <p className="mt-0.5 text-xs text-mid">{place.message}</p>}
     </div>
@@ -73,7 +83,7 @@ function Setup({ profile, onAllow }: { profile: Profile; onAllow: () => void }) 
       {!profile.can_change && <li><p className="font-medium">Allow changes</p>
         <p className="text-soft">Google has no permission just for sharing, so it will say Drive Auditor can see, edit, create and
           delete all your Drive files. Drive Auditor only uses it to lower or remove access, and to make copies in your archive
-          folder, after you confirm. It can also take you off files you've copied, or add you by name to files you can already edit, if you ask. It doesn't open, edit or delete files. You can go back to read-only at any time from the left menu.</p>
+          folder, after you confirm. It can also take you off things other people shared with you, or add you by name to files you can already edit, if you ask. It doesn't open, edit or delete files. You can go back to read-only at any time from the left menu.</p>
         <Button className="mt-2" disabled={Boolean(profile.task)} onClick={onAllow}>
           {waiting ? "Finish in the browser tab that opened…" : "Allow changes with Google"}</Button></li>}
     </ol>
@@ -88,6 +98,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const [job, setJob] = useState<Job>();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [sure, setSure] = useState(false);
   const slug = profile.slug;
   const reload = (id: string) => api<Job>(`/jobs/${id}`, { profile: slug }).then(setJob);
   const { task, follow } = useTask((ended) => {
@@ -139,26 +150,30 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const copying = (job?.action ?? request?.action) === "copy";
   const leaving = (job?.action ?? request?.action) === "leave";
   const adding = (job?.action ?? request?.action) === "add_me";
-  const special = copying || leaving || adding;  // Not a change to someone else's access.
+  const both = (job?.action ?? request?.action) === "copy_leave";
+  const abandoning = (job?.action ?? request?.action) === "abandon";
+  const special = copying || leaving || adding || both || abandoning;  // Not a change to someone else's access.
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
-  return <dialog ref={panel} aria-label={copying ? "Make copies" : leaving ? "Leave files" : adding ? "Add yourself" : "Change sharing"} onCancel={(event) => { event.preventDefault(); onClose(); }}
+  const heading = copying ? "Make copies" : leaving || both || abandoning ? "Remove yourself" : adding ? "Add yourself" : "Change sharing";
+  const leaves = job ? job.total - job.copy_count : 0;
+  // Only asked when files were chosen, because it's an answer about those files.
+  const askWhy = preview && !special && Boolean(request?.file_ids) && (Boolean(request?.others_reason) || job.skipped.some((item) => item.reason === "others"));
+  return <dialog ref={panel} aria-label={heading} onCancel={(event) => { event.preventDefault(); onClose(); }}
     className="m-auto max-h-[90dvh] w-full max-w-2xl rounded-lg border border-line bg-card text-ink shadow-xl backdrop:bg-black/40">
     <div className="p-5">
       <div className="flex items-start justify-between gap-3">
-        <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">{job ? jobTitle(job) : copying ? "Make copies" : leaving ? "Leave files" : adding ? "Add yourself" : "Change sharing"}</h2>
+        <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">{job ? jobTitle(job) : heading}</h2>
         <Button kind="quiet" aria-label="Close" className="px-1.5" onClick={onClose}><X size={18} /></Button></div>
       {request && !special && !task && (!job || preview) && <div className="mt-3"><Tabs label="What to do" value={request.new_role ?? "remove"} options={choices}
         onChange={(value) => setRequest(value === "remove" ? { ...request, action: "remove", new_role: undefined }
           : { ...request, action: "change_role", new_role: value as "reader" | "commenter" })} /></div>}
-      {request && !special && !request.file_ids && !task && (!job || preview) && <div className="mt-2"><Tabs label="Where" value={request.owned_only ? "mine" : "all"}
-        options={[["mine", "Only what I own"], ["all", "Everything I can change"]]} onChange={(value) => setRequest({ ...request, owned_only: value === "mine" })} /></div>}
       {problem && <p role="alert" className="mt-3 rounded-md bg-mid-bg p-3 text-mid">{problem}</p>}
       {!job && !problem && <Message title="Working out what would change…" />}
       {job && <>
         {task ? <div role="status" className="mt-3">
-          <p className="mb-1.5">{task.total ? `${count(task.count)} of ${count(task.total)} ${copying ? "copied" : "changed or checked"}` : `${task.stage || "Starting"}…`}</p>
+          <p className="mb-1.5">{task.total ? `${count(task.count)} of ${count(task.total)} ${copying ? "copied" : both ? "copied or checked" : "changed or checked"}` : `${task.stage || "Starting"}…`}</p>
           <progress className="w-full accent-accent" max={task.total || 1} value={task.total ? task.count : undefined} />
           <p className="mt-1 text-xs text-soft">You can close this. It keeps going while Drive Auditor is running.</p></div>
           : preview && copying ? <div className="mt-3 space-y-2"><p>Nothing has been copied yet. This would save <strong>{plural(job.total, "copy", "copies")}</strong>
@@ -173,6 +188,21 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
               pick up later changes. Older versions, resolved comments and form responses stay with the original.</p>
             <p className="text-soft">Just before leaving each file, Drive Auditor checks in Drive that your copy is there and that the original hasn't changed
               since. If either check fails, you stay on it. A file with a public link still opens for anyone who has the link.</p></div>
+          : preview && both && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would first save <strong>{plural(job.copy_count, "copy", "copies")}</strong>
+              {job.size > 0 && ` (about ${size(job.size)} of your storage)`} in your folder called <strong>{job.archive}</strong>{leaves > 0 && <>, then take you off <strong>{plural(leaves, "item")}</strong> that other people
+              own</>}. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
+            {job.already > 0 && <p>{plural(job.already, "more file")} already {job.already === 1 ? "has" : "have"} a copy.</p>}
+            {leaves === 0 && <p className="rounded-md bg-mid-bg p-3 text-mid">You'd stay on everything here, for the reasons below. The copies would still be made.</p>}
+            {leaves > 0 && <p className="rounded-md bg-mid-bg p-3 text-mid">Only the owner can let you back in, and your copies won't pick up later changes. Older versions, resolved comments and form responses stay with the original.</p>}
+            {job.mine_inside > 0 && <p>{plural(job.mine_inside, "file")} of your own {job.mine_inside === 1 ? "is" : "are"} inside. You keep {job.mine_inside === 1 ? "it" : "them"}, but once you're off the folder you may only find {job.mine_inside === 1 ? "it" : "them"} by searching in Drive.</p>}
+            <p className="text-soft">Before you come off a folder, Drive Auditor looks through it in Drive again, including files added since your last sync. If any file has no up-to-date copy, you stay on it.</p></div>
+          : preview && abandoning && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would take you off <strong>{plural(job.total, "item")}</strong> that other people own.{" "}
+              <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
+            <div className="rounded-md bg-high-bg p-3 text-high"><p><strong>No copy is saved.</strong> You can lose {job.total === 1 ? "this" : "these"} for good, because only the owner can let you back in.
+              {job.inside > 0 && ` That includes ${plural(job.inside, "file")} inside you haven't copied.`}</p>
+              <label className="mt-2 flex items-start gap-2"><input type="checkbox" className="mt-1" checked={sure} onChange={(event) => setSure(event.target.checked)} />I don't need a copy</label></div>
+            {job.mine_inside > 0 && <p>{plural(job.mine_inside, "file")} of your own {job.mine_inside === 1 ? "is" : "are"} inside. You keep {job.mine_inside === 1 ? "it" : "them"}, but may only find {job.mine_inside === 1 ? "it" : "them"} by searching in Drive.</p>}
+            <p className="text-soft">History keeps the name, owner and address of each one, so you can ask for it later. Anything with a public link still opens for anyone who has the link.</p></div>
           : preview && adding && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would add your own account by name to{" "}
               <strong>{plural(job.total, "item")}</strong> you can already edit. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">You'd keep the access you have now, even if a link or a group is later turned off. The owner and everyone on it can see you're listed.
@@ -182,16 +212,21 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             : "There's nothing here that Drive Auditor can change."} <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : <p className="mt-3">{job.status === "completed" ? "Finished. " : job.status === "cancelled" ? "Stopped. " : "Paused. "}
             {plural(job.succeeded, "item")} done of {count(job.total)}{job.failed ? `, ${count(job.failed)} not changed` : ""}. {job.message}</p>}
+        {askWhy && <fieldset className="mt-3 rounded-md border border-line bg-paper p-3"><legend className="px-1 font-medium">Some of these belong to other people</legend>
+          <p className="text-soft">Their sharing stays as it is, unless one of these is true. Drive Auditor can't tell for sure, so it's your call.</p>
+          <div className="mt-2 space-y-1">{([[undefined, "None of these. Leave their sharing alone"], ...REASONS] as [OthersReason | undefined, string][]).map(([value, label]) =>
+            <label key={label} className="flex items-start gap-2"><input type="radio" name="others" className="mt-1" checked={request!.others_reason === value}
+              onChange={() => setRequest({ ...request!, others_reason: value })} />{label}</label>)}</div></fieldset>}
         {preview && !special && job.others.length > 0 && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid [overflow-wrap:anywhere]">
           {plural(job.others.reduce((sum, item) => sum + item.count, 0), "item")} here {job.others.length === 1 && job.others[0]!.count === 1 ? "belongs" : "belong"} to other
           people: {job.others.slice(0, 4).map((item) => `${item.owner || "a shared drive"} (${count(item.count)})`).join(", ")}{job.others.length > 4
             && ` and ${plural(job.others.length - 4, "other owner")}`}. The owners keep their files and
-          their own access. {job.owned_only ? `These files are inside your folders. ${job.link ? "The public link on your folders" : "The people you're changing"} would ${job.new_role
+          their own access. {!job.others_reason ? `These files are inside your folders. ${job.link ? "The public link on your folders" : "The people you're changing"} would ${job.new_role
             ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
             : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
         {job.places.length > 0 && <ul className="mt-3 max-h-72 overflow-y-auto rounded-md border border-line">
-          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} copying={copying} leaving={leaving} adding={adding} />)}
-          {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, copying || leaving ? "more file" : "more place")}</li>}</ul>}
+          {job.places.map((place) => <Place key={place.id} place={place} preview={preview} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
+          {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{job.problems.map((item, at) => <li key={at} className="[overflow-wrap:anywhere]">
             <strong>{item.name}</strong> {item.message ?? RESULT[item.status]}</li>)}</ul></div>}
@@ -200,7 +235,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
             <span className="block text-soft">{whyNot(item)}</span></li>)}</ul></div>}
         {preview && job.total > 0 && !ready && <Setup profile={profile} onAllow={onAllow} />}
-        {!preview && !task && copying && job.succeeded > 0 && <p className="mt-3 rounded-md bg-tint p-3">Your copies are in My Drive, in the folder <strong>{job.archive}</strong>.
+        {!preview && !task && (copying || both && job.copy_count > 0) && job.succeeded > 0 && <p className="mt-3 rounded-md bg-tint p-3">Your copies are in My Drive, in the folder <strong>{job.archive}</strong>.
           You can find them again under <a className="text-accent hover:underline" href={href("copies")} onClick={onClose}>My copies</a> and in Files.</p>}
         {preview && !special && job.total > 0 && ready && <p className="mt-3 text-xs text-soft">There's no undo button. History records who had what access, so
           you can share again in Drive if you need to. An encrypted backup is saved first.</p>}
@@ -210,8 +245,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           : job?.status === "paused" ? <><Button disabled={busy} onClick={() => send("cancel")}>Stop for good</Button>
             <Button kind="main" disabled={busy || !ready} onClick={() => send("resume")}>Continue</Button></>
           : preview && job.total > 0 ? <><Button onClick={onClose}>Cancel</Button>
-            <Button kind="main" disabled={busy || !ready || Boolean(profile.task)} onClick={() => send("execute")}>
-              {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
+            <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
+              {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
           : <Button onClick={onClose}>Close</Button>}
       </div>
     </div>

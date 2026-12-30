@@ -37,7 +37,6 @@ class Template:
     text: str
     steps: tuple[Step, ...]
     reach: bool = False  # Copy everything they can open that someone else owns, not only what they own.
-    everywhere: bool = False  # Remove them wherever Google allows, not only from what this account owns.
 
 
 _CHECK = Step("check", "Check the copies", "Open a few on My copies and make sure they're complete before you go further.", ("P12",))
@@ -59,10 +58,9 @@ TEMPLATES = {
         (Step("see", "See what's there", "Look through what they own and what they can open."),
          Step("copy", "Copy what they own", "Google may delete an account after two years without use, and its files go with it.", ("P11", "P14")),
          _CHECK,
-         Step("remove", "Remove their access", "Covers every file where Google lets you change the sharing, in case someone gets into the account.", ("P14",)),
+         Step("remove", "Remove their access", "Covers everything you own, in case someone gets into the account.", ("P14",)),
          _RETIRE,
-         Step("close", "Decide about the account", "Closing it can't be undone, so save everything first, including anything outside Drive.", ("P14",))),
-        everywhere=True),
+         Step("close", "Decide about the account", "Closing it can't be undone, so save everything first, including anything outside Drive.", ("P14",)))),
     "former": Template(
         "Someone you no longer work with", "They still use their address, but no longer need your files.",
         (Step("see", "See what's shared", "Look for anything they should keep. Tick what they don't need in that list if you'd rather go one by one."),
@@ -107,12 +105,12 @@ def _json(values: list[str]) -> str:
     return json.dumps(values)
 
 
-def _access(conn: sqlite3.Connection, kind: str, value: str, everyone: list[str], everywhere: bool) -> tuple[int, int]:
-    """How many files they can open where the sharing can be changed, and how many where Google won't allow it."""
+def _access(conn: sqlite3.Connection, kind: str, value: str, everyone: list[str]) -> tuple[int, int]:
+    """How many files they can open that this account owns, and how many that belong to someone else, whose sharing is left alone."""
     match, given = ("+p.domain = ?", value) if kind == "domain" else ("p.email_address IN (SELECT value FROM json_each(?))", _json(everyone))
-    row = conn.execute("SELECT COUNT(DISTINCT CASE WHEN s.can_share THEN p.file_id END), COUNT(DISTINCT CASE WHEN NOT s.can_share THEN p.file_id END)"
+    row = conn.execute("SELECT COUNT(DISTINCT CASE WHEN s.owned_by_me AND s.can_share THEN p.file_id END), COUNT(DISTINCT CASE WHEN NOT (s.owned_by_me AND s.can_share) THEN p.file_id END)"
                        " FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
-                       f" WHERE p.role != 'owner' AND p.deleted = 0 AND {match} {'' if everywhere else 'AND s.owned_by_me = 1'}", (given,)).fetchone()
+                       f" WHERE p.role != 'owner' AND p.deleted = 0 AND {match}", (given,)).fetchone()
     return row[0], row[1]
 
 
@@ -136,7 +134,7 @@ def describe(conn: sqlite3.Connection, plan: sqlite3.Row) -> dict[str, Any]:
             left, copied = copies.choose(conn, everyone, None, None)
         facts |= {"to_copy": len(left), "copied": copied}
     if "remove" in keys:
-        facts["open"], facts["stuck"] = _access(conn, kind, value, everyone, template.everywhere)
+        facts["open"], facts["stuck"] = _access(conn, kind, value, everyone)
     if "retire" in keys:
         facts["not_marked"] = conn.execute("SELECT COUNT(*) FROM json_each(?) WHERE value NOT IN (SELECT email FROM old_accounts)", (listed,)).fetchone()[0]
     if "trust" in keys:
@@ -149,7 +147,7 @@ def describe(conn: sqlite3.Connection, plan: sqlite3.Row) -> dict[str, Any]:
         state = "done" if STEPS[step.key] and settled[step.key] else marks.get(step.key, "open")
         steps.append({"key": step.key, "title": step.title, "text": step.text, "patterns": step.patterns, "state": state, "settles": STEPS[step.key]})
     return {"id": plan["id"], "template": plan["template"], "title": template.title, "kind": kind, "value": value, "name": name,
-            "addresses": everyone[:200], "address_count": len(everyone), "reach": template.reach or kind == "domain", "everywhere": template.everywhere,
+            "addresses": everyone[:200], "address_count": len(everyone), "reach": template.reach or kind == "domain",
             "facts": facts, "steps": steps, "finished": all(step["state"] != "open" for step in steps),
             "whole_domains": [row[0] for row in conn.execute("SELECT value FROM group_members WHERE group_id = ? AND match_type = 'domain'", (value,))]
             if kind == "group" else []}

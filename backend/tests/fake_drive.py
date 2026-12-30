@@ -1,6 +1,6 @@
 """A stand-in for Google Drive that passes sharing down from folders, as the real one does. All data is made up."""
 
-from app.drive_client import DriveError
+from app.drive_client import FOLDER, DriveError
 from test_sync import ME, OWNER, FakeDrive, item
 
 RANK = {"reader": 0, "commenter": 1, "writer": 2, "owner": 3}
@@ -151,7 +151,13 @@ class SharingDrive(FakeDrive):
             raise DriveError("gone", 404)
         entry = self.items[file_id]
         shown = {} if entry["extra"].get("hidden") else {"permissions": self.access(file_id)}
-        return {"ownedByMe": entry["owner"] is None, "modifiedTime": "2026-12-01T10:00:00.000Z", **entry["extra"], **shown}
+        kind = {"mimeType": FOLDER} if entry["folder"] else {"mimeType": "text/plain"}
+        return {**kind, "ownedByMe": entry["owner"] is None, "owners": [{"emailAddress": entry["owner"] or ME}], "modifiedTime": "2026-12-01T10:00:00.000Z", **entry["extra"], **shown}
+
+    def inside(self, folder_id):
+        self._fail(("inside", folder_id))
+        return [{"id": file_id, "name": entry["extra"].get("name", file_id), **self.leave_details(file_id)}
+                for file_id, entry in self.items.items() if entry["parent"] == folder_id]
 
     def copy_file(self, file_id, name, parent, notes):
         self._fail(("copy", file_id))

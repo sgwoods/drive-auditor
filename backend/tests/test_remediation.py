@@ -96,7 +96,8 @@ def test_what_google_wont_let_you_change_is_left_alone_with_a_reason(synced):
     assert found["mine-inside"]["skip_reason"] == "not_allowed"
     assert found["letter"]["action"] == "delete_permission"
     job = remediation.get_job(synced, job_id)
-    assert (job["total_items"], job["skipped_items"], job["actionable_items"]) == (len(found), 2, len(found) - 2)
+    assert (job["total_items"], job["skipped_items"], job["actionable_items"]) == (len(found), 3, len(found) - 3)
+    assert found["open-theirs"]["skip_reason"] == "others"  # Google allows it, but it's Lee's.
 
 
 def test_lowering_access_leaves_out_people_who_are_already_there(synced):
@@ -194,7 +195,7 @@ def test_scores_and_sharing_follow_the_change(synced, drive):
 def test_lowering_a_person_applies_below(synced, drive):
     job_id = remediation.plan(synced, Request("change_role", new_role="reader", emails=[SAM["emailAddress"]]))
     assert run(synced, drive, job_id) == "completed"
-    assert set(drive.changed) == {("reader", "trip", SAM["id"]), ("reader", "letter", SAM["id"]), ("reader", "open-theirs", SAM["id"])}
+    assert set(drive.changed) == {("reader", "trip", SAM["id"]), ("reader", "letter", SAM["id"])}
     assert statuses(synced, job_id)["beach"] == "changed_via_parent"
     roles = dict(synced.execute("SELECT file_id, role FROM permissions WHERE permission_id = ?", (SAM["id"],)).fetchall())
     assert roles["beach"] == "reader" and roles["shared"] == "writer"
@@ -207,10 +208,28 @@ def test_drive_is_read_again_before_each_change(synced, drive):
     assert drive.changed == [] and statuses(synced, job_id) == {"letter": "skipped"}
 
 
-def test_sharing_on_other_peoples_files_changes_where_google_allows_it(synced, drive):
+def for_reason(reason, *file_ids):
+    return Request("remove", link=True, file_ids=list(file_ids), others_reason=reason)
+
+
+def test_sharing_on_other_peoples_things_stays_unless_the_owner_says_why(synced, drive):
+    shown = remediation.describe(synced, remediation.get_job(synced, remediation.plan(synced, link_off("open-theirs", "ticket"))))
+    assert (shown["total"], [(entry["file_id"], entry["reason"]) for entry in shown["skipped"]]) == (6, [("open-theirs", "others")])
+    for wrong in (for_reason("because", "open-theirs"), Request("remove", emails=[SAM["emailAddress"]], others_reason="family")):
+        with pytest.raises(JobError):
+            remediation.plan(synced, wrong)
+    # Given away between the preview and the change.
+    drive.direct["letter"]["p-me-too"] = dict(MYSELF)
+    job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["letter"]))
+    drive.items["letter"]["owner"] = LEE
+    run(synced, drive, job_id)
+    assert drive.changed == [] and "owns this now" in items(synced, job_id)["letter"]["error_message"]
+
+
+def test_sharing_on_other_peoples_files_changes_for_a_reason_where_google_allows_it(synced, drive):
     drive.add("lees-own-link", ANYONE, MYSELF, parent="trip", owner=LEE)
     full(synced, client=drive)
-    job_id = remediation.plan(synced, link_off("trip", "open-theirs", "shared"))
+    job_id = remediation.plan(synced, for_reason("family", "trip", "open-theirs", "shared"))
     shown = remediation.describe(synced, remediation.get_job(synced, job_id))
     assert shown["others"] == [{"owner": LEE, "count": 3}]
     places = {place["file_id"]: place for place in shown["places"]}
@@ -229,7 +248,7 @@ def test_your_own_way_in_is_never_removed(synced, drive):
     assert found["only-by-link"]["skip_reason"] == "own_access"
     found = items(synced, remediation.plan(synced, Request("remove", permission_id="p-me-too", file_ids=["open-theirs"])))
     assert found["open-theirs"]["skip_reason"] == "own_address"
-    job_id = remediation.plan(synced, link_off("open-theirs"))
+    job_id = remediation.plan(synced, for_reason("personal", "open-theirs"))
     del drive.direct["open-theirs"]["p-me-too"]  # Lee took it away after the preview.
     run(synced, drive, job_id)
     assert drive.changed == [] and statuses(synced, job_id) == {"open-theirs": "skipped"}
@@ -494,7 +513,7 @@ def test_only_a_copied_file_of_someone_else_can_be_left(copied, synced, drive):
     (lambda d, c: d.made[c].update(extra={"ownedByMe": False}), "couldn't be found"),
     (lambda d, c: d.items["report"]["extra"].update(modifiedTime="2026-12-21T10:00:00.000Z"), "changed since"),
     (lambda d, c: (d.items["report"]["extra"].update(md5Checksum="a"), d.made[c].update(extra={"md5Checksum": "b"})), "changed since"),
-    (lambda d, c: d.items["report"].update(owner=None), "own this file now"),
+    (lambda d, c: d.items["report"].update(owner=None), "own this now"),
     (lambda d, c: d.direct["report"].clear(), "aren't named"),
     (lambda d, c: d.errors.update({("delete", "report"): DriveError("no", 403, {"insufficientFilePermissions"})}), "doesn't let you leave"),
 ])
@@ -528,6 +547,84 @@ def test_leaving_is_confirmed_after_an_interruption(copied, synced, drive):
     assert run(synced, drive, job_id) == "completed"
     assert items(synced, job_id)["report"]["error_message"].startswith("Confirmed")
     assert synced.execute("SELECT left_at FROM copies").fetchone()[0]
+
+
+def copy_leave(*file_ids):
+    return Request("copy_leave", file_ids=list(file_ids))
+
+
+SHORTCUT = "application/vnd.google-apps.shortcut"
+
+
+@pytest.fixture
+def album(synced, drive):
+    """Lee's folder, shared with this account by name, with a folder, a shortcut and one of this account's own files inside."""
+    drive.add("album", MYSELF, parent=None, owner=LEE, folder=True, name="Album", **LOCKED)
+    drive.add("older", parent="album", owner=LEE, folder=True, name="Older")
+    drive.add("one", parent="album", owner=LEE, name="One")
+    drive.add("two", parent="older", owner=LEE, name="Two")
+    drive.add("pointer", parent="older", owner=LEE, name="Pointer", mimeType=SHORTCUT)
+    drive.add("my-own", parent="album", name="My own")
+    full(synced, client=drive)
+    return synced
+
+
+def test_a_folder_is_copied_whole_before_it_is_left(album, drive):
+    job_id = remediation.plan(album, copy_leave("album"))
+    shown = remediation.describe(album, remediation.get_job(album, job_id))
+    assert (shown["type"], shown["total"], shown["copy_count"], shown["mine_inside"], shown["already"]) == ("copy_leave", 3, 2, 1, 0)
+    assert shown["places"][0]["file_id"] == "album" and shown["places"][0]["leaving"]
+    assert [(entry["file_id"], entry["reason"]) for entry in shown["skipped"]] == [("pointer", "shortcut")]
+    assert run(album, drive, job_id) == "completed"
+    assert sorted(change[1] for change in drive.changed[:2]) == ["one", "two"] and drive.changed[2:] == [("delete", "album", "p-me-too")]
+    assert album.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0]
+    assert not album.execute("SELECT COUNT(*) FROM permissions WHERE permission_id = 'p-me-too' AND file_id IN ('album', 'one', 'two', 'older')").fetchone()[0]
+    copies = dict(album.execute("SELECT original_id, copy_id FROM copies").fetchall())
+    assert drive.where(copies["two"])[-3:] == ["Album", "Older", "Two"]
+
+
+@pytest.mark.parametrize("trouble", [
+    lambda d: d.add("new", parent="older", owner=LEE, name="Added since the sync"),
+    lambda d: d.items["two"]["extra"].update(canCopy=False),
+    lambda d: d.items["one"]["extra"].update(modifiedTime="2026-12-29T10:00:00.000Z"),
+])
+def test_a_folder_stays_until_every_file_in_it_is_saved(album, drive, trouble):
+    job_id = remediation.plan(album, copy_leave("album"))
+    trouble(drive)
+    assert run(album, drive, job_id) == "completed"
+    row = items(album, job_id)["album"]
+    assert row["status"] == "skipped" and "no up-to-date copy" in row["error_message"]
+    assert "p-me-too" in drive.direct["album"] and not album.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0]
+
+
+def test_files_that_block_copying_keep_the_folder(album, drive):
+    drive.direct["album"]["p-me-too"]["role"] = "reader"
+    drive.items["two"]["extra"]["copyRequiresWriterPermission"] = True
+    full(album, client=drive)
+    found = items(album, remediation.plan(album, copy_leave("album")))
+    assert {key: row["skip_reason"] for key, row in found.items()} == {"one": None, "two": "no_copying", "pointer": "shortcut", "album": "not_all_copied"}
+
+
+def test_leaving_is_explained_where_it_isnt_possible(album, drive):
+    drive.add("by-link", LINK_EDIT, parent=None, owner=LEE)
+    full(album, client=drive)
+    for action in ("copy_leave", "abandon"):
+        found = items(album, remediation.plan(album, Request(action, file_ids=["one", "by-link", "letter"])))
+        assert {key: row["skip_reason"] for key, row in found.items()} == {"one": "through_folder", "by-link": "not_named", "letter": "yours"}
+        with pytest.raises(JobError):
+            remediation.plan(album, Request(action, emails=[LEE], file_ids=["one"]))
+
+
+def test_removing_yourself_without_a_copy_only_covers_what_was_chosen(album, drive):
+    drive.add("report", MYSELF, parent=None, owner=LEE, name="Report")
+    full(album, client=drive)
+    job_id = remediation.plan(album, Request("abandon", file_ids=["album"]))
+    shown = remediation.describe(album, remediation.get_job(album, job_id))
+    assert (shown["total"], shown["copy_count"], shown["inside"], shown["mine_inside"]) == (1, 0, 3, 1)
+    assert run(album, drive, job_id) == "completed"
+    assert drive.changed == [("delete", "album", "p-me-too")] and drive.made == {} and "p-me-too" in drive.direct["report"]
+    log = album.execute("SELECT action, status, error_message FROM audit_log WHERE file_id = 'album'").fetchone()
+    assert tuple(log) == ("abandon_file", "succeeded", f"Owned by {LEE}: https://drive.google.com/open?id=album")
 
 
 def test_the_list_of_copies_remembers_what_was_left(api, drive):
@@ -829,7 +926,7 @@ def test_old_accounts_follow_what_is_copied_and_removed(api, drive):
         return next(row for row in api.get("/api/old-accounts").json() if row["email"] == email)
     assert (row(LEE)["owned"], row(LEE)["copied"]) == (2, 0)
     sam = row("sam@partner.example")
-    assert sam["can_open"] > sam["stuck"] == 2
+    assert sam["can_open"] > sam["stuck"] == 3
 
     def do(**body):
         shown = api.post("/api/jobs/plan", json=body).json()
@@ -838,7 +935,7 @@ def test_old_accounts_follow_what_is_copied_and_removed(api, drive):
     done = do(action="copy", group="Old")
     assert all(place["copy_id"] for place in done["places"]) and row(LEE)["copied"] == 2
     do(action="remove", emails=["sam@partner.example"])
-    assert row("sam@partner.example")["can_open"] == 2  # The two that Google won't let this account change.
+    assert row("sam@partner.example")["can_open"] == 3  # Lee's, whose sharing is left alone.
 
     params = {"email": LEE}
     assert api.patch("/api/old-accounts", params=params, json={"closed": True}).status_code == 204
@@ -1027,7 +1124,7 @@ def test_every_address_of_this_account_is_recognised_and_kept(synced, drive):
     for request in everything:
         found = items(synced, remediation.plan(synced, request))
         assert found and {row["skip_reason"] for row in found.values()} == {"own_address"}, request
-    job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["theirs", "their-folder"]))
+    job_id = remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]], file_ids=["theirs", "their-folder"], others_reason="direct"))
     run(synced, drive, job_id)
     assert not has(drive, "theirs", SAM) and has(drive, "theirs", ALIAS) and has(drive, "deep", ALIAS)
 
@@ -1051,7 +1148,7 @@ def test_nobody_is_removed_when_any_of_them_could_be_the_owner(synced, drive):
     drive.add("by-link", LINK_EDIT, SAM, parent=None, owner=LEE, name="By link")
     full(synced, client=drive)
     found = items(synced, remediation.plan(synced, Request("remove", emails=[SAM["emailAddress"]])))
-    assert (found["unclear"]["skip_reason"], found["by-link"]["skip_reason"]) == ("own_unclear", None)
+    assert (found["unclear"]["skip_reason"], found["by-link"]["skip_reason"]) == ("own_unclear", "others")
 
 
 def test_an_upgrade_learns_the_account_without_asking_google(api, drive):
@@ -1111,7 +1208,7 @@ def test_adding_yourself_is_the_only_access_this_tool_gives(synced, drive):
     log = synced.execute("SELECT action, target_email, old_role, new_role, status FROM audit_log WHERE file_id = 'by-link'").fetchone()
     assert tuple(log) == ("add_me", ME, "writer", "writer", "succeeded")
     # The link can now be turned off without losing the way in.
-    run(synced, drive, remediation.plan(synced, link_off("by-link")))
+    run(synced, drive, remediation.plan(synced, for_reason("personal", "by-link")))
     assert set(drive.direct["by-link"]) == {SAM["id"], "p-other-account", "p-me-too"}
 
     for wrong in (Request("add_me"), Request("add_me", emails=["x@y.example"], file_ids=["by-link"]), Request("add_me", new_role="reader", file_ids=["by-link"])):

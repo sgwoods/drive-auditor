@@ -2,7 +2,7 @@ import type { TodoList } from "../api/client";
 import { useData } from "../lib/data";
 import { plural } from "../lib/format";
 import { href } from "../lib/route";
-import { Fresh, Level } from "../pages/Todo";
+import { Fresh, Level } from "./Level";
 import { Card } from "./ui";
 
 /** The worst few problems, on Overview. */

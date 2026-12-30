@@ -4,7 +4,8 @@ Google makes each copy on its side, so contents never pass through this Mac. Eac
 id, so a copy made just before a crash is found again instead of being made twice. Only remediation.py runs this.
 
 Leaving can't be undone by this account, because only the owner can share the file again. So an original is left only when Drive
-confirms, at that moment, that this account owns a copy of it and that the original hasn't changed since.
+confirms, at that moment, that this account owns a copy of it and that the original hasn't changed since. For a folder, that goes for
+every file Drive shows inside it. The one exception is `abandon_file`, which the owner of this account asks for by name.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Any
 
 from . import sync
 from .drive_client import DriveError
+from .sync import FOLDER
 
 ARCHIVE = "Drive Auditor archive"
 SHORTCUT = "application/vnd.google-apps.shortcut"
@@ -182,7 +184,7 @@ class Copier:
 
 # Leaving the originals
 
-def why_stay(conn: sqlite3.Connection, row: sqlite3.Row, account: str) -> str | None:
+def why_stay(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
     """Why this account can't leave a file yet, as far as the last sync shows."""
     if row["owned_by_me"]:
         return "yours"
@@ -195,12 +197,52 @@ def why_stay(conn: sqlite3.Connection, row: sqlite3.Row, account: str) -> str | 
     return None
 
 
-def choose_to_leave(conn: sqlite3.Connection, file_ids: list[str]) -> list[tuple[sqlite3.Row, str | None]]:
+def why_named_on(row: sqlite3.Row) -> str | None:
+    """Why this account can't take itself off an item, copied or not, as far as the last sync shows."""
+    if row["owned_by_me"]:
+        return "yours"
+    if row["drive_id"]:
+        return "in_shared_drive"
+    if row["permission_id"] and row["source_file_id"] not in (None, row["id"]):
+        return "through_folder"
+    # When Google hides the sharing, only trying can tell.
+    return "not_named" if not row["permission_id"] and row["permissions_known"] else None
+
+
+BELOW = ("WITH RECURSIVE below(id) AS (SELECT value FROM json_each(?)"
+         " UNION SELECT p.file_id FROM file_parents p JOIN below b ON p.parent_id = b.id)")
+
+
+def contents(conn: sqlite3.Connection, folder_ids: list[str]) -> list[sqlite3.Row]:
+    """Everything in these folders at any depth, without the folders themselves."""
+    chosen = json.dumps(folder_ids)
+    return conn.execute(f"{BELOW} SELECT f.*, {HAS_COPY} AS has_copy FROM files f WHERE f.id IN (SELECT id FROM below)"
+                        " AND f.id NOT IN (SELECT value FROM json_each(?)) AND f.trashed = 0 ORDER BY f.full_path", (chosen, chosen)).fetchall()
+
+
+def my_roles(conn: sqlite3.Connection, file_ids: list[str]) -> dict[str, str]:
+    """What this account may do, where it's named."""
+    return dict(conn.execute("SELECT p.file_id, p.role FROM permissions p, sync_state s WHERE p.file_id IN (SELECT value FROM json_each(?))"
+                             " AND (p.email_address = s.account_email OR p.permission_id = s.my_permission_id)", (json.dumps(file_ids),)).fetchall())
+
+
+def why_no_copy(row: sqlite3.Row, role: str | None) -> str | None:
+    """Why a file someone else owns can't be copied, as far as the last sync shows. Google has the last word."""
+    if row["mime_type"] == SHORTCUT:
+        return "shortcut"
+    return "no_copying" if row["copy_requires_writer_permission"] and role in ("reader", "commenter") else None
+
+
+def named_on(conn: sqlite3.Connection, file_ids: list[str]) -> list[sqlite3.Row]:
+    """These items, each with this account's own permission on it, if it has one."""
     account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
-    rows = conn.execute("SELECT f.*, p.permission_id, p.role, p.source_file_id FROM files f LEFT JOIN permissions p ON p.file_id = f.id"
+    return conn.execute("SELECT f.*, p.permission_id, p.role, p.source_file_id FROM files f LEFT JOIN permissions p ON p.file_id = f.id"
                         " AND (p.email_address = ? OR p.permission_id = (SELECT my_permission_id FROM sync_state)) AND p.role != 'owner' WHERE f.id IN (SELECT value FROM json_each(?))"
                         " GROUP BY f.id ORDER BY f.owner_email, f.full_path", (account, json.dumps(file_ids))).fetchall()
-    return [(row, why_stay(conn, row, account)) for row in rows]
+
+
+def choose_to_leave(conn: sqlite3.Connection, file_ids: list[str]) -> list[tuple[sqlite3.Row, str | None]]:
+    return [(row, why_stay(conn, row)) for row in named_on(conn, file_ids)]
 
 
 def _moment(value: str) -> datetime:
@@ -233,8 +275,31 @@ class Leaver:
                 return None
             raise
 
+    def _why_unsafe(self, file_id: str, found: dict[str, Any]) -> str | None:
+        """Why this account's copy of a file can't replace the original."""
+        row = self._conn.execute("SELECT copy_id FROM copies WHERE original_id = ?", (file_id,)).fetchone()
+        copy = self._look(row["copy_id"]) if row else None
+        if not copy or copy.get("trashed") or not copy.get("ownedByMe") or (copy.get("appProperties") or {}).get(COPY_OF) != file_id:
+            return "missing"
+        return None if _same(found, copy) else "changed"
+
+    def _not_saved(self, folder_id: str) -> list[str]:
+        """Names of files in a folder, at any depth, that have no up-to-date copy. Asks Drive, so files added since the last sync count."""
+        missing, seen, queue = [], {folder_id}, [folder_id]
+        while queue:
+            for child in self._client.inside(queue.pop()):
+                if child["id"] in seen:
+                    continue
+                seen.add(child["id"])
+                if child["mimeType"] == FOLDER:
+                    queue.append(child["id"])
+                elif not child.get("ownedByMe") and child["mimeType"] != SHORTCUT and self._why_unsafe(child["id"], child):
+                    missing.append(child["name"])
+        return missing
+
     def apply(self, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
         file_id, unchanged = item["file_id"], dict[str, Any]()
+        abandon = item["action"] == "abandon_file"
         self._me = self._me or self._client.my_permission_id()
         found = self._look(file_id)
         shown = (found or {}).get("permissions") or []
@@ -245,16 +310,22 @@ class Leaver:
         if found is None:
             return "skipped", "This file is gone, or you can no longer open it.", unchanged
         if found.get("ownedByMe"):
-            return "skipped", "You own this file now.", unchanged
-        row = self._conn.execute("SELECT copy_id FROM copies WHERE original_id = ?", (file_id,)).fetchone()
-        copy = self._look(row["copy_id"]) if row else None
-        if not copy or copy.get("trashed") or not copy.get("ownedByMe") or (copy.get("appProperties") or {}).get(COPY_OF) != file_id:
+            return "skipped", "You own this now.", unchanged
+        folder = found.get("mimeType") == FOLDER
+        if folder and not abandon:
+            missing = self._not_saved(file_id)
+            if missing:
+                more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+                return "skipped", (f"You still have this folder, because some files in it have no up-to-date copy: {', '.join(missing[:3])}{more}."
+                                   " Files can be new, changed since you copied them, or blocked from copying."), unchanged
+        unsafe = None if folder or abandon else self._why_unsafe(file_id, found)
+        if unsafe == "missing":
             return "skipped", "Your copy couldn't be found in Drive, so you still have the original. Press Update, then copy it again.", unchanged
-        if not _same(found, copy):
+        if unsafe == "changed":
             return "skipped", ("The original has changed since you copied it, so you still have it. For a fresh copy, put the old one in"
                                " Drive's trash, press Update, then copy it again."), unchanged
         if mine is None and 0 < len(shown) < 100:
-            return "skipped", "You aren't named on this file. It reaches you through a link, a group or a folder.", unchanged
+            return "skipped", "You aren't named on this. It reaches you through a link, a group or a folder.", unchanged
         details = (mine or {}).get("permissionDetails") or []
         if details and all(entry.get("inherited") for entry in details):
             return "skipped", "This reaches you through a folder, so you can't leave it by itself.", unchanged
@@ -263,10 +334,15 @@ class Leaver:
             self._client.delete_permission(file_id, self._me)
         except DriveError as exc:
             if exc.status == 404 and item["status"] != "started" and self._look(file_id) is not None:
-                return "skipped", "You aren't named on this file. It reaches you through a link, a group or a folder.", unchanged
+                return "skipped", "You aren't named on this. It reaches you through a link, a group or a folder.", unchanged
             if exc.status == 403 and exc.reasons & CANT_LEAVE:
-                return "skipped", "Google doesn't let you leave this file by itself. It may reach you through a folder or a group.", unchanged
+                return "skipped", "Google doesn't let you leave this by itself. It may reach you through a folder or a group.", unchanged
             if exc.status != 404:
                 raise
         self._left(file_id)
-        return "succeeded", None, None
+        if folder:
+            # What was inside is gone for this account too, unless it was shared separately. Only a full sync shows which.
+            self._conn.execute("UPDATE sync_state SET needs_full_sync = 1")
+        owner = ((found.get("owners") or [{}])[0].get("emailAddress") or "someone else").lower()
+        # Kept in History, so it can still be found and asked for later.
+        return "succeeded", f"Owned by {owner}: https://drive.google.com/open?id={file_id}" if abandon else None, None

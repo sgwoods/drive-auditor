@@ -1,6 +1,6 @@
 import type { ChangeRequest } from "../api/client";
 import { useShared } from "../lib/data";
-import { Copy, CopyX, FolderInput, FolderSync, Link2Off, LogOut, UserCog, UserMinus, UserPlus, type LucideIcon } from "lucide-react";
+import { Copy, CopyX, FolderInput, FolderSync, Link2Off, LogOut, UserCog, UserMinus, UserPlus, UserX, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type SyntheticEvent } from "react";
 
 const ACTIONS = {
@@ -10,10 +10,8 @@ const ACTIONS = {
     text: "Takes this access away where it starts, so it also ends for everything below that folder." },
   addMe: { icon: UserPlus, label: "Add me by name",
     text: "Adds your own account to this, so your access no longer depends on a link or a group. It can't add anyone else." },
-  removeEverywhere: { icon: UserMinus, label: "Remove everywhere",
-    text: "Takes away their access to every file you're allowed to change. Files you can't change are listed separately." },
-  removeMine: { icon: UserMinus, label: "Remove from what I own",
-    text: "Takes away their access to everything you own, and to anything inside your folders. Files in other people's folders stay as they are." },
+  removeEverywhere: { icon: UserMinus, label: "Remove from what I own",
+    text: "Takes away their access to everything you own, and to anything inside your folders. Other people's files stay as they are, and are listed so you know who to ask." },
   changeRole: { icon: UserCog, label: "Change access",
     text: "Switches between viewing, commenting and editing, for example from can edit to can view." },
   matchFolder: { icon: FolderSync, label: "Match folder sharing",
@@ -24,6 +22,12 @@ const ACTIONS = {
     text: "Stops viewers and commenters from downloading, printing or copying." },
   leave: { icon: LogOut, label: "Leave this share",
     text: "Takes you off a file someone else owns, once Drive confirms you have your own copy. Only the owner can let you back in." },
+  copyLeave: { icon: LogOut, label: "Copy, then remove myself",
+    text: "Saves your own copies first. For a folder, that's everything inside. You only come off it once Drive confirms every copy is there and up to date." },
+  abandon: { icon: UserX, label: "Remove myself",
+    text: "Takes you off this without saving a copy. Only the owner can let you back in." },
+  closeTheirs: { icon: Link2Off, label: "Close the link for them",
+    text: "Turns off link sharing on something someone else owns, where Google lets you. You'll be asked why, because their sharing is normally left alone." },
   ownCopy: { icon: Copy, label: "Make my own copy",
     text: "Saves a copy you own in your archive folder in Drive. The original and its sharing stay as they are." },
   copyAll: { icon: Copy, label: "Copy what I don't own here",

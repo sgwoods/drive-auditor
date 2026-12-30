@@ -419,6 +419,18 @@ def _follow(conn: sqlite3.Connection, old: str, new: str) -> None:
         conn.execute("UPDATE collections SET terms = ? WHERE id = ?", (json.dumps(terms, ensure_ascii=False), row["id"]))
 
 
+class Family(BaseModel):
+    family: bool
+
+
+@router.put("/groups/{group_id}/family", status_code=204)
+def mark_family(group_id: int, body: Family, slug: Slug) -> None:
+    """Whether everyone in this group counts as family on Priority To Do."""
+    with writer(slug) as conn:
+        if not conn.execute("UPDATE people_groups SET family = ? WHERE id = ?", (body.family, group_id)).rowcount:
+            raise HTTPException(404, "This group is gone.")
+
+
 @router.put("/groups/{group_id}", status_code=204)
 def rename_group(group_id: int, body: Group, slug: Slug) -> None:
     name = _group_name(body.name)

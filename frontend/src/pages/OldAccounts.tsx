@@ -32,7 +32,7 @@ function Account({ account }: { account: OldAccount }) {
           {count(copied)} of {plural(owned, "file")}</a> copied</>}</Step>
       <Step title="2. Remove their access" action={removable > 0 && <ActionButton action="removeEverywhere" request={{ action: "remove", emails: [email] }} />}>
         {!can_open ? "They aren't named on any other files." : <><a className="text-accent hover:underline" href={href("people", { search: email, open: email })}>
-          {plural(can_open, "file")}</a> still open to them{stuck > 0 && `. Google won't let you change ${count(stuck)} of these`}</>}</Step>
+          {plural(can_open, "file")}</a> still open to them{stuck > 0 && `. ${count(stuck)} of these belong to other people, so only they can change that`}</>}</Step>
       <Step title={account.personal ? "3. Close the account" : "3. Finish"}>
         {!account.personal && <span className="mb-1 block text-xs text-soft">Whoever runs {email.split("@")[1]} controls this account, so there may be nothing for you to close.</span>}
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={closed}
@@ -98,7 +98,7 @@ export function OldAccounts() {
     {emails.length > 1 && <div className="mb-4 flex flex-wrap items-center gap-2">
       <a className="mr-2 text-accent hover:underline" href={href("files", { search: "is:old-account" })}>All files these accounts can open or own</a>
       {emails.length <= 200 && <>{uncopied && <ActionButton action="ownCopy" label="Copy everything they own" request={{ action: "copy", emails }} />}
-        {open && <ActionButton action="removeMine" label="Remove all of them from what I own" request={{ action: "remove", owned_only: true, emails }} />}</>}</div>}
+        {open && <ActionButton action="removeEverywhere" label="Remove all of them from what I own" request={{ action: "remove", emails }} />}</>}</div>}
     <Card className="overflow-hidden"><Loaded state={state}>{!state.data?.length
       ? <Message title="No old accounts yet">Find someone above, which adds all of their linked addresses. To add only one, open the person on the People page.</Message>
       : <ul>{state.data.map((account) => <Account key={account.email} account={account} />)}</ul>}</Loaded></Card>

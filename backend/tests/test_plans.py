@@ -40,7 +40,7 @@ def test_an_old_school_account_from_start_to_finish(api, drive):  # noqa: F811
     plan_id = start(api, "old-account", "address", "PAT@school.example")
     assert start(api, "old-account", "address", "pat@school.example") == plan_id  # The same plan again.
     plan = show(api, plan_id)
-    assert plan["facts"] == {"to_copy": 2, "copied": 0, "open": 1, "stuck": 0, "not_marked": 1}
+    assert plan["facts"] == {"to_copy": 2, "copied": 0, "open": 1, "stuck": 1, "not_marked": 1}
     assert set(states(plan).values()) == {"open"} and not plan["finished"] and drive.changed == []
 
     for request, expected in (({"action": "copy", "reach": True}, 2), ({"action": "remove", "owned_only": True}, 1)):
@@ -48,7 +48,7 @@ def test_an_old_school_account_from_start_to_finish(api, drive):  # noqa: F811
         assert planned["total"] == expected  # The counts match the previews.
         finish(api, api.post(f"/api/jobs/{planned['id']}/execute", json={"total": expected}))
     plan = show(api, plan_id)
-    assert plan["facts"] == {"to_copy": 0, "copied": 2, "open": 0, "stuck": 0, "not_marked": 1}
+    assert plan["facts"] == {"to_copy": 0, "copied": 2, "open": 0, "stuck": 1, "not_marked": 1}
     assert states(plan) == {"see": "open", "copy": "done", "check": "open", "remove": "done", "retire": "open"}
 
     assert api.post(f"/api/plans/{plan_id}/retire").status_code == 204
@@ -80,7 +80,7 @@ def test_counts_match_the_previews_for_each_kind(api, drive):  # noqa: F811
     for template, kind, value in (("old-account", "domain", "school.example"), ("died", "group", group), ("former", "person", LEE), ("former", "domain", "partner.example")):
         plan = show(api, start(api, template, kind, value))
         who = {"domain": value} if kind == "domain" else {"emails": plan["addresses"]}
-        for request, count in (({"action": "copy", "reach": plan["reach"]}, "to_copy"), ({"action": "remove", "owned_only": not plan["everywhere"]}, "open")):
+        for request, count in (({"action": "copy", "reach": plan["reach"]}, "to_copy"), ({"action": "remove"}, "open")):
             planned = api.post("/api/jobs/plan", json={**request, **who})
             shown = planned.json()["total"] if planned.status_code == 201 else 0
             assert (template, kind, count, shown) == (template, kind, count, plan["facts"][count])

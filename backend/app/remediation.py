@@ -39,10 +39,14 @@ class Paused(Exception):
     """The job stopped early and can be continued."""
 
 
+# Sharing on other people's things stays as it is, except for one of these. The tool can't tell for sure, so the owner says which.
+REASONS = ("personal", "family", "direct")
+
+
 @dataclass
 class Request:
     """Whose access to change, and where. One of link, emails, domain or permission_id says whose."""
-    action: str  # remove | change_role | copy | leave | add_me
+    action: str  # remove | change_role | copy | leave | copy_leave | abandon | add_me
     new_role: str | None = None
     link: bool = False
     emails: list[str] = field(default_factory=list)
@@ -53,14 +57,15 @@ class Request:
     group: str | None = None  # Only for copies: everyone in one of the owner's own groups.
     reach: bool = False  # Only for copies: everything these people or this domain can open, not only what they own.
     skip_owners: list[str] = field(default_factory=list)  # Only for copies: leave out what these addresses own, unless it was ticked itself.
+    others_reason: str | None = None  # Why sharing on other people's things may change: one of REASONS, confirmed by the owner for these items.
 
     def job_type(self) -> str:
         if self.action == "copy":
             return "copy_files"
         if self.action == "leave":
             return "leave_files"
-        if self.action == "add_me":
-            return "add_me"
+        if self.action in ("add_me", "copy_leave", "abandon"):
+            return self.action
         if self.action == "change_role":
             return "change_role"
         return "revoke_anyone" if self.link else "remove_domain" if self.domain else "remove_user"
@@ -74,8 +79,8 @@ def _check(request: Request) -> None:
                 or request.permission_id or request.new_role or request.owned_only:
             raise JobError("Choose whose files to copy, or which files.")
         return
-    if request.action == "leave":
-        if not request.file_ids or request != Request("leave", file_ids=request.file_ids):
+    if request.action in ("leave", "copy_leave", "abandon"):
+        if not request.file_ids or request != Request(request.action, file_ids=request.file_ids):
             raise JobError("Choose which files to leave.")
         return
     if request.action == "add_me":
@@ -90,6 +95,8 @@ def _check(request: Request) -> None:
         raise JobError("Choose what they should still be able to do.")
     if sum(map(bool, (request.link, request.emails, request.domain, request.permission_id))) != 1:
         raise JobError("Choose whose access to change.")
+    if request.others_reason and (request.others_reason not in REASONS or not request.file_ids):
+        raise JobError("Choose which files or folders this reason is for.")
     if request.file_ids is not None and not request.file_ids:
         raise JobError("Choose at least one file or folder.")
     if request.file_ids is None and (request.link or request.permission_id):
@@ -177,6 +184,10 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         return _plan_copies(conn, request)
     if request.action == "leave":
         return _plan_leaving(conn, request)
+    if request.action == "copy_leave":
+        return _plan_copy_and_leave(conn, request)
+    if request.action == "abandon":
+        return _plan_abandoning(conn, request)
     if request.action == "add_me":
         return _plan_adding_me(conn, request)
     found = _matching(conn, request)
@@ -197,7 +208,7 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         if key not in blocked:
             origin = found.get(key[0], {}).get(key[1])
             blocked[key] = ("not_allowed" if origin is None else "others_folder" if request.owned_only and not origin["owned_by_me"]
-                            else _why_not(origin, me, conn))
+                            else _why_not(origin, me, conn) or (None if origin["owned_by_me"] or request.others_reason else "others"))
         reason = blocked[key]
         action = "skip" if reason else "check" if row["source_file_id"] != row["file_id"] else (
             "update_permission" if request.new_role else "delete_permission")
@@ -230,6 +241,63 @@ def _plan_leaving(conn: sqlite3.Connection, request: Request) -> str:
     items = [(job_id, row["id"], row["name"], row["full_path"], row["depth"], row["permission_id"], "user", account, row["role"], None,
               "skip" if reason else "leave_file", reason, "skipped" if reason else "pending", row["id"]) for row, reason in chosen]
     return _save(conn, job_id, request, {"who": []}, items, sum(reason is None for _, reason in chosen))
+
+
+def _plan_copy_and_leave(conn: sqlite3.Connection, request: Request) -> str:
+    """Copy everything in what was chosen, then leave it. The leaving runs last, and checks every copy in Drive first."""
+    chosen = copies.named_on(conn, request.file_ids or [])
+    if not chosen:
+        raise JobError("These aren't in your last sync any more, so there's nothing to copy or leave.")
+    account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
+    job_id = str(uuid.uuid4())
+    to_copy: dict[str, sqlite3.Row] = {}
+    skipped: dict[str, tuple[sqlite3.Row, str]] = {}
+    leave, already, mine = [], set(), set()
+    for top in chosen:
+        reason = copies.why_named_on(top)
+        if reason:
+            skipped[top["id"]] = (top, reason)
+            continue
+        inside = [row for row in copies.contents(conn, [top["id"]]) if not row["is_folder"]] if top["is_folder"] else \
+            conn.execute(f"SELECT f.*, {copies.HAS_COPY} AS has_copy FROM files f WHERE f.id = ?", (top["id"],)).fetchall()
+        roles = copies.my_roles(conn, [row["id"] for row in inside])
+        blocked = False
+        for row in inside:
+            if row["owned_by_me"]:
+                mine.add(row["id"])
+            elif row["has_copy"]:
+                already.add(row["id"])
+            elif why := copies.why_no_copy(row, roles.get(row["id"])):
+                skipped[row["id"]] = (row, why)
+                blocked |= why == "no_copying" or not top["is_folder"]  # A shortcut in a folder only points somewhere else.
+            else:
+                to_copy[row["id"]] = row
+        if not blocked:
+            leave.append(top)
+        elif top["is_folder"]:
+            skipped[top["id"]] = (top, "not_all_copied")
+    items = [(job_id, row["id"], row["name"], row["full_path"], row["depth"], None, None, row["owner_email"], None, None, "copy_file", None,
+              "pending", row["id"]) for row in to_copy.values()]
+    items += [(job_id, row["id"], row["name"], row["full_path"], row["depth"], row["permission_id"], "user", account, row["role"], None,
+               "leave_file", None, "pending", row["id"]) for row in leave]
+    active = len(items)
+    items += [(job_id, row["id"], row["name"], row["full_path"], row["depth"], None, "user", account, None, None, "skip", why, "skipped", row["id"])
+              for row, why in skipped.values()]
+    return _save(conn, job_id, request, {"who": [], "already": len(already), "mine_inside": len(mine)}, items, active)
+
+
+def _plan_abandoning(conn: sqlite3.Connection, request: Request) -> str:
+    """Leave without a copy. Only for exactly what was chosen."""
+    chosen = [(row, copies.why_named_on(row)) for row in copies.named_on(conn, request.file_ids or [])]
+    if not chosen:
+        raise JobError("These aren't in your last sync any more, so there's nothing to leave.")
+    account = conn.execute("SELECT account_email FROM sync_state").fetchone()[0]
+    job_id = str(uuid.uuid4())
+    items = [(job_id, row["id"], row["name"], row["full_path"], row["depth"], row["permission_id"], "user", account, row["role"], None,
+              "skip" if reason else "abandon_file", reason, "skipped" if reason else "pending", row["id"]) for row, reason in chosen]
+    inside = [row for row in copies.contents(conn, [row["id"] for row, reason in chosen if not reason and row["is_folder"]]) if not row["is_folder"]]
+    extra = {"who": [], "inside": sum(not row["owned_by_me"] and not row["has_copy"] for row in inside), "mine_inside": sum(row["owned_by_me"] for row in inside)}
+    return _save(conn, job_id, request, extra, items, sum(reason is None for _, reason in chosen))
 
 
 def _plan_adding_me(conn: sqlite3.Connection, request: Request) -> str:
@@ -319,6 +387,9 @@ def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: s
         elif live is None:
             _remember_name(conn, *key)
             conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id = ?", key)
+            if item["action"] in ("leave_file", "abandon_file"):
+                # What this account reached through a folder it left. Anything shared separately comes back with the next full sync.
+                conn.execute("DELETE FROM permissions WHERE source_file_id = ? AND permission_id = ?", key)
             conn.execute("UPDATE files SET shared = EXISTS (SELECT 1 FROM permissions WHERE file_id = files.id"
                          " AND role != 'owner') WHERE id = ? AND owned_by_me = 1", key[:1])
         elif live.get("role"):
@@ -344,7 +415,7 @@ OWN_RISKS = {
 }
 
 
-def _apply(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
+def _apply(client: Any, item: sqlite3.Row, me: own.Own, others_too: bool, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
     """Change one item if it still needs it. `wait` means Drive hasn't caught up with a change to the folder above."""
     file_id, permission_id, wanted = item["file_id"], item["permission_id"], item["new_role"]
     below = item["action"] == "check"
@@ -374,6 +445,8 @@ def _apply(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[
         return "wait", None, live
     if not can_share:
         return "skipped", "Someone else owns this, and only they can change its sharing.", live
+    if not owned and not below and not others_too:
+        return "skipped", "Someone else owns this now, so its sharing was left alone.", live
     risk = me.risk((permission_id, live["type"], live.get("emailAddress")), (
         (entry["id"], entry["type"], entry.get("emailAddress"), entry["role"]) for entry in permissions
         if entry["id"] != permission_id and not entry.get("deleted")), owned)
@@ -428,12 +501,13 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     """Run or continue a confirmed job, one item at a time. Returns how it ended."""
     job = get_job(conn, job_id)
     total = job["actionable_items"]
+    others_too = bool(json.loads(job["parameters_json"]).get("others_reason"))
     me: own.Own | None = None
     copier, leaver = copies.Copier(conn, client), copies.Leaver(conn, client)
 
     def pending() -> list[sqlite3.Row]:
         return conn.execute("SELECT * FROM job_items WHERE job_id = ? AND status IN ('pending', 'started')"
-                            " ORDER BY depth, action = 'check', id", (job_id,)).fetchall()
+                            " ORDER BY action IN ('leave_file', 'abandon_file'), depth, action = 'check', id", (job_id,)).fetchall()
 
     def one(item: sqlite3.Row, last: bool) -> bool:
         nonlocal me
@@ -444,13 +518,13 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             # Saved before Drive is asked to change anything, so a crash can't leave a change that nobody knows about.
             conn.execute("UPDATE job_items SET status = 'started' WHERE id = ?", (item["id"],))
 
-        if me is None and item["action"] not in ("copy_file", "leave_file"):
+        if me is None and item["action"] not in ("copy_file", "leave_file", "abandon_file"):
             me = own.load(conn, client.my_permission_id())  # Asked now, so it never rests on an old sync.
         try:
             status, message, live = (copier.apply(item, started) if item["action"] == "copy_file"
-                                     else leaver.apply(item, started) if item["action"] == "leave_file"
+                                     else leaver.apply(item, started) if item["action"] in ("leave_file", "abandon_file")
                                      else _add_me(client, item, me or own.load(conn), started) if item["action"] == "add_me"
-                                     else _apply(client, item, me or own.load(conn), started))
+                                     else _apply(client, item, me or own.load(conn), others_too, started))
         except DriveError as exc:
             if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & {*STOPS_THE_JOB, FULL}:
                 raise
@@ -492,7 +566,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     finally:
         with sync.exclusive(conn):
             set_status(conn, job_id, status, message)
-            if job["job_type"] == "copy_files":
+            if job["job_type"] in ("copy_files", "copy_leave"):
                 sync.rebuild_paths(conn, conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0])
             _tidy(conn, settings)
     return status
@@ -500,7 +574,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
 
 # Showing it
 
-PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file', 'leave_file', 'add_me')"
+PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file', 'leave_file', 'abandon_file', 'add_me')"
 
 
 def _reach(conn: sqlite3.Connection, file_id: str, chosen: set[str]) -> str:
@@ -523,16 +597,17 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     job_id = job["id"]
     places = [dict(row) for row in conn.execute(
         "SELECT i.id, i.file_id, i.file_name AS name, i.file_path AS path, i.permission_id, i.target_type AS type,"
-        " i.target_email AS who, i.old_role, i.new_role, i.status, i.error_message AS message, f.mime_type,"
-        " (SELECT c.copy_id FROM copies c WHERE (i.action = 'leave_file' OR i.action = 'copy_file' AND i.status = 'succeeded') AND c.original_id = i.file_id) AS copy_id,"
+        " i.target_email AS who, i.old_role, i.new_role, i.status, i.error_message AS message, f.mime_type, i.action IN ('leave_file', 'abandon_file') AS leaving,"
+        " (SELECT c.copy_id FROM copies c WHERE (i.action = 'leave_file' AND f.is_folder = 0 OR i.action = 'copy_file' AND i.status = 'succeeded') AND c.original_id = i.file_id) AS copy_id,"
         " COALESCE(f.is_folder, 0) AS is_folder, f.owner_email AS owner, COALESCE(f.owned_by_me, 1) AS owned_by_me,"
         " (SELECT COUNT(*) FROM job_items b WHERE b.job_id = i.job_id AND b.origin_id = i.file_id"
         "  AND b.permission_id = i.permission_id AND b.action = 'check') AS below,"
         " (SELECT COUNT(*) FROM job_items b JOIN files o ON o.id = b.file_id AND o.owned_by_me = 0 WHERE b.job_id = i.job_id"
         "  AND b.origin_id = i.file_id AND b.permission_id = i.permission_id AND b.action = 'check') AS below_others"
         f" FROM job_items i LEFT JOIN files f ON f.id = i.file_id WHERE i.job_id = ? AND i.{PLACES}"
-        " ORDER BY below DESC, i.depth, i.file_path LIMIT 500", (job_id,))]
-    chosen = set(json.loads(job["parameters_json"])["file_ids"] or [])
+        " ORDER BY leaving DESC, below DESC, i.depth, i.file_path LIMIT 500", (job_id,))]
+    extra = json.loads(job["parameters_json"])
+    chosen = set(extra["file_ids"] or [])
     saved = copies.whereabouts(conn, [place["copy_id"] for place in places if place["copy_id"]])
     for place in places:
         place.update(saved.get(place["copy_id"], {"copy_path": None, "copy_folder_id": None}))
@@ -556,7 +631,8 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         "place_count": conn.execute(f"SELECT COUNT(*) FROM job_items WHERE job_id = ? AND {PLACES}", (job_id,)).fetchone()[0],
         "size": conn.execute("SELECT COALESCE(SUM(f.size_bytes), 0) FROM job_items i JOIN files f ON f.id = i.file_id"
                              " WHERE i.job_id = ? AND i.action = 'copy_file'", (job_id,)).fetchone()[0],
-        "already": json.loads(job["parameters_json"]).get("already", 0), "archive": copies.ARCHIVE,
+        "already": extra.get("already", 0), "inside": extra.get("inside", 0), "mine_inside": extra.get("mine_inside", 0), "archive": copies.ARCHIVE,
+        "copy_count": conn.execute("SELECT COUNT(*) FROM job_items WHERE job_id = ? AND action = 'copy_file'", (job_id,)).fetchone()[0],
         "skipped": skipped, "others": others, "results": results, "problems": problems, "last_sync_at": synced.fetchone()[0] or None,
     }
 
@@ -567,7 +643,7 @@ def summary(job: sqlite3.Row) -> dict[str, Any]:
         "id": job["id"], "type": job["job_type"], "status": job["status"], "message": job["message"],
         "action": request["action"], "new_role": request["new_role"], "link": request["link"],
         "who": [name for name in request["who"] if name] if not request["link"] else [],
-        "everywhere": request["file_ids"] is None, "owned_only": request.get("owned_only", False), "total": job["actionable_items"], "skipped_count": job["total_items"] - job["actionable_items"],
+        "everywhere": request["file_ids"] is None, "owned_only": request.get("owned_only", False), "others_reason": request.get("others_reason"), "total": job["actionable_items"], "skipped_count": job["total_items"] - job["actionable_items"],
         "succeeded": job["succeeded_items"], "failed": job["failed_items"],
         "created_at": job["created_at"], "started_at": job["started_at"], "completed_at": job["completed_at"],
     }

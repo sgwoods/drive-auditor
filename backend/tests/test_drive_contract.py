@@ -96,3 +96,16 @@ def test_only_the_signed_in_account_can_be_added():
     assert method == "POST" and "/files/draft/permissions?" in uri and "sendNotificationEmail=false" in uri
     adds = [name for name, method in inspect.getmembers(DriveChanger, inspect.isfunction) if "permissions().create" in inspect.getsource(method)]
     assert adds == ["add_me"] and list(inspect.signature(DriveChanger.add_me).parameters) == ["self", "file_id"]
+
+
+def test_the_contents_of_a_folder_are_read_page_by_page():
+    pages = iter([{"files": [{"id": "a"}], "nextPageToken": "more"}, {"files": [{"id": "b"}]}])
+
+    class Paged(Google):
+        def request(self, uri, method="GET", body=None, headers=None, **_):
+            self.asked.append((method, uri))
+            return httplib2.Response({"status": 200}), json.dumps(next(pages)).encode()
+    google = Paged({})
+    client = DriveChanger(None, 1000, 1000, service=build("drive", "v3", http=google, cache_discovery=False))
+    assert [entry["id"] for entry in client.inside("folder")] == ["a", "b"]
+    assert "pageToken=more" in google.asked[1][1] and "%27folder%27+in+parents" in google.asked[0][1]

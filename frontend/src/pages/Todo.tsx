@@ -1,22 +1,21 @@
 import { Check, ChevronDown, ChevronRight, PartyPopper, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { ChangeRequest, Collection, TodoEntry, TodoPlace, TodoList } from "../api/client";
+import type { ChangeRequest, Collection, TodoEntry, SharedCase, TodoPlace, TodoList } from "../api/client";
+import { Fresh, Level } from "../components/Level";
+import { SharedTodo } from "../components/SharedTodo";
 import { ActionButton, type Action } from "../components/Actions";
-import { FolderContents, ItemName, Owner } from "../components/FolderContents";
-import { Button, Card, Heading, Loaded, Message, SearchBox } from "../components/ui";
+import { FolderContents, ItemName } from "../components/FolderContents";
+import { Button, Card, Heading, Loaded, Message, SearchBox, Tabs } from "../components/ui";
 import { useChange, useData } from "../lib/data";
 import { count, folderOf, plural } from "../lib/format";
 import { href, useRoute } from "../lib/route";
 
 const GUIDE = "https://github.com/sgwoods/drive-auditor/blob/main/docs/GOOD-PATTERNS.md";
-const LEVEL = { urgent: ["Do first", "bg-high-bg text-high"], soon: ["Do soon", "bg-mid-bg text-mid"], later: ["When you have time", "bg-tint text-accent"] } as const;
 const SHORT = 8;
 const MOST_PEOPLE = 200;
 const box = "max-w-full rounded-md border border-line bg-card px-2 py-1.5";
 const isAddress = (entry: TodoEntry) => entry.key === "lookalike" || entry.key === "old";
 const thing = (entry: TodoEntry, total: number) => isAddress(entry) ? plural(total, "address", "addresses") : plural(total, "place");
-export const Level = ({ level }: { level: TodoEntry["level"] }) => <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${LEVEL[level][1]}`}>{LEVEL[level][0]}</span>;
-export const Fresh = ({ value }: { value: number }) => value ? <span className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-on-accent">{count(value)} new</span> : null;
 
 /** The change a fix makes for these places. It always opens as a preview first. */
 function fixFor(entry: TodoEntry, places: TodoPlace[]): { action: Action; request: ChangeRequest } {
@@ -26,7 +25,7 @@ function fixFor(entry: TodoEntry, places: TodoPlace[]): { action: Action; reques
     case "view": return { action: "changeRole", request: { action: "change_role", new_role: "reader", file_ids: ids,
       emails: [...new Set(places.flatMap((place) => place.emails))] } };
     case "remove": return { action: "removeEverywhere", request: { action: "remove", emails: ids } };
-    case "retire": return { action: "removeMine", request: { action: "remove", emails: ids, owned_only: true } };
+    case "retire": return { action: "removeEverywhere", request: { action: "remove", emails: ids } };
   }
 }
 
@@ -41,7 +40,7 @@ function Place({ entry, place, ticked, onTick }: { entry: TodoEntry; place: Todo
       {place.path && <p className="truncate text-xs text-soft" title={place.path}>{folderOf(place.path)}</p>}
       {place.inside && <p className="text-xs text-soft">Something inside matches your search</p>}
       {place.near && <p className="text-xs text-soft">Looks like {place.near}</p>}
-      {!address && !place.mine && <Owner mine={false} email={place.owner} />}</div>
+    </div>
     <div className="basis-56 text-right text-xs text-soft">
       <p className="text-sm text-ink">{address ? `Can open ${plural(place.files, "item")}` : place.is_folder ? `${plural(place.files, "item")} affected` : "One file"} <Fresh value={place.fresh} /></p>
       {place.private > 0 && place.private < place.files && <p>{count(place.private)} of them look private</p>}
@@ -60,9 +59,7 @@ function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; 
   // Rows stay ticked when a search hides them, and "all" only means the rows on show.
   const shown = entry.places.filter((place) => place.match), setAside = entry.aside.filter((place) => place.match);
   const ticked = entry.places.filter((place) => ids.has(place.id));
-  // Other people's files are never part of "all", because closing those is a choice about someone else's work.
-  const mine = shown.filter((place) => place.mine);
-  const chosen = ticked.length ? ticked : entry.choose ? [] : mine;
+  const chosen = ticked.length ? ticked : entry.choose ? [] : shown;
   const toggle = (id: string) => setIds((before) => { const next = new Set(before); if (!next.delete(id)) next.add(id); return next; });
   const links = entry.fix.id === "close";
   const { action, request } = fixFor(entry, chosen);
@@ -75,7 +72,7 @@ function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; 
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 px-4 py-3 text-left">
       {open ? <ChevronDown size={16} className="mt-1 shrink-0" /> : <ChevronRight size={16} className="mt-1 shrink-0" />}
       <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="text-base font-semibold">{entry.title}</span><Level level={entry.level} /><Fresh value={entry.fresh} /></span>
-        <span className="block text-soft">{entry.total ? `${thing(entry, entry.total)}${isAddress(entry) ? "" : `, covering ${plural(entry.files, "item")}`}` : "Everything here is set aside"}{searching && `. ${count(shown.length + setAside.length)} found`}</span></span></button>
+        <span className="block text-soft">{entry.total ? isAddress(entry) ? `${thing(entry, entry.total)} on things you own` : `${thing(entry, entry.total)}, ${entry.total === 1 ? "owned by you" : "all owned by you"}, covering ${plural(entry.files, "item")}` : "Everything here is set aside"}{searching && `. ${count(shown.length + setAside.length)} found`}</span></span></button>
     {open && <>
       <div className="space-y-3 px-4 pb-4">
         <p className="max-w-[75ch]">{entry.why}{entry.patterns.length > 0 && <>{" "}<a className="whitespace-nowrap text-accent hover:underline" href={GUIDE} target="_blank" rel="noreferrer noopener">Good patterns {entry.patterns.join(", ")}</a></>}</p>
@@ -90,13 +87,13 @@ function Entry({ entry, first, searching }: { entry: TodoEntry; first: boolean; 
             {!entry.fix.approved ? <><Button kind="main" onClick={() => change(`/todo/fixes/${entry.fix.id}`, "PUT", { approved: true }, "Approved. Each use still shows a preview first.")}>Approve this fix</Button>
                 <span className="text-soft">Approving changes nothing in Drive. It lets you use this fix here from now on.</span></>
               : tooMany ? <span>This covers more than {MOST_PEOPLE} people. Tick fewer places.</span>
-              : chosen.length ? <ActionButton action={action} request={request} label={`Preview for ${ticked.length ? `the ${count(ticked.length)} ticked` : `${chosen.length === 1 ? "the" : "all"} ${thing(entry, chosen.length).replace(/^1 /, "")}${chosen.length < shown.length ? " you own" : ""}${searching ? " found" : ""}`}`} />
+              : chosen.length ? <ActionButton action={action} request={request} label={`Preview for ${ticked.length ? `the ${count(ticked.length)} ticked` : `${chosen.length === 1 ? "the" : "all"} ${thing(entry, chosen.length).replace(/^1 /, "")}${searching ? " found" : ""}`}`} />
               : <span className="text-soft">Tick what you want to change.</span>}
             {hidden > 0 && <span className="text-soft">{count(hidden)} of them {hidden === 1 ? "isn't" : "aren't"} shown by this search.</span>}
             {links && ticked.length > 0 && <Button onClick={() => change("/public-on-purpose", "POST", { ids: ticked.map((place) => place.id), kept: true }, "Marked as public on purpose.").then((done) => { if (done) setIds(new Set()); })}>Public on purpose</Button>}
             {ticked.length > 0 && <Button kind="quiet" onClick={() => aside(ticked.map((place) => place.id), true)}>Set aside for now</Button>}
             {entry.fix.approved && !entry.rule && !(links && ticked.length) && <Button kind="quiet" onClick={() => change(`/todo/fixes/${entry.fix.id}`, "PUT", { approved: false }, "No longer approved.")}>Take back approval</Button>}</div></div>}
-        {entry.stuck > 0 && <p className="text-soft">{plural(entry.stuck, "more place")} can't be changed here, because only the owner can change the sharing or because something you marked as public on purpose depends on it.</p>}
+        {entry.stuck > 0 && <p className="text-soft">{plural(entry.stuck, "more place")} can't be changed here, because Google doesn't let you or because something you marked as public on purpose depends on it.</p>}
       </div>
       {shown.length > 0 && <>
         <label className="flex items-center gap-3 border-t border-line px-4 py-2 text-soft"><input type="checkbox" checked={shown.every((place) => ids.has(place.id))}
@@ -134,17 +131,20 @@ const entriesFound = (list?: TodoList) => (list?.entries ?? []).reduce((sum, ent
 export function Todo() {
   const { params, update } = useRoute();
   const search = params.search ?? "";
-  const state = useData<TodoList>("/todo", { search });
+  const shared = params.whose === "shared";
+  const state = useData<TodoList>(shared ? null : "/todo", { search });
   const searching = Boolean(state.search);
   const found = entriesFound(state.data);
   const entries = state.data?.entries ?? [];
   return <>
     <Heading title="Priority To Do">Sharing problems worth fixing, worst first. Every sync looks for new ones and marks them for a week. Nothing changes in Drive until you've seen a preview and confirmed it.</Heading>
     <div className="mb-4 flex"><SearchBox value={search} placeholder="Search by folder, file or address" onSearch={(text) => update({ search: text || undefined }, true)} /></div>
-    <Loaded state={state}>
+    <div className="mb-4"><Tabs label="Whose" value={shared ? "shared" : "mine"} options={[["mine", "What I own"], ["shared", "Shared with me"]]}
+      onChange={(value) => update({ whose: value === "shared" ? value : undefined, case: undefined }, true)} /></div>
+    {shared ? <SharedTodo search={search} only={params.case as SharedCase | undefined} onCase={(value) => update({ case: value }, true)} /> : <Loaded state={state}>
       {searching && !found && <Card className="mb-4"><Message title="Nothing on this list matches your search">It may be fine already, or its sharing may not be one of the problems this list looks for.</Message></Card>}
       {!searching && !entries.some((entry) => entry.total) && <Card className="mb-4"><Message title="Nothing to do"><PartyPopper className="mx-auto mb-2" aria-hidden />The last sync found no sharing problems you haven't dealt with.</Message></Card>}
       {entries.map((entry, index) => <Entry key={entry.key} entry={entry} first={index === 0 && entry.total > 0} searching={searching} />)}
-      {state.data && <Rules rules={state.data.rules} />}</Loaded>
+      {state.data && <Rules rules={state.data.rules} />}</Loaded>}
   </>;
 }

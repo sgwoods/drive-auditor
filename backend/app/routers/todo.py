@@ -36,6 +36,13 @@ def todo_list(conn: Reader, brief: bool = False, search: Annotated[str, Query(ma
     return {"entries": entries, "rules": todo.rules(conn)}
 
 
+@router.get("/shared")
+def shared_list(conn: Reader, case: Literal["personal", "family", "direct", "other"] | None = None,
+                search: Annotated[str, Query(max_length=500)] = "") -> dict[str, Any]:
+    """Things other people own."""
+    return {"entries": todo.shared(conn, text=search, case=case)}
+
+
 @router.put("/aside", status_code=204)
 def set_aside(body: Aside, slug: Slug) -> None:
     with writer(slug) as conn:

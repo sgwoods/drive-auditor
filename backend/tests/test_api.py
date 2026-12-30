@@ -211,7 +211,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
-        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge",
+        "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge", "/api/groups/{group_id}/family",
         "/api/fix-list", "/api/fix-list/{item_id}",
         "/api/people/name", "/api/old-accounts", "/api/public-on-purpose", "/api/notices",
         "/api/jobs/plan", "/api/jobs/{job_id}/execute", "/api/jobs/{job_id}/resume",

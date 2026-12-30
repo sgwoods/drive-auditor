@@ -190,7 +190,7 @@ def check_groups(conn: sqlite3.Connection, text: str) -> None:
 
 def groups(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in conn.execute(
-        "SELECT g.id, g.name, COUNT(m.value) AS member_count FROM people_groups g"
+        "SELECT g.id, g.name, g.family, COUNT(m.value) AS member_count FROM people_groups g"
         " LEFT JOIN group_members m ON m.group_id = g.id GROUP BY g.id ORDER BY fold(g.name)")]
 
 

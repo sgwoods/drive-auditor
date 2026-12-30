@@ -75,15 +75,15 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
         <h3 className="mb-2 mt-6 font-semibold">Actions</h3>
         <div className="flex flex-wrap gap-2">
           {file.can_share && file.permissions.some((p) => p.type === "anyone")
-            && <ActionButton action="stopLink" request={{ action: "remove", link: true, file_ids: [file.id] }} />}
+            && <ActionButton action={file.owned_by_me ? "stopLink" : "closeTheirs"} request={{ action: "remove", link: true, file_ids: [file.id] }} />}
           {(file.kept === "self" || (!file.kept && file.permissions.some((p) => p.type === "anyone"))) && <Button
             onClick={() => change("/public-on-purpose", "POST", { ids: [file.id], kept: !file.kept }, file.kept ? "No longer marked as public on purpose."
               : "Marked as public on purpose. Link changes will leave it alone.")}><Globe size={14} />{file.kept ? "Not on purpose" : "Public on purpose"}</Button>}
           {file.is_folder && <Planned action="matchFolder" label="Match everything inside" />}
           {file.owned_by_me ? <><Planned action="move" />{!file.is_folder && <Planned action="noCopy" />}</>
-            : file.is_folder ? <Planned action="leave" /> : <>{!file.copy_id && <ActionButton action="ownCopy" request={{ action: "copy", file_ids: [file.id] }} />}
-              <ActionButton action="leave" needs="Make your own copy first."
-                request={file.copy_id ? { action: "leave", file_ids: [file.id] } : undefined} /></>}
+            : <>{!file.copy_id && <ActionButton action="ownCopy" label={file.is_folder ? "Copy everything inside" : undefined} request={{ action: "copy", file_ids: [file.id] }} />}
+              {(["copyLeave", "abandon"] as const).map((action) => <ActionButton key={action} action={action} needs="You aren't named on this. It reaches you through a link, a group or a domain."
+                request={file.my_access.via === "name" ? { action: action === "abandon" ? "abandon" : "copy_leave", file_ids: [file.id] } : undefined} />)}</>}
         </div>
         {file.copy_id && <SavedCopy id={file.copy_id} path={file.copy_path} folder={file.copy_folder_id} className="mt-3" />}
         {file.original && <OriginalFile original={file.original} />}
@@ -107,7 +107,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
               : <span className="font-medium">{who(p)}</span>}
             <span className="flex shrink-0 items-center gap-2">
               <span className={p.type === "anyone" ? "text-mid" : "text-soft"}>{p.closed ? "account closed" : roleText[p.role]}</span>
-              {file.can_share && !p.mine && p.role !== "owner" && <>
+              {file.owned_by_me && file.can_share && !p.mine && p.role !== "owner" && <>
                 {!p.closed && p.role !== "reader" && <ActionButton action="changeRole" iconOnly request={{ action: "change_role",
                   new_role: "reader", file_ids: [file.id], ...(p.type === "anyone" ? { link: true } : { permission_id: p.permission_id }) }} />}
                 <ActionButton action={p.type === "anyone" ? "stopLink" : "removePerson"} iconOnly request={{ action: "remove",

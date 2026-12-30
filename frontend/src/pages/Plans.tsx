@@ -89,9 +89,9 @@ function useStep(plan: Plan) {
     copy: () => facts.to_copy ? <><ActionButton action={plan.reach ? "copyAll" : "ownCopy"} label={`Copy ${plural(facts.to_copy, "file")}`}
       request={{ action: "copy", reach: plan.reach, ...people }} /><span className="text-soft">{copied}</span></> : <span>{copied ? `${copied}, nothing left.` : "Nothing to copy."}</span>,
     check: () => facts.copied ? <A to={href("copies")}>{plural(facts.copied, "copy", "copies")} on My copies</A> : <span>No copies yet.</span>,
-    remove: () => <>{facts.open ? <ActionButton action={plan.everywhere ? "removeEverywhere" : "removeMine"} label={`Remove from ${plural(facts.open, "file")}`}
-      request={{ action: "remove", owned_only: !plan.everywhere, ...people }} /> : <span>Nothing left to remove.</span>}
-      {facts.stuck ? <span className="text-soft">Google won't let you change {plural(facts.stuck, "file")}.</span> : null}
+    remove: () => <>{facts.open ? <ActionButton action="removeEverywhere" label={`Remove from ${plural(facts.open, "file")}`}
+      request={{ action: "remove", ...people }} /> : <span>Nothing left to remove.</span>}
+      {facts.stuck ? <span className="text-soft">{plural(facts.stuck, "file")} they can open belong to other people, so their sharing stays as it is.</span> : null}
       {facts.open && facts.to_copy ? <span className="w-full rounded-md bg-mid-bg p-2 text-mid">{plural(facts.to_copy, "file")} {facts.to_copy === 1 ? "has" : "have"} no copy yet.
         Copy what you need first, because owners can move or delete their files.</span> : null}</>,
     retire: () => facts.not_marked ? <Button onClick={() => change(`/plans/${plan.id}/retire`, "POST", undefined, "Marked as no longer used.")}>

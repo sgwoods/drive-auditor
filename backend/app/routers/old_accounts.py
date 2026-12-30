@@ -36,7 +36,7 @@ def old_accounts(conn: Reader) -> list[dict[str, Any]]:
         f" (SELECT COUNT(*) FROM files f WHERE f.owner_email = o.email AND {COPYABLE} AND {HAS_COPY}) AS copied,"
         f" (SELECT COUNT(DISTINCT p.file_id) FROM permissions p WHERE {named}) AS can_open,"
         " (SELECT COUNT(DISTINCT p.file_id) FROM permissions p JOIN files s ON s.id = COALESCE(p.source_file_id, p.file_id)"
-        f"  WHERE {named} AND s.can_share = 0) AS stuck"
+        f"  WHERE {named} AND NOT (s.owned_by_me = 1 AND s.can_share = 1)) AS stuck"
         " FROM old_accounts o ORDER BY o.email")]
     called = names.best(conn, {row["email"]: [row["email"], *_others(conn, "email", row["email"])] for row in rows})
     rows = [{**row, "name": called.get(row["email"]), "personal": row["email"].partition("@")[2] in OPEN_DOMAINS} for row in rows]

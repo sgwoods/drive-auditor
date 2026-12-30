@@ -29,10 +29,10 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `collections.py` | Saved sets of related items |
 | `remediation.py` | Plans, carries out and records changes. The only module that uses `DriveChanger` |
 | `own.py` | Which access is the owner's own, by Google account id, so it's never taken away |
-| `todo.py` | The Priority To Do list: finds problems in the local copy, notes when each share was first seen, and names a fix. It never changes Drive |
+| `todo.py` | The Priority To Do list: finds problems in the local copy, notes when each share was first seen, and names a fix. `shared` sorts what other people own. It never changes Drive |
 | `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |
-| `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original once its copy is confirmed. Run by `remediation.py` |
+| `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original, or a whole folder, once every copy is confirmed. Run by `remediation.py` |
 | `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
 | `daily.py` | One read-only sync a day for each account while the service runs. After a failure it waits six hours |
 | `backup.py` | Encrypted backups, checking them and restoring them |
@@ -88,7 +88,8 @@ Own copies follow the same steps. Each copy carries a hidden note of its origina
 answer is lost, the job pauses, and continuing looks for that note before copying again.
 
 Leaving a file needs that note too. Drive must show a copy that this account owns, isn't in the trash and names this original.
-Files with a fingerprint must match, and others must not have changed after the copy was made.
+Files with a fingerprint must match, and others must not have changed after the copy was made. For a folder, `DriveChanger.inside` lists what is in it
+at that moment, at every depth, and one file without a good copy keeps the account on it. Leaving always runs last in a job.
 
 No other address in the API can change Drive. A test lists the ones that can, and fails if another appears.
 

@@ -94,7 +94,8 @@ copies** records where each one came from.
 
 **Do:** leave someone else's file only after you've opened your copy and are happy with it. Stay on anything still in use.  
 **Why:** only the owner can let you back in.  
-**In the tool:** **Leave the originals**, which first checks in Drive that your copy exists and is up to date.
+**In the tool:** **Leave the originals** for files you've copied, or **Copy, then remove myself** for files and whole folders. Both first check in
+Drive that every copy exists and is up to date.
 
 ### P13. Copy before removing an owner from your folder
 
@@ -136,6 +137,13 @@ copies** records where each one came from.
 **Do:** gather what must never be public in a collection, and add a rule for it.  
 **Why:** a new file takes on the sharing of the folder it lands in, so a private paper can become public the moment you save it.  
 **In the tool:** **Your own rules** on **Priority To Do**.
+
+### P20. Leave other people's sharing alone, with three exceptions
+
+**Do:** change sharing on something you don't own only if it has something personal of yours in it, a family member shared it by accident, or someone
+outside your family shared it with only you. Otherwise leave it alone or ask the owner.  
+**Why:** they may have meant it, and other people may rely on it.  
+**In the tool:** **Shared with me** on **Priority To Do**, which also writes the message to the owner.
 
 ## Adding a pattern
 

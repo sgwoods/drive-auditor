@@ -28,10 +28,14 @@ export interface Profile {
   daily_sync: boolean;
   daily_problem: string | null;
 }
+export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me";
+export type OthersReason = "personal" | "family" | "direct";
 /** Whose access to change, and where. No files means everywhere. */
 export interface ChangeRequest {
   /** `copy` makes own copies of files that other people own, chosen by owner, by group or by file. */
-  action: "remove" | "change_role" | "copy" | "leave" | "add_me";
+  action: JobAction;
+  /** Why sharing on other people's things may change. The owner of this account says so for the chosen files. */
+  others_reason?: OthersReason;
   group?: string;
   /** With `copy` and a person or domain: everything they can open, not only what they own. */
   reach?: boolean;
@@ -48,10 +52,11 @@ export interface ChangeRequest {
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "add_me";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
-  action: "remove" | "change_role" | "copy" | "leave" | "add_me";
+  action: JobAction;
+  others_reason: OthersReason | null;
   new_role: Role | null;
   link: boolean;
   who: string[];
@@ -72,6 +77,8 @@ export interface JobPlace {
   path: string;
   mime_type: string | null;
   is_folder: boolean;
+  /** This account comes off it. */
+  leaving: number;
   type: AccessType;
   who: string | null;
   old_role: Role;
@@ -99,6 +106,10 @@ export interface Job extends JobSummary {
   /** For copies: bytes in all, how many files already had one, and the folder they go in. */
   size: number;
   already: number;
+  copy_count: number;
+  /** Files in folders you'd come off: other people's without a copy, and your own. */
+  inside: number;
+  mine_inside: number;
   archive: string;
   problems: { file_id: string; name: string; path: string; status: string; message: string | null }[];
   last_sync_at: string | null;
@@ -353,6 +364,8 @@ export interface Suggestion {
 export interface Group {
   id: number;
   name: string;
+  /** Everyone in it counts as family on Priority To Do. */
+  family: number;
   member_count: number;
 }
 export interface Collection {
@@ -484,6 +497,22 @@ export interface TodoEntry {
   aside: TodoPlace[];
   to_copy?: number;
 }
+export type SharedCase = "personal" | "family" | "direct" | "other";
+/** Something other people own. */
+export interface SharedPlace extends TodoPlace {
+  link: boolean;
+  edits: boolean;
+  findable: boolean;
+  can_close: boolean;
+  has_copy: boolean;
+  owner_name: string | null;
+  url: string | null;
+  /** Why you can't take yourself off it, if you can't. */
+  stay: string | null;
+  /** Owned by family you trust fully, so copying or leaving isn't suggested. */
+  household: boolean;
+}
+export interface SharedEntry { key: SharedCase; title: string; why: string; level: TodoEntry["level"]; total: number; files: number; fresh: number; places: SharedPlace[]; aside: SharedPlace[] }
 export interface TodoList { entries: TodoEntry[]; rules: { id: number; title: string }[] }
 export interface PlanTemplate { id: string; title: string; text: string; steps: string[] }
 export interface PlanStep {

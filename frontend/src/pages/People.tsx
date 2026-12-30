@@ -75,10 +75,9 @@ function PersonRow({ person, groups, open, onToggle, picked, onPick }: { person:
           <ListChecks size={14} />Start a plan</a>
         {kind === "email" && person.old_addresses.length < person.addresses.length && <Button onClick={() => change("/old-accounts", "POST", { emails: everyone }, `Added ${value} to your old accounts.`)}>
           <Archive size={14} />{person.addresses.length > 1 ? "Add all addresses to old accounts" : "Add to old accounts"}</Button>}
-        {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access everywhere"
-          request={{ action: "change_role", new_role: "reader", owned_only: mine, ...target }} />}
+        {!person.closed && person.highest_role !== "reader" && <ActionButton action="changeRole" label="Change access to what I own"
+          request={{ action: "change_role", new_role: "reader", ...target }} />}
         <ActionButton action="copyAll" request={{ action: "copy", reach: true, skip_owners: skipOwners, ...target }} />
-        <ActionButton action="removeMine" request={{ action: "remove", owned_only: true, ...target }} />
         <ActionButton action="removeEverywhere" request={{ action: "remove", ...target }} /></span></div>
       <ShareList path="/shares" pick whose={target} skipOwners={skipOwners}
         query={{ ...(several ? { emails: emails.join() } : { [kind]: value }), owned_only: mine }} onePerson={kind === "email" && emails.length === 1} offset={offset} onPage={setOffset}

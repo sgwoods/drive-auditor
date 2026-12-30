@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app import tasks, todo
 from app.deps import writer
-from test_remediation import LEE, SAM, api, drive, finish, ready  # noqa: F401
+from test_remediation import LEE, MYSELF, SAM, api, drive, finish, ready  # noqa: F401
 from test_sync import ANYONE, home, keychain, user  # noqa: F401
 
 EDIT = {**ANYONE, "role": "writer"}
@@ -47,7 +47,7 @@ def test_problems_are_grouped_worst_first(api, drive):  # noqa: F811
     assert list(found) == ["edit", "private", "findable", "editors", "open"]
     assert ids(found["edit"]) == ["plan"] and ids(found["findable"]) == ["album"]
     assert ids(found["private"]) == ["papers", "scan"]  # The folder once, not its file.
-    assert (found["private"]["files"], found["private"]["stuck"]) == (3, 1)
+    assert (found["private"]["files"], found["private"]["stuck"]) == (3, 0)
     assert ids(found["editors"]) == ["notes"]  # Editing a recipe is no problem.
     assert ids(found["open"]) == ["poster"] and found["open"]["choose"]  # Lee's own poster is Lee's choice.
     assert [entry["fix"]["approved"] for entry in found.values()] == [True, True, True, False, True]
@@ -117,7 +117,7 @@ def test_public_on_purpose_is_left_out_with_what_it_depends_on(api, drive):  # n
     api.post("/api/public-on-purpose", json={"ids": ["poster", "return"], "kept": True})
     found = look(api)
     assert "open" not in found
-    assert ids(found["private"]) == ["scan"] and found["private"]["stuck"] == 2  # The folder can't be closed while its file must stay public.
+    assert ids(found["private"]) == ["scan"] and found["private"]["stuck"] == 1  # The folder can't be closed while its file must stay public.
 
 
 def test_addresses_to_deal_with(api, drive):  # noqa: F811
@@ -152,7 +152,7 @@ def test_a_rule_watches_a_collection(api, drive):  # noqa: F811
     assert [rule["title"] for rule in answer["rules"]] == ['Nothing in "Garden" should open by link', 'Only people you trust should edit "Garden"']
     found = {entry["key"]: entry for entry in answer["entries"]}
     links, editors = (found[f"rule-{rule['id']}"] for rule in answer["rules"])
-    assert sorted(ids(links)) == ["plan", "poster", "theirs"] and links["fix"]["approved"] and ids(editors) == ["recipes"]
+    assert sorted(ids(links)) == ["plan", "poster"] and links["fix"]["approved"] and ids(editors) == ["recipes"]
     assert "edit" not in found and "open" not in found  # Each link is listed once.
     assert api.delete(f"/api/todo/rules/{answer['rules'][0]['id']}").status_code == 204
     assert ids(look(api)["edit"]) == ["plan"]
@@ -168,3 +168,46 @@ def test_a_search_marks_what_it_finds_and_hides_nothing(api, drive):  # noqa: F8
     assert not any(place["match"] for place in found["edit"]["places"])
     found = {entry["key"]: entry for entry in api.get("/api/todo", params={"search": "partner.example"}).json()["entries"]}
     assert found["editors"]["places"][0]["match"]  # Found by who can edit it.
+
+
+def others(api, **params):  # noqa: F811
+    return {entry["key"]: entry for entry in api.get("/api/todo/shared", params=params).json()["entries"]}
+
+
+def test_what_others_own_is_sorted_by_your_three_reasons(api, drive):  # noqa: F811
+    fill(drive)
+    kin, spouse = "kin@home.example", "spouse@home.example"
+    drive.add("kin-tax", ANYONE, MYSELF, parent=None, owner=kin, name="Kin tax")
+    drive.add("kin-fun", ANYONE, MYSELF, parent=None, owner=kin, name="Kin fun")
+    drive.add("spouse-fun", ANYONE, parent=None, owner=spouse, name="Spouse fun")
+    drive.add("only-me", MYSELF, parent=None, owner=LEE, folder=True, name="Quote")
+    drive.add("in-it", parent="only-me", owner=LEE, name="Page")
+    drive.add("two-of-us", MYSELF, SAM, parent=None, owner=LEE, name="Shared by three")
+    drive.add("hidden", parent=None, owner=LEE, name="Hidden")
+    drive.add("wiki", EDIT, parent=None, owner=LEE, name="Wiki")
+    begin(api)
+    with writer("me") as conn:  # Google doesn't show who else is on this one.
+        conn.execute("UPDATE files SET permissions_known = 0 WHERE id = 'two-of-us'")
+        conn.execute("DELETE FROM permissions WHERE file_id = 'two-of-us' AND permission_id = ?", (SAM["id"],))
+    group = next(row for row in api.get("/api/groups").json() if row["name"] == "Family")
+    assert group["family"]
+    for email in (kin, spouse):
+        api.put(f"/api/groups/{group['id']}/members", json={"match_type": "email", "value": email})
+    api.put("/api/people/many", json={"match_type": "email", "values": [spouse], "level": "trusted"})
+    found = others(api)
+    assert {key: ids(entry) for key, entry in found.items()} == {
+        "personal": ["kin-tax", "locked"], "family": ["kin-fun", "spouse-fun"], "direct": ["only-me"], "other": ["wiki"]}
+    rows = {place["id"]: place for entry in found.values() for place in entry["places"]}
+    assert (rows["locked"]["can_close"], rows["kin-tax"]["can_close"]) == (False, True)
+    assert (rows["only-me"]["stay"], rows["spouse-fun"]["stay"], rows["only-me"]["files"]) == (None, "not_named", 2)
+    assert rows["spouse-fun"]["household"] and not rows["kin-fun"]["household"]  # Nothing suggests copying or leaving a spouse's things.
+    assert ids(others(api, case="family")["family"]) == ["kin-fun", "kin-tax", "spouse-fun"]  # Everything that fits it.
+    assert [place["match"] for place in others(api, search="quote")["direct"]["places"]] == [True]
+    assert not {place["id"] for entry in look(api).values() for place in entry["places"]} & set(rows)
+
+    api.put("/api/todo/aside", json={"key": "alone", "items": ["wiki"]})
+    drive.direct["wiki"][SAM["id"]] = dict(SAM)
+    tasks.run_sync("me", "full")
+    assert ids(others(api)["other"]) == [] and ids(others(api)["other"], "aside") == ["wiki"]  # For good, whatever changes.
+    assert api.put(f"/api/groups/{group['id']}/family", json={"family": False}).status_code == 204
+    assert "family" not in others(api) and drive.changed == []

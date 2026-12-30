@@ -220,7 +220,21 @@ class DriveChanger(DriveClient):
     def leave_details(self, file_id: str) -> dict[str, Any]:
         """Enough to tell whether a copy is really there and up to date. Google leaves out sharing it won't show."""
         return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields=(
-            "ownedByMe,trashed,createdTime,modifiedTime,md5Checksum,appProperties,permissions(id,role,permissionDetails(inherited))")))
+            "mimeType,ownedByMe,owners(emailAddress),trashed,createdTime,modifiedTime,md5Checksum,appProperties,"
+            "permissions(id,role,permissionDetails(inherited))")))
+
+    def inside(self, folder_id: str) -> list[dict[str, Any]]:
+        """What is directly inside a folder right now, as far as this account can see."""
+        found: list[dict[str, Any]] = []
+        token = None
+        while True:
+            page = self._execute(self._service.files().list(
+                q=f"'{folder_id}' in parents and trashed = false", pageSize=1000, pageToken=token, supportsAllDrives=True,
+                includeItemsFromAllDrives=True, fields="nextPageToken,files(id,name,mimeType,ownedByMe,modifiedTime,md5Checksum)"))
+            found.extend(page.get("files", []))
+            token = page.get("nextPageToken")
+            if not token:
+                return found
 
     def _change(self, request: Any, again_if: Callable[[BaseException], bool] = is_transient) -> dict[str, Any]:
         done = self._execute(request, again_if)

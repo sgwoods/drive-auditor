@@ -93,11 +93,10 @@ Do these once, before the first change:
    Save the recovery code it shows in your password manager. Without it, a backup can't be opened on another Mac.
 2. **Allow changes.** Start any change on the page and choose **Allow changes with Google**. Google has no permission for sharing
    alone, so it says the app can see, edit, create and delete all your Drive files. Drive Auditor uses it only to lower or remove
-   access, to make copies in your archive folder, and to add you by name if you ask, after you confirm. **Go back to read-only** is in the left menu.
+   access, to make copies in your archive folder, and to take you off a share or add you by name if you ask, after you confirm. **Go back to read-only** is in the left menu.
 
 Every change shows a preview first: where the access starts, how many items follow, whose files they are, what can't be changed,
-and who to ask. Sharing on files other people own can change wherever Google lets your account manage it, unless your own
-access depends on it. Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
+and who to ask. Sharing on things other people own stays as it is, unless you confirm a reason (see "Things other people own" below). Access that comes from a folder can only be changed at that folder, so the preview says when a change reaches further
 than the item you chose. After you confirm, it saves an encrypted backup, reads each item again from Drive, changes it if it still
 needs it, and records the result. You can pause, continue or stop. If Drive Auditor closes in the middle, the change waits for you.
 
@@ -106,7 +105,7 @@ There is no undo button. History keeps who had what access, so you can share aga
 ## Removing someone, and looking back
 
 Open a person on **People** and choose **Remove from what I own**. It covers everything you own and anything inside your folders, for
-all of their linked addresses. **Remove everywhere** also covers other people's files where Google lets you change the sharing.
+all of their linked addresses. Files other people own stay as they are, and the preview lists them so you know who to ask.
 
 Afterwards, **Past access** on the same page lists everyone you've removed and what they could open. It covers removals made with
 Drive Auditor, not ones made in Drive itself. If Google only gives part of an address as someone's name, open them and type the
@@ -135,13 +134,12 @@ a link or a group, **Add me by name** adds your own account, so turning the link
 
 ## Priority To Do
 
-**Priority To Do** lists the sharing problems worth fixing, worst first. After every sync it looks for new ones and marks them as new for a week:
+**Priority To Do** has two lists: **What I own** and **Shared with me**. The first shows the sharing problems worth fixing, worst first. After every sync it looks for new ones and marks them as new for a week:
 links that let anyone edit, private papers open by link, files anyone can find, addresses one letter off someone you trust, untrusted people
 who can edit private papers, old addresses that still have access, and other open links to go through. A new file inside a folder that is
 already open counts as new too.
 
-- Each entry says what is wrong and recommends one fix for the whole group. The button only opens a preview, and leaves out files you don't
-  own unless you tick them.
+- Each entry says what is wrong and recommends one fix for the whole group. The button only opens a preview, and everything it covers is yours.
 - **Close the links** is ready to use. Other fixes are suggestions until you choose **Approve this fix**, and you can take that back.
 - **Your own rules** watch a collection you choose, such as "nothing here should open by link".
 - **Set aside for now** hides something until a sync finds something new in it. **Public on purpose** hides it for good.
@@ -149,6 +147,33 @@ already open counts as new too.
 Search the list by part of a folder name, file name or address. The button then covers what the search found, or only your ticks if you have any.
 
 "Private" is judged by names and folders, using the `sensitive_words` setting, so it can miss things or flag harmless ones.
+
+## Things other people own
+
+Drive Auditor leaves other people's sharing alone, unless you confirm one of three reasons for the things you chose: it has something personal of yours
+in it, someone in your family shared it by accident, or someone outside your family shared it with only you. It never changes their sharing in a
+clean-up that covers everything.
+
+**Shared with me** on Priority To Do sorts what may need you by those reasons, plus a last list of things strangers can edit or find. They are
+guesses from names, folders, your family groups and what Google shows. Google often hides who else is on something, and then it isn't listed as
+shared with only you. Tick what you want, then choose:
+
+| Choice | What it does |
+| --- | --- |
+| Leave alone | Takes it off the list for good. You can put it back |
+| Ask the owner | Writes a message for each owner, for you to copy and send. Drive Auditor sends nothing |
+| Copy, but stay on it | Saves your own copy and changes nothing else |
+| Copy, then remove myself | Saves copies first, then takes you off. For a folder, that means everything in it |
+| Remove myself | Takes you off without a copy. You have to tick that you don't need one |
+| Close the link for them | Turns off the link where Google lets you, once you've confirmed your reason |
+
+Before you come off a folder, Drive Auditor looks through it in Drive again, including files added since your last sync. If any file has no up-to-date
+copy, for example because its owner blocks copying, you stay on the folder. Shortcuts aren't copied, and files of your own inside stay yours.
+
+You can only come off something that names you. If you get in through a folder above, a link, a group or a domain, the preview says so. Only the owner
+can let you back in, and **History** keeps the name, owner and address of anything you left without a copy.
+
+Tick which of your groups count as family at the bottom of that list. For family you've marked as trusted, it doesn't suggest copying or leaving.
 
 ## Plans
 
@@ -210,7 +235,7 @@ A new copy shows up straight away, with where it was saved and links to it and i
 own copy. **My copies** lists every copy, with its original and owner. Once you have a copy, you can leave the original, one file or several
 ticked files at a time. Drive Auditor first checks in Drive that your copy is there and that the original hasn't changed since. If
 either check fails, you stay on it. Only the owner can let you back in, so stay on anything still in use. The list keeps the
-original's address and owner after you leave. Folders can't be left yet.
+original's address and owner after you leave. To do both in one go, or for a whole folder, use **Copy, then remove myself**.
 
 Click a copy to see its original: who owns it, a link to it, and whether it has changed or gone since you copied it, as of the last sync.
 

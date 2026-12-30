@@ -10,9 +10,10 @@
 
 ## Phase 3
 
-**Works now:** turn off link sharing, and remove or lower a person's or domain's access, on anything Google lets your account
-manage. Clean up public links and folders in bulk, and mark what should stay public. Save own
-copies of files other people own into one archive folder, see whether each original has changed, then leave the originals. See what changed in
+**Works now:** turn off link sharing, and remove or lower a person's or domain's access, on what you own, and on other
+people's things when you confirm a reason. Clean up public links and folders in bulk, and mark what should stay public. Save own
+copies of files other people own into one archive folder, see whether each original has changed, then leave the originals, whole folders included. Sort what others share
+with you, and ask an owner to fix something. See what changed in
 Drive since the last sync, which runs by itself once a day. Keep a private checklist of old
 accounts to close. Follow ready-made plans for a person, a group or a domain. Your own access is recognised under any of your addresses, and is never
 removed. Refresh one file after changing it in Drive, and check addresses one letter away from someone you trust. Add your own account by
@@ -23,7 +24,9 @@ name to a file you can already edit. Work through a Priority To Do list that eac
 - Make everything inside a folder match the folder's sharing.
 - Move items, with a preview of who gains, keeps and loses access.
 - A holding folder instead of deleting. Only you empty it, by hand and with warnings.
-- Leave shared folders, and block downloading and copying.
+- Block downloading and copying.
+- A live log for following a sync, copy or change while it runs, and seeing when it ends or hits a problem. It stays on this Mac and leaves out file names
+  and addresses.
 
 ## Ideas
 
