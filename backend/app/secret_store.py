@@ -11,6 +11,7 @@ from keyring.errors import KeyringError
 SERVICE = "drive-auditor"
 OAUTH_CLIENT = "oauth-client"
 BACKUP_CODE = "backup-code"
+DROPBOX_APP = "dropbox-app"
 
 
 class SecretStoreError(Exception):
@@ -59,6 +60,32 @@ def get_token(slug: str) -> dict[str, Any] | None:
 
 def set_token(slug: str, value: dict[str, Any]) -> None:
     _write(_token_name(slug), value)
+
+
+def get_dropbox_app() -> str | None:
+    """The key of the owner's own Dropbox app. It names the app and isn't secret, but it belongs with the sign-in."""
+    return (_read(DROPBOX_APP) or {}).get("app_key")
+
+
+def set_dropbox_app(app_key: str) -> None:
+    _write(DROPBOX_APP, {"app_key": app_key})
+
+
+def get_dropbox(slug: str) -> dict[str, Any] | None:
+    return _read(f"dropbox/{slug}")
+
+
+def set_dropbox(slug: str, value: dict[str, Any]) -> None:
+    _write(f"dropbox/{slug}", value)
+
+
+def forget_dropbox(slug: str) -> None:
+    keychain = _keychain()
+    try:
+        if keychain.get_password(SERVICE, f"dropbox/{slug}") is not None:
+            keychain.delete_password(SERVICE, f"dropbox/{slug}")
+    except KeyringError as exc:
+        raise SecretStoreError("The Keychain refused to remove the Dropbox sign-in. Unlock it and allow the request.") from exc
 
 
 def get_backup_code() -> str | None:

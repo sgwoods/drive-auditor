@@ -23,7 +23,7 @@ backup before each change is read back every time.
 
 **Used for real once or twice:** making your own copy of a file.
 
-**Tested only with made-up data so far:** starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, moving files, requests between two accounts, adding your own account by name, and
+**Tested only with made-up data so far:** the Dropbox check, starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, moving files, requests between two accounts, adding your own account by name, and
 rebuilding a working setup from a backup. Lowering someone to viewing, and the guided plans from start to end, haven't been confirmed on a real Drive either.
 
 Try any of these on one small, unimportant item first.
@@ -336,6 +336,26 @@ when you press **Update** or **Full sync**, and once a day by itself.
 **The daily sync** runs while Drive Auditor is running and the Mac is awake, when the last sync is more than a day old. It only reads. If your
 Google sign-in has ended, it waits, and the left menu asks you to sign in again. To turn it off, add `"daily_sync": false` to the settings file
 below and run `make restart`.
+
+## Checking Dropbox
+
+**Dropbox** in the left menu shows what a Dropbox account shares, worst first: open links, shared folders, single files with people added, and everyone on them. It only reads. It
+changes nothing in Dropbox and downloads no files. To fix something, choose **Open in Dropbox** beside it and change it there.
+
+The page takes you through connecting it, one step at a time. You make a free Dropbox app of your own, allow it to read, and paste its app key. There is no secret to copy, and
+the sign-in lasts until you remove it. Then choose **Check my Dropbox**. The list doesn't update by itself, so check again after changing something.
+
+**What it can miss:**
+
+- Dropbox's own list has been known to leave out newer links that allow editing. An ordinary check also asks one by one about shared folders, files with people added, and up to 500
+  things in all. **Check every item** asks about everything, which can take an hour or more in a large Dropbox. You can stop it and keep what it found. The page says how many were asked about, and how many links the
+  list had left out.
+- Links that other people made to your things may not appear. Only they can see those.
+
+Trust levels come from the Google account you have selected, so set them on **People**. Each Dropbox account has its own list on this Mac. It isn't in the backups, because
+checking again rebuilds it. **Disconnect this account** removes the list and the sign-in from this Mac.
+
+Before you unshare a folder in Dropbox, know that it disappears from everyone else's Dropbox unless you let them keep a copy.
 
 ## Keeping copies and closing old accounts
 

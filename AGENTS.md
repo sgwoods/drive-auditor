@@ -21,7 +21,7 @@ Start here, whether you are a person or an agent.
 ## Before each commit
 
 - `make build` and `make test` pass.
-- Tests use the stand-in for Google in `backend/tests/fake_drive.py`, never a real account.
+- Tests use the stand-in for Google in `backend/tests/fake_drive.py`, never a real account. `fake_dropbox.py` does the same for Dropbox.
 - `backend/tests/test_drive_contract.py` compares the stand-ins with the real connection. When code calls something new on Drive, add it to the real
   class first, and extend that test if another module starts talking to Drive.
 - Nothing real from anyone's Drive is included: no file names, people, addresses, IDs or screenshots.

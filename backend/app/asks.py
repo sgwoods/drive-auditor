@@ -12,10 +12,11 @@ from __future__ import annotations
 import secrets
 import sqlite3
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
 from cryptography.exceptions import InvalidTag
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from . import backup, own, sync
 
@@ -26,7 +27,28 @@ MOST_BYTES = 2_000_000
 EDITS = ("writer", "fileOrganizer", "organizer")
 Wish = Literal["close", "view", "remove"]
 FileId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,200}$")]
-Address = Annotated[str, Field(max_length=254, pattern=r"^[^\s@,;<>\"]+@[^\s@,;<>\"]+$")]
+HIDDEN = ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")
+CLOCKS_DIFFER = timedelta(minutes=10)
+
+
+def _no_hidden(text: str) -> str:
+    if any(unicodedata.category(char) in HIDDEN for char in text):
+        raise ValueError("An address can't hold hidden characters.")
+    return text
+
+
+def _real_moment(text: str) -> str:
+    """A real time that isn't in the future, always written the same way so that times can be compared."""
+    when = datetime.fromisoformat(text)
+    if when.year < 2000:
+        raise ValueError("That time can't be right.")
+    if when.tzinfo is None or when > datetime.now(timezone.utc) + CLOCKS_DIFFER:
+        raise ValueError("That time can't be right.")
+    return when.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+Address = Annotated[str, Field(max_length=254, pattern=r"^[^\s@,;<>\"]+@[^\s@,;<>\"]+$"), AfterValidator(_no_hidden)]
+Moment = Annotated[str, Field(max_length=40, pattern=r"^\d{4}-\d\d-\d\dT[0-9:.+Z-]+$"), AfterValidator(_real_moment)]
 
 
 class AskError(Exception):
@@ -49,20 +71,20 @@ class _Request(_Sheet):
     sender: Address
     owner: Address
     note: Annotated[str, Field(max_length=2000)]
-    made_at: Annotated[str, Field(max_length=40, pattern=r"^\d{4}-\d\d-\d\dT[0-9:.+Z-]+$")]
+    made_at: Moment
     answer_key: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     items: Annotated[list[Item], Field(min_length=1, max_length=MOST_ITEMS)]
 
 
 class _Answer(_Sheet):
     note: Annotated[str, Field(max_length=2000)]
-    made_at: Annotated[str, Field(max_length=40, pattern=r"^\d{4}-\d\d-\d\dT[0-9:.+Z-]+$")]
+    made_at: Moment
     states: Annotated[list[Literal["done", "declined", "open", "missing", "not_yours", "hidden"]], Field(min_length=1, max_length=MOST_ITEMS)]
 
 
 def _plain(text: str) -> str:
     """Without the hidden characters that can make a name look like something else."""
-    return "".join(char for char in text if char == "\n" or unicodedata.category(char) not in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp")).strip()
+    return "".join(char for char in text if char == "\n" or unicodedata.category(char) not in HIDDEN).strip()
 
 
 # What is asked for, and whether it is done

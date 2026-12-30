@@ -10,9 +10,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import asks, auth, backup, config, db, login as login_start, remediation, search, secret_store, sync, tasks
+from . import asks, auth, backup, config, db, dropbox_client, login as login_start, remediation, search, secret_store, sync, tasks
 from .access import COOKIE, Access
-from .routers import asks as ask_files, collections, files, jobs, login, old_accounts, people, plans, private_words, profiles, todo
+from .routers import asks as ask_files, collections, dropbox, files, jobs, login, old_accounts, people, plans, private_words, profiles, todo
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -28,7 +28,7 @@ HEADERS = {
 }
 STATUS = {
     remediation.JobNotFound: 404, remediation.JobError: 409, backup.BackupError: 409, asks.AskError: 409, login_start.LoginError: 409, auth.ProfileNotFound: 404, auth.AuthError: 400, config.ConfigError: 400, search.SearchError: 422,
-    db.DatabaseError: 409, sync.SyncError: 409, tasks.Busy: 409, secret_store.SecretStoreError: 503,
+    dropbox_client.DropboxError: 409, db.DatabaseError: 409, sync.SyncError: 409, tasks.Busy: 409, secret_store.SecretStoreError: 503,
 }
 
 
@@ -54,6 +54,7 @@ def is_local_request(request: Request) -> bool:
 def create_app(access: Access) -> FastAPI:
     app = FastAPI(title="Drive Auditor", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.tasks = tasks.TaskRunner()
+    app.state.dropbox = dropbox_client.SignIns()
 
     @app.middleware("http")
     async def protect(request: Request, call_next) -> Response:
@@ -101,7 +102,7 @@ def create_app(access: Access) -> FastAPI:
         response.set_cookie(COOKIE, access.session, httponly=True, samesite="strict")
         return response
 
-    for module in (profiles, files, people, collections, ask_files, jobs, login, old_accounts, plans, private_words, todo):
+    for module in (profiles, dropbox, files, people, collections, ask_files, jobs, login, old_accounts, plans, private_words, todo):
         app.include_router(module.router)
     if (STATIC / "index.html").exists():
         app.mount("/", StaticFiles(directory=STATIC, html=True))

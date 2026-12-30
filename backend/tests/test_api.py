@@ -208,7 +208,7 @@ def test_the_browser_always_checks_for_a_newer_build(api):
 
 
 def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
-    changing = {(route.path, method) for module in (main.ask_files, main.collections, main.files, main.jobs, main.login, main.old_accounts, main.people, main.plans, main.private_words, main.profiles, main.todo)
+    changing = {(route.path, method) for module in (main.ask_files, main.collections, main.dropbox, main.files, main.jobs, main.login, main.old_accounts, main.people, main.plans, main.private_words, main.profiles, main.todo)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
         "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
@@ -220,6 +220,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
         "/api/jobs/{job_id}/pause", "/api/jobs/{job_id}/cancel",
         "/api/collections", "/api/collections/preview", "/api/collections/{collection_id}", "/api/collections/{collection_id}/items",
         "/api/collections/{collection_id}/group",
+        "/api/dropbox/app", "/api/dropbox/{account}/check", "/api/dropbox/{account}/stop", "/api/dropbox/{account}",
         "/api/plans", "/api/plans/{plan_id}", "/api/plans/{plan_id}/steps/{step}", "/api/plans/{plan_id}/retire",
         "/api/private-words", "/api/login-start", "/api/todo/aside", "/api/todo/fixes/{fix}", "/api/todo/rules", "/api/todo/rules/{rule_id}"}
 

@@ -1,4 +1,4 @@
-import { Archive, Copy, Inbox, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, PackageCheck, Users, Wrench } from "lucide-react";
+import { Archive, Box, Copy, Inbox, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, PackageCheck, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChangeRequest, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
@@ -13,6 +13,7 @@ import { SharedContext } from "./lib/data";
 import { MarksProvider } from "./lib/marks";
 import { href, useRoute } from "./lib/route";
 import { Collections } from "./pages/Collections";
+import { Dropbox } from "./pages/Dropbox";
 import { Files } from "./pages/Files";
 import { Finished } from "./pages/Finished";
 import { FixList } from "./pages/FixList";
@@ -43,6 +44,7 @@ const PAGES = {
   old: { title: "Old accounts", icon: Archive, view: OldAccounts },
   copies: { title: "My copies", icon: Copy, view: MyCopies },
   requests: { title: "Requests", icon: Inbox, view: Requests },
+  dropbox: { title: "Dropbox", icon: Box, view: Dropbox },
   history: { title: "History", icon: HistoryIcon, view: History },
 };
 

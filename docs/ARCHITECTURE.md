@@ -40,13 +40,15 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `moves.py` | Moving your own files: which can go, who gains, keeps and loses access, the private folders made for them, and moving back. Run by `remediation.py` |
 | `asks.py` | Requests to an owner and their answers, as locked files people hand over themselves. It never changes Drive or plans a job |
 | `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
+| `dropbox_client.py` | The only code that talks to Dropbox: signing in, and the short list of reading requests it may make |
+| `dropbox_check.py` | Reads what a Dropbox account shares into its own database, and sorts it worst first |
 | `daily.py` | One read-only sync a day for each account while the service runs. After a failure it waits six hours |
 | `backup.py` | Encrypted backups, checking them and restoring them |
 | `tasks.py` | Background work, one task at a time for each account |
 | `login.py` | Starting when you log in to the Mac: writes or removes one file that macOS reads |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
 | `deps.py` | Gives each request its account's database, for reading or for your notes |
-| `routers/` | The `/api/` addresses: `asks`, `profiles`, `files`, `people`, `collections`, `jobs`, `login`, `old_accounts`, `plans`, `todo` and `private_words` |
+| `routers/` | The `/api/` addresses: `asks`, `profiles`, `files`, `people`, `collections`, `dropbox`, `jobs`, `login`, `old_accounts`, `plans`, `todo` and `private_words` |
 
 ## Web page, `frontend/src/`
 
@@ -74,6 +76,8 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 | `asks`, `ask_items` | Requests you made or were given, and what was answered |
 | `job_moves` | Where each moved file was, and where it went |
+
+A Dropbox account has a separate database with `items`, `links`, `shares`, `people` and `state`. Each check replaces it in one step, so a failed check keeps the last list.
 
 Your notes and the change history can't be read again from Google, which is why they are backed up.
 
@@ -106,5 +110,5 @@ No other address in the API can change Drive. A test lists the ones that can, an
 
 ## Tests
 
-`backend/tests/` covers sync, the API and changes. `fake_drive.py` stands in for Google, including folder inheritance, delays and
+`backend/tests/` covers sync, the API and changes. `fake_drive.py` stands in for Google, and `fake_dropbox.py` for Dropbox. Google's includes folder inheritance, delays and
 errors. No test uses the network or a real account, so each new kind of change also gets a careful first try by the owner.

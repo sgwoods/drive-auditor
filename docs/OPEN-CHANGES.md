@@ -69,6 +69,7 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | Old backups | Not covered | The newest 30, and the last of each day for 60 days, within 2 GB for each account | A busy day of changes would push out every older one. |
 | Moves | Not covered | Job types `move`, `gather` and `move_back`, in `moves.py`. Only the owner's things, one at a time, each read again first. `job_moves` keeps the old folder. The folder it goes to is read first: not in the trash, and giving nobody more than the preview showed. A move that was cut off and then stopped is settled by reading Drive, at once or after the next sync | Google won't take a folder's sharing off a file inside, so moving it out is the only fix. |
 | Requests | Not covered | `asks.py`, `/api/asks`, `asks` and `ask_items`. A file locked with a random 120-bit code, read with a strict schema, and only local notes until the owner plans an ordinary job. Whether a fix is done comes from the local copy of Drive, not from the answer. The request carries a key that only locks its answer, which each side keeps in its own database | The owner wants to ask family to fix things in their own accounts. |
+| Dropbox | Not covered | A read-only check: `dropbox_client.py`, `dropbox_check.py`, `/api/dropbox` and a database for each account. Sign-in uses PKCE without a secret and comes back to `http://localhost:8765/dropbox/done`, which needs no page key but accepts only a random value handed out moments before, once. Trust levels are looked up from the selected Google account and never copied | The owner wants to clean up Dropbox before leaving it. Fixing Dropbox from here isn't agreed. |
 | Old accounts | Not covered | `old_accounts`, with `/api/old-accounts` | A private checklist. Whether an account is closed is the owner's own mark, because Google doesn't say. |
 | Not built yet | | `folder_lockdown`, `set_copy_restriction` | |
 
@@ -76,6 +77,8 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 
 - The file listing uses Drive's default search. Shared drive files the account has never opened may be missing.
 - Only the account's own addresses are trusted at first, so every other person counts as external until they are marked as trusted on the People page.
+
+- Dropbox's full list of links may leave out some that allow editing, and links other people made. The Dropbox page says so, and how much was asked about one by one. For a team account, things in the shared team space may not be listed.
 
 ## Open design questions
 

@@ -303,7 +303,8 @@ class Mover:
     def _moved(self, file_id: str, about: dict[str, Any], note: str = "") -> tuple[str, str | None, dict[str, Any]]:
         """Read it again, so the lists show where it is and who can open it now."""
         self._copier._show(file_id, again=True)
-        if self._conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()[0]:
+        row = self._conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
+        if row is None or row[0]:  # Not listed here means it couldn't be read just now, so the next sync has to.
             self._conn.execute("UPDATE sync_state SET needs_full_sync = 1")  # Everything inside has new sharing too.
         on = {row[0] for row in self._conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))}
         still = [one["email"] or one["domain"] or "anyone with the link" for one in about["loses"] if one["id"] in on]

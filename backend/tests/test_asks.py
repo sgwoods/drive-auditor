@@ -132,12 +132,19 @@ def test_wrong_codes_accounts_and_damage_are_refused(me, lee, home):  # noqa: F8
     {"items": []}, {"approved": True}, {"items": [{"file_id": "album", "wish": "delete", "name": ""}]}, {"items": [{"file_id": "a' OR 1", "wish": "close", "name": ""}]},
     {"items": [{"file_id": "album", "wish": "close", "name": "", "confirm": True}]}, {"items": [{"file_id": "album", "wish": "remove", "name": ""}]},
     {"items": [{"file_id": "album", "wish": "close", "who": "sam@partner.example", "name": ""}]}, {"items": [{"file_id": "album", "wish": "remove", "who": LEE, "name": ""}]},
-    {"items": [{"file_id": "album", "wish": "close", "name": ""}] * (asks.MOST_ITEMS + 1)}, {"note": "x" * 2001}, {"id": "../../x"}, {"sender": "nobody"}])
+    {"items": [{"file_id": "album", "wish": "close", "name": ""}] * (asks.MOST_ITEMS + 1)}, {"note": "x" * 2001}, {"id": "../../x"}, {"sender": "nobody"},
+    {"sender": "me\u202e@example.com"}, {"items": [{"file_id": "album", "wish": "remove", "who": "sam\u200b@partner.example", "name": ""}]},
+    {"made_at": "2026-99-99T00:00:00Z"}, {"made_at": "2999-01-01T00:00:00Z"}, {"made_at": "2026-01-01T00:00:00"}, {"made_at": "0001-01-01T00:00:00+23:00"}])
 def test_a_made_up_request_can_only_ask_for_known_fixes(me, lee, changes):
     data, code = sealed(me, **changes)
     with pytest.raises(AskError):
         asks.open_file(lee, data, code)
     assert asks.everything(lee) == []
+
+
+def test_times_are_kept_in_one_form(me, lee):
+    data, code = sealed(me, made_at="2026-01-02T03:04:05-05:00")
+    assert asks.open_file(lee, data, code)["made_at"] == "2026-01-02T08:04:05+00:00"
 
 
 def test_what_someone_doesnt_own_is_marked_and_hidden_characters_go(me, lee):

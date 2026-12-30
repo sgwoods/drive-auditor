@@ -1,10 +1,11 @@
 """Moving your own files. Google Drive is always a stand-in, and all data is made up."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from app import remediation
+from app import moves, remediation
 from app.drive_client import DriveChanger, DriveError
 from app.config import Settings
 from app.remediation import JobError, Request
@@ -180,6 +181,14 @@ def test_a_move_that_was_cut_off_and_then_stopped_is_not_lost(synced, drive, rea
     if reached:
         assert run(synced, drive, remediation.plan(synced, Request("move_back", undo_job=job))) == "completed"
     assert drive.items["minutes"]["parent"] == "lees"
+
+
+def test_a_moved_file_that_cannot_be_read_again_is_left_for_the_next_sync(synced, drive, monkeypatch):
+    mover = moves.Mover.__new__(moves.Mover)
+    mover._conn, mover._copier = synced, SimpleNamespace(_show=lambda *args, **more: None)
+    synced.execute("UPDATE sync_state SET needs_full_sync = 0")
+    assert mover._moved("never-listed", {"loses": []}) == ("succeeded", None, {})
+    assert synced.execute("SELECT needs_full_sync FROM sync_state").fetchone()[0] == 1
 
 
 def test_stopping_a_continued_run_settles_the_move_too(synced, drive):

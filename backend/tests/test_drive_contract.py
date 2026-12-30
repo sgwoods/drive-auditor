@@ -12,12 +12,14 @@ from googleapiclient.discovery import build
 from app import sync
 from app.config import Settings
 from app.drive_client import DriveChanger, DriveClient
+from app.dropbox_client import DropboxClient
 from fake_drive import SharingDrive
 from test_sync import ME, OWNER, FakeDrive, conn, full, home, item  # noqa: F401
 
 APP = Path(sync.__file__).parent
 CHANGERS = {"remediation.py", "copies.py", "moves.py"}  # Run only by a confirmed job, which signs in with DriveChanger.
 READERS = {"sync.py", "auth.py", "tasks.py", "own.py", "notices.py"}
+DROPBOX = {"dropbox_check.py"}  # Reads Dropbox, with a client that can do nothing else.
 NAMES = {"client", "_client"}
 
 
@@ -40,8 +42,8 @@ def test_the_real_client_has_everything_the_code_calls():
         for method, plain, named in calls(path):
             if path.name == "auth.py" and method == "get":
                 continue  # The downloaded client file, which is a dictionary.
-            assert path.name in CHANGERS | READERS, f"{path.name} talks to Drive. Say here which client it gets."
-            real = DriveChanger if path.name in CHANGERS else DriveClient
+            assert path.name in CHANGERS | READERS | DROPBOX, f"{path.name} talks to Drive. Say here which client it gets."
+            real = DropboxClient if path.name in DROPBOX else DriveChanger if path.name in CHANGERS else DriveClient
             assert hasattr(real, method), f"{path.name} calls {method}, which {real.__name__} doesn't have"
             inspect.signature(getattr(real, method)).bind(None, *[None] * plain, **dict.fromkeys(named))
             seen.add(method)

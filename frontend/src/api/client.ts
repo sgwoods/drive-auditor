@@ -13,6 +13,27 @@ export interface Task {
   needs_sign_in: boolean;
   result?: { status?: string; notices?: number } | null;
 }
+export type TrustLevel = "trusted" | "mostly" | "uncertain" | "untrusted";
+export interface DropboxAccount {
+  slug: string; email: string; name: string; signed_in: boolean; task: Task | null;
+  summary: {
+    checked_at: string | null; team: boolean; files: number; folders: number; listed: number;
+    /** Things asked about one by one, out of how many, and links the full list had left out. */
+    asked: number; to_ask: number; every_item: boolean; left_out: number;
+    open: number; open_edit: number; shared_mine: number; shared_theirs: number; people: number; hidden: number;
+  };
+}
+export interface DropboxState { app_key: string | null; return_to: string; accounts: DropboxAccount[] }
+export interface DropboxPerson {
+  key: string; kind: "user" | "group" | "invited"; email: string | null; name: string | null; level: TrustLevel | null;
+  places: number; can_edit: number; on_mine: number;
+}
+export interface DropboxPlace {
+  key: string; name: string; path: string | null; is_folder: boolean; mine: boolean; owners: string[]; my_access: string | null;
+  shared: boolean; people_known: boolean; inside: number; open_url: string; score: number; reasons: string[];
+  links: { audience: "public" | "signed_in" | "team" | "members" | "unknown"; password: boolean; can_edit: boolean; expires: string | null; ended: boolean; created: string | null; left_out: boolean }[];
+  people: { kind: "user" | "group" | "invited"; email: string | null; name: string | null; access: string; from_above: boolean; me: boolean; level: TrustLevel | null }[];
+}
 export interface Profile {
   slug: string;
   email: string;

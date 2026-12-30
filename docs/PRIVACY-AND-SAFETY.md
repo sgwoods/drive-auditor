@@ -8,19 +8,23 @@
   your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
   folder, move files you own between folders, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
 - **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. That includes the large view and **New tab**. The tool never receives them.
+- **Dropbox, if you connect it:** names, folders, sizes, dates, fingerprints and sharing. It asks for `account_info.read`, `files.metadata.read` and `sharing.read`, and refuses a
+  sign-in that allows more. Dropbox's sharing permission would also allow downloading a file through its link. Drive Auditor never does that: it can send only a fixed list of
+  reading requests, and tests check that list.
 
 ## Where information goes
 
 | Information | Where it is kept |
 | --- | --- |
-| Google sign-ins, the OAuth client and the backup recovery code | The macOS Keychain, never a file |
+| Google and Dropbox sign-ins, the OAuth client and the backup recovery code | The macOS Keychain, never a file |
 | File details, sharing, your notes and the change history | `~/.drive-auditor/`, which only your user can open |
 | Encrypted copies of the same databases | The backup folder you choose, iCloud Drive by default |
+| What your Dropbox shares | A separate database in `~/.drive-auditor/dropbox/`. It isn't in the encrypted backups, because a new check rebuilds it |
 | People you removed | Their name, address and what they could open stay in the database on this Mac, so you can look back |
 | Requests you save for someone, or answers to them | Your browser's downloads, encrypted. You hand them over yourself. The code for a request is shown once and kept nowhere |
 | File contents | Nowhere on this Mac. The tool doesn't download them. Copies you ask for are made by Google, inside your Drive |
 
-Apart from Google, and the encrypted files in your backup folder, nothing is sent anywhere. There are no analytics. The planned
+Apart from Google, Dropbox if you connect it, and the encrypted files in your backup folder, nothing is sent anywhere. There are no analytics. The planned
 Gemini questions (Phase 4) aren't built, and file contents will never go to Gemini.
 
 ## Who can use the page
@@ -77,7 +81,7 @@ Backups are encrypted with AES-256-GCM. The recovery code is the only key, so ke
 5. Run a full sync, so the file list matches Drive today.
 
 **If you think someone else has your sign-in,** remove Drive Auditor in your
-[Google Account's connections](https://myaccount.google.com/connections). That ends its access.
+[Google Account's connections](https://myaccount.google.com/connections). That ends its access. For Dropbox, remove it under **Settings**, then **Connected apps**, on dropbox.com.
 
 ## Reporting a problem
 

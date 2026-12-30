@@ -10,12 +10,13 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import auth, backup, config, db, remediation, secret_store, sync
+from . import auth, backup, config, db, dropbox_check, remediation, secret_store, sync
 from .locks import hold
 from .drive_client import DriveChanger, DriveClient, DriveError, ReauthRequired
+from .dropbox_client import DropboxError
 
 log = logging.getLogger(__name__)
-EXPECTED = (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError, ReauthRequired, remediation.JobError,
+EXPECTED = (auth.AuthError, backup.BackupError, config.ConfigError, db.DatabaseError, DriveError, DropboxError, ReauthRequired, remediation.JobError,
             secret_store.SecretStoreError, sync.SyncError)
 
 
@@ -60,7 +61,10 @@ def run_sync(slug: str, mode: str, progress: sync.Progress = lambda stage, count
     conn = db.connect(config.db_path(slug))
     try:
         result = (sync.full_sync if mode == "full" else sync.incremental_sync)(conn, client, settings, progress)
-        remediation.settle(conn, client, settings)
+        try:
+            remediation.settle(conn, client, settings)
+        except Exception as exc:  # The sync is done and saved. The next one asks again.
+            log.warning("Couldn't check how a stopped move ended (%s).", type(exc).__name__)
         return result
     finally:
         conn.close()
@@ -166,6 +170,13 @@ class TaskRunner:
 
     def start_sign_in(self, profile: str, label: str | None, changes: bool | None = None) -> Task:
         return self._start("sign_in", profile, lambda task: {"email": auth.sign_in(profile, label, changes)["email"]})
+
+    def start_dropbox(self, account: str, every_item: bool) -> Task:
+        def work(task: Task) -> dict[str, Any]:
+            def progress(stage: str, count: int, total: int) -> None:
+                task.stage, task.count, task.total = stage, count, total
+            return dropbox_check.run(account, every_item, progress, lambda: task.stop is not None)
+        return self._start("dropbox", f"dropbox/{account}", work)
 
     def start_job(self, profile: str, job_id: str) -> Task:
         return self._start("job", profile, lambda task: run_job(profile, job_id, task), job_id)

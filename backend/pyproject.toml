@@ -16,6 +16,7 @@ dependencies = [
     "google-auth-oauthlib>=1.6",
     "keyring>=25.4",
     "pydantic>=2.9",
+    "requests>=2.32",
     "tenacity>=9.0",
     "uvicorn>=0.32",
 ]

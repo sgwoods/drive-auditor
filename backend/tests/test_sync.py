@@ -85,7 +85,8 @@ def keychain(monkeypatch):
     saved = {}
     fake = SimpleNamespace(
         get_password=lambda service, name: saved.get((service, name)),
-        set_password=lambda service, name, value: saved.__setitem__((service, name), value))
+        set_password=lambda service, name, value: saved.__setitem__((service, name), value),
+        delete_password=lambda service, name: saved.__delitem__((service, name)))
     monkeypatch.setattr(secret_store, "_keychain", lambda: fake)
     return saved
 
