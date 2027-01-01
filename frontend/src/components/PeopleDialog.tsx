@@ -40,7 +40,7 @@ export function PeopleDialog({ ids, onClose }: { ids: string[]; onClose: () => v
       <Button kind="quiet" aria-label="Close" className="px-1.5" onClick={onClose}><X size={18} /></Button></div>
     {error ? <p role="alert" className="mt-3 text-high">{error}</p> : !data ? <p className="mt-3 text-soft">Loading…</p> : <>
       {data.people.length === 0 ? <p className="mt-3 text-soft">{data.not_yours < ids.length ? "Nobody else can open these, as of the last sync." : "You don't own any of these, so only their owners can take people off."}</p>
-        : <p className="mt-2 text-soft">Tick who to take off. Only the {plural(ids.length, "item")} you ticked {ids.length === 1 ? "is" : "are"} covered{data.inside && ", with everything inside"}, not the rest of your Drive. You see a preview first.</p>}
+        : <p className="mt-2 text-soft">Tick who to take off. Only the {plural(ids.length, "item")} you ticked {ids.length === 1 ? "is" : "are"} covered{data.inside && ", with everything inside"}.{data.people.some((one) => one.above) && " Where access comes from a folder above, it changes on that folder, so its other files change too."} You see a preview first.</p>}
       {data.not_yours > 0 && data.people.length > 0 && <p className="mt-2 text-soft">{plural(data.not_yours, "ticked item")} {data.not_yours === 1 ? "isn't" : "aren't"} yours, and {data.not_yours === 1 ? "is" : "are"} left out of this list.</p>}
       {named.length > 1 && <Button className="mt-3" onClick={() => setTicked(new Set(chosen.length === named.length ? [] : named.map((one) => one.value)))}>{chosen.length === named.length ? "Clear ticks" : `Tick all ${named.length}`}</Button>}
       <ul className="mt-3 max-h-[45dvh] divide-y divide-line overflow-y-auto">

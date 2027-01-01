@@ -189,7 +189,7 @@ export interface JobPlace {
   owner: string | null;
   owned_by_me: number;
   /** For moves: who gains, keeps and loses access, and a file with the same name and size elsewhere. */
-  move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null; /** It leaves a folder this account can't see, so that the access from there ends. */ ending?: boolean };
+  move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null; /** It leaves a folder this account can't see, so that the access from there ends. */ ending?: boolean; /** Drive doesn't say where some of the access comes from. */ unclear?: boolean; /** It was in no folder before. */ loose?: boolean };
   rename?: { old: string; new: string };
   /** For `restore_dates`: what Drive shows now, and the date to put back. */
   date?: { altered: string; old: string; source: DateSource; no_history: boolean };

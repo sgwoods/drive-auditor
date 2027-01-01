@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import auth, backup, config, date_repair, db, dropbox_check, remediation, secret_store, sync
+from . import auth, backup, config, date_repair, db, dropbox_check, moves, remediation, secret_store, sync
 from .locks import hold
 from .drive_client import DriveChanger, DriveClient, DriveError, ReauthRequired
 from .dropbox_client import DropboxError
@@ -134,7 +134,7 @@ def look_for_dates(slug: str, progress: Callable[[int, int], None]) -> None:
             auth.save_credentials(slug, credentials)
 
 
-def look(slug: str, places: list[tuple[str, str]], everyone_on: list[str] | None = None) -> bool:
+def look(slug: str, places: list[tuple[str, str]], everyone_on: list[str] | None = None) -> bool | moves.Looked:
     """For a preview, ask Drive whether access really starts at these places, or about everyone on some files. Reads only."""
     settings = config.load_settings()
     credentials = auth.load_credentials(slug)
@@ -143,8 +143,7 @@ def look(slug: str, places: list[tuple[str, str]], everyone_on: list[str] | None
     try:
         client = DriveClient(credentials, settings.read_requests_per_second)
         if everyone_on is not None:
-            remediation.look_at_people(conn, client, everyone_on)
-            return True
+            return remediation.look_at_people(conn, client, everyone_on)
         return remediation.look(conn, client, places)
     finally:
         conn.close()

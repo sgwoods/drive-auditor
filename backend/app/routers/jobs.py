@@ -56,17 +56,22 @@ def plan(body: Plan, slug: Slug, request: Request) -> dict[str, Any]:
         raise sync.Locked("A sync is running.")  # It holds the database to the end, and what it finds could change the preview.
     with writer(slug, locked=False) as conn:
         wanted = remediation.Request(**body.model_dump())
-        if wanted.action in ("move", "file_group") and wanted.end_hidden:
-            ask = wanted.file_ids or []
-            if wanted.action == "file_group":
-                ask = moves.maybe_hidden(conn, ask)  # The others stay put unless nobody else can open them.
-            if len(ask) > remediation.LOOK_MOVES:
+        looked = None
+        if wanted.action in ("move", "file_group"):
+            # Loose files that others can open. Every other move shows the same whatever Drive would say.
+            ask = (wanted.file_ids or []) if wanted.action == "move" and wanted.end_hidden else moves.maybe_hidden(conn, wanted.file_ids or [])
+            if wanted.end_hidden and len(ask) > remediation.LOOK_MOVES:
                 raise JobError(f"Choose up to {remediation.LOOK_MOVES} files that other people can open at a time, because Drive is asked about each one first.")
-            try:
-                tasks.look(slug, [], ask)
-            except (ReauthRequired, auth.AuthError) as exc:
-                raise JobError("Sign in to Google again first. Drive has to be asked who can open these files.") from exc
-        job_id = remediation.plan(conn, wanted)
+            if ask and (wanted.end_hidden or wanted.action == "move" and len(ask) <= remediation.LOOK_MOVES):
+                try:
+                    looked = tasks.look(slug, [], ask)
+                except (ReauthRequired, auth.AuthError, secret_store.SecretStoreError, DriveError, JobError) as exc:
+                    if wanted.end_hidden:
+                        if isinstance(exc, (ReauthRequired, auth.AuthError)):
+                            raise JobError("Sign in to Google again first. Drive has to be asked who can open these files.") from exc
+                        raise
+                    # Without an answer they're left where they are, and the preview says so.
+        job_id = remediation.plan(conn, wanted, looked)
         unsure = remediation.unsure_places(conn, job_id)
         if unsure:
             try:

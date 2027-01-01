@@ -33,6 +33,25 @@ class Move:
     about: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass
+class Looked:
+    """What Drive just said about everyone on some files that are in no known folder."""
+    direct: set[str] = field(default_factory=set)  # Everyone was added to the file itself, so it isn't in a folder that isn't shown.
+    unclear: set[str] = field(default_factory=set)  # Drive doesn't say where some of the access comes from.
+
+
+def _from_folder(entry: dict[str, Any]) -> bool | None:
+    """Whether any of this access comes from a folder. None if Drive doesn't say."""
+    details = entry.get("permissionDetails") or []
+    return any(detail.get("inherited") for detail in details) if details else None
+
+
+def where_from(permissions: list[dict[str, Any]]) -> str:
+    """Where the access of everyone but the owner comes from: `direct`, `folder` or `unclear`. The owner of a folder always gets in through it."""
+    answers = [_from_folder(entry) for entry in permissions if entry["role"] != "owner" and not entry.get("deleted")]
+    return "folder" if True in answers else "unclear" if None in answers or not permissions else "direct"
+
+
 def _row(conn: sqlite3.Connection, file_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM files WHERE id = ? AND trashed = 0", (file_id,)).fetchone()
 
@@ -111,11 +130,13 @@ def _ends(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
     return None if any(others) else "added_directly"
 
 
-def choose(conn: sqlite3.Connection, file_ids: list[str], end_hidden: bool = False) -> list[Move]:
+def choose(conn: sqlite3.Connection, file_ids: list[str], end_hidden: bool = False, looked: Looked | None = None) -> list[Move]:
     """What was ticked, where this account owns it, and what it owns inside other people's folders that were ticked.
 
-    With `end_hidden`, files that may be in a folder this account can't see are moved too, to end the access that folder gives.
+    A loose file that others can open moves only if Drive said that they were all added to the file itself. With `end_hidden`, files that may be
+    in a folder this account can't see are moved too, which ends the access that folder gives.
     """
+    looked = looked or Looked()
     found: dict[str, Move] = {}
     seen: set[str] = set()
 
@@ -130,9 +151,12 @@ def choose(conn: sqlite3.Connection, file_ids: list[str], end_hidden: bool = Fal
             move.reason = "outside_my_drive"
         elif row["owned_by_me"]:
             move.reason = _maybe_hidden(conn, row)
-            if move.reason and end_hidden:
-                move.reason = _ends(conn, row)
-                move.about["ending"] = True
+            if move.reason == "maybe_hidden" and not row["is_folder"] and row["id"] in looked.direct:
+                move.reason, move.about["direct"] = None, True
+            elif move.reason and end_hidden and not row["is_folder"]:
+                move.reason, move.about["ending"], move.about["unclear"] = None, True, row["id"] in looked.unclear
+            if move.old is None:
+                move.about["loose"] = True
             move.reason = move.reason or ("holds_others" if _holds_others(conn, row) else None)
         elif not row["is_folder"]:
             move.reason = "not_yours"
@@ -287,15 +311,21 @@ class Mover:
         self._people: set[str] | None = None
         self._copier = copies.Copier(conn, client)  # It finds or makes folders, and adds what is new to the local list.
 
-    def _ended(self, file_id: str, loses: list[dict[str, Any]]) -> str:
-        """Ask Drive whether the access that should have ended really did."""
+    def _ended(self, file_id: str, about: dict[str, Any]) -> str:
+        """Ask Drive whether the access that should have ended really did, and whether the rest is still there."""
         try:
             on = {entry["id"] for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
         except DriveError:
             return f"{STILL} It moved, but Drive couldn't be asked who can open it now. Refresh it to check."
-        still = [one["email"] or one["domain"] or "anyone with the link" for one in loses if one["id"] in on]
+        still, gone = ([one["email"] or one["domain"] or "anyone with the link" for one in about[part] if (one["id"] in on) == wrong] for part, wrong in (("loses", True), ("keeps", False)))
+        lost = (f"{', '.join(gone[:3])}{f' and {len(gone) - 3} more' if len(gone) > 3 else ''} can't open this any more, because that came from the folder it was in."
+                " Share it with them again in Drive if they should.") if gone else ""
+        if gone and not still:
+            return f"{STILL} {lost[0].upper()}{lost[1:]}"
         if still:
-            return f"{STILL} {', '.join(still[:3])}{f' and {len(still) - 3} more' if len(still) > 3 else ''} can still open this. Google may need a moment, so refresh it, then remove them there."
+            return f"{STILL} {lost[:1].upper()}{lost[1:]}{' ' if lost else ''}{', '.join(still[:3])}{f' and {len(still) - 3} more' if len(still) > 3 else ''} can still open this. Google may need a moment, so refresh it, then remove them there."
+        if not about["loses"]:
+            return "Checked in Drive: everyone you meant to keep can still open it." if about["keeps"] else ""
         return "Checked in Drive: the access you wanted to end is gone."
 
     def _place(self, planned: sqlite3.Row) -> str:
@@ -362,7 +392,7 @@ class Mover:
 
     def _not_as_shown(self, file_id: str, about: dict[str, Any], old: str | None) -> str | None:
         """Why a file that may be in a folder nobody can see stays, judged by who can open it in Drive right now."""
-        if not about.get("ending"):
+        if not about.get("ending") and not about.get("direct"):
             return self._opened_by_others(file_id) if old is None else None
         try:
             permissions = self._client.current_access(file_id)[2]
@@ -375,6 +405,8 @@ class Mover:
                and not own.load(self._conn).is_this_account(entry["id"], entry.get("emailAddress"))]
         if not permissions or new:
             return "Someone your preview didn't show can open this now, so it was left where it is. Press Update, then open the preview again."
+        if about.get("direct") and where_from(permissions) != "direct":
+            return "This may be in a folder you can't see now, which lets other people in, so it was left where it is. Press Update, then open the preview again."
         return None
 
     def _opened_by_others(self, file_id: str) -> str | None:
@@ -517,8 +549,8 @@ class Mover:
         row = self._conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
         if row is None or row[0]:  # Not listed here means it couldn't be read just now, so the next sync has to.
             self._conn.execute("UPDATE sync_state SET needs_full_sync = 1")  # Everything inside has new sharing too.
-        if about.get("ending"):
-            return "succeeded", (note + self._ended(file_id, about["loses"])).strip(), {}
+        if about.get("ending") or about.get("direct"):
+            return "succeeded", (note + self._ended(file_id, about)).strip() or None, {}
         on = {row[0] for row in self._conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))}
         still = [one["email"] or one["domain"] or "anyone with the link" for one in about["loses"] if one["id"] in on]
         if still:

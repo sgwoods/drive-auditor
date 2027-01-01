@@ -280,8 +280,8 @@ def hidden(drive, conn):  # noqa: F811
 
 
 def ending(conn, drive, *ids):  # noqa: F811
-    remediation.look_at_people(conn, drive, list(ids))
-    job = remediation.plan(conn, Request("move", file_ids=list(ids), to_new="Mine", end_hidden=True))
+    looked = remediation.look_at_people(conn, drive, list(ids))
+    job = remediation.plan(conn, Request("move", file_ids=list(ids), to_new="Mine", end_hidden=True), looked)
     return job, remediation.describe(conn, remediation.get_job(conn, job))
 
 
@@ -290,7 +290,7 @@ def test_moving_ends_access_from_an_unseen_folder(hidden, drive):
     places = {place["file_id"]: place["move"] for place in shown["places"]}
     assert {one["email"] for one in places["report"]["loses"]} == {SAM["emailAddress"], LEE} and places["report"]["ending"]
     assert [one["email"] for one in places["minutes"]["keeps"]] == [KIM["emailAddress"]]
-    assert [(one["file_id"], one["reason"]) for one in shown["skipped"]] == [("letter", "added_directly")]
+    assert shown["skipped"] == [] and not places["letter"]["loses"] and not places["letter"].get("ending")
     run(hidden, drive, job)
     assert [entry["role"] for entry in drive.access("report")] == ["owner"]
     assert "is gone" in items(hidden, job)["report"]["error_message"]
@@ -320,6 +320,53 @@ def test_without_an_answer_there_is_no_preview(hidden, drive):
     drive.errors["read", "report"] = DriveError("Drive could not be reached.")
     with pytest.raises(JobError):
         ending(hidden, drive, "report")
+
+
+def filing(conn, drive, *ids, **more):  # noqa: F811
+    looked = remediation.look_at_people(conn, drive, moves.maybe_hidden(conn, list(ids)))
+    job = remediation.plan(conn, Request("move", file_ids=list(ids), to_folder="home", **more), looked)
+    return job, remediation.describe(conn, remediation.get_job(conn, job))
+
+
+def test_a_shared_loose_file_moves_and_keeps_its_people(hidden, drive):
+    drive.direct["home"] = {SAM["id"]: SAM}
+    full(hidden, client=drive)
+    job, shown = filing(hidden, drive, "letter")
+    [place] = shown["places"]
+    assert [[one["email"] for one in place["move"][which]] for which in ("loses", "gains", "keeps")] == [[], [SAM["emailAddress"]], [KIM["emailAddress"]]]
+    run(hidden, drive, job)
+    assert drive.items["letter"]["parent"] == "home" and KIM["id"] in drive.direct["letter"]
+    assert "can still open it" in items(hidden, job)["letter"]["error_message"]
+
+
+def test_a_loose_file_from_an_unseen_folder_still_stays(hidden, drive):
+    _, shown = filing(hidden, drive, "report", "minutes", "letter")
+    assert [place["file_id"] for place in shown["places"]] == ["letter"]
+    assert {(one["file_id"], one["reason"]) for one in shown["skipped"]} == {("report", "maybe_hidden"), ("minutes", "maybe_hidden")}
+
+
+def test_a_folder_that_lets_people_in_after_the_preview_stops_the_move(hidden, drive):
+    job, _ = filing(hidden, drive, "letter")
+    drive.items["letter"]["parent"] = "unseen"
+    real = drive.move_details
+    drive.move_details = lambda file_id: {**real(file_id), **({"parents": []} if file_id == "letter" else {})}
+    del drive.direct["unseen"][SAM["id"]]
+    drive.direct["unseen"][KIM["id"]] = KIM
+    run(hidden, drive, job)
+    assert drive.changed == [] and items(hidden, job)["letter"]["status"] == "skipped"
+
+
+def test_when_drive_does_not_say_the_owner_is_warned_and_told_afterwards(hidden, drive):
+    real = drive.access
+    drive.access = lambda file_id: [{key: value for key, value in entry.items() if key != "permissionDetails"} for entry in real(file_id)]
+    _, shown = filing(hidden, drive, "minutes", "letter")
+    assert shown["places"] == [] and {one["reason"] for one in shown["skipped"]} == {"maybe_hidden"}
+    job, shown = filing(hidden, drive, "minutes", "letter", end_hidden=True)
+    assert all(place["move"]["unclear"] for place in shown["places"]) and len(shown["places"]) == 2
+    run(hidden, drive, job)
+    done = items(hidden, job)
+    assert "sam@partner.example" in done["minutes"]["error_message"].lower() and "can't open this any more" in done["minutes"]["error_message"]
+    assert done["letter"]["error_message"] == "Checked in Drive: everyone you meant to keep can still open it."
 
 
 # The changed date

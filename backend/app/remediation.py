@@ -234,7 +234,7 @@ def _kept(conn: sqlite3.Connection, found: dict[str, dict[str, sqlite3.Row]]) ->
             for file_id in kept for row in found.get(file_id, {}).values() if row["type"] == "anyone"}
 
 
-def plan(conn: sqlite3.Connection, request: Request) -> str:
+def plan(conn: sqlite3.Connection, request: Request, looked: moves.Looked | None = None) -> str:
     """Save a dry run and return its id. Older dry runs that were never confirmed are cleared."""
     _check(request)
     if request.action == "copy":
@@ -248,7 +248,7 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
     if request.action == "add_me":
         return _plan_adding_me(conn, request)
     if request.action in MOVING:
-        return _plan_moving(conn, request)
+        return _plan_moving(conn, request, looked)
     if request.action in ("rename", "rename_back"):
         return _plan_renaming(conn, request)
     if request.action == "restore_dates":
@@ -336,8 +336,9 @@ def _save_live(conn: sqlite3.Connection, file_id: str, permission_id: str, live:
     return now != (row["role"], row["inherited"])
 
 
-def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -> None:
+def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -> moves.Looked:
     """Ask Drive about everyone on these files, and save whether their access comes from a folder above. Without an answer there is no honest preview."""
+    looked = moves.Looked()
     for file_id in file_ids:
         try:
             permissions = client.list_permissions(file_id, patient=False)
@@ -348,6 +349,14 @@ def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -
         with sync.exclusive(conn):
             for (permission_id,) in conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND role != 'owner'", (file_id,)).fetchall():
                 _save_live(conn, file_id, permission_id, _find(permissions, permission_id))
+            listed = {row[0] for row in conn.execute("SELECT permission_id FROM permissions WHERE file_id = ?", (file_id,))}
+        where = moves.where_from(permissions)
+        # Someone the local list doesn't have couldn't be shown, so that isn't an answer.
+        if where == "direct" and all(entry["id"] in listed for entry in permissions if not entry.get("deleted")):
+            looked.direct.add(file_id)
+        elif where == "unclear":
+            looked.unclear.add(file_id)
+    return looked
 
 
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
@@ -472,7 +481,7 @@ def _plan_dates(conn: sqlite3.Connection, request: Request) -> str:
     return _save(conn, job_id, request, {"who": []}, items, len(items))
 
 
-def _plan_moving(conn: sqlite3.Connection, request: Request) -> str:
+def _plan_moving(conn: sqlite3.Connection, request: Request, looked: moves.Looked | None = None) -> str:
     """Move this account's own things. Everything else that was chosen is listed with the reason it stays."""
     job_id = str(uuid.uuid4())
     if request.action == "gather":
@@ -497,7 +506,7 @@ def _plan_moving(conn: sqlite3.Connection, request: Request) -> str:
         if not chosen:
             raise JobError("There's nothing to put back.")
     else:
-        chosen = moves.choose(conn, request.file_ids or [], request.end_hidden)
+        chosen = moves.choose(conn, request.file_ids or [], request.end_hidden, looked)
         if not chosen:
             raise JobError("You don't own anything here, so there's nothing to move.")
         if request.to_folder:

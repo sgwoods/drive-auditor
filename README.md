@@ -173,6 +173,9 @@ only you can open, or a folder you already own. Only things you own ever move. A
 doesn't work, so the preview offers to move it to a folder of yours, up to 200 files at a time. It asks Drive who gets in through that folder, and names who would lose
 access. Afterwards it asks again and tells you whether they're really gone. People added to the file itself stay, and the file can't be put back in that folder.
 
+**A shared file that's in no folder.** Tick it and choose **Move**. If Drive confirms that everyone on it was added to the file itself, it moves like any other, and they keep their access.
+The preview names them, and who would get in through the new folder. Drive is asked again afterwards, and you're told if anyone lost it. If Drive can't confirm it, the file stays until you choose to see who would keep or lose access.
+
 **Dates.** Closing a link, removing someone or moving a file can change its modified date in Drive. Drive Auditor reads the date before each change, compares it afterwards and puts the old one
 back, if Google's clock shows that the change altered it. A later date is left alone, because it may be a real edit. An edit in the same few seconds as the change can't be told
 apart, and would lose its date, but not its contents. When the old date isn't put back, **History** gives it.
@@ -204,7 +207,7 @@ Each file's name, dates, camera and folder are kept on your Mac, shown under **B
 so Drive Auditor never moves or renames any of them, or anything inside. They have their own heading under **Folders**. You can still change who can open them.
 
 **All of them at once.** On the page for files in no folder is a button, **Gather these into one folder**. It moves them straight into the private folder
-called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone, here and when you tick one yourself. Drive is asked again just before each file moves, in case it was shared since your last sync. The
+called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone. Tick them and choose **Move** to file them with the people on them. Drive is asked again just before each file moves, in case it was shared since your last sync. The
 preview points out a file that has the same name and size as one already in a folder.
 
 ## Better folder names
@@ -340,7 +343,7 @@ no tick.
 ## Acting on several files at once
 
 Tick files in any list of files, such as the ones in no folder, and choose **Remove people…** to see everyone who can open them. Tick who to take off, or lower to
-viewing. Only the files you ticked are covered, and you see a preview first.
+viewing. It covers the files you ticked. Where access comes from a folder above, it changes on that folder, so its other files change too. You see a preview first.
 
 Tick rows on Files, on Links, or in the list under an open person or domain. Folders opened in place have ticks too, and ticking a folder includes
 everything inside it. **Select all** covers every page of the list, up to 5,000 rows. You can then make your own copies, stop link sharing or remove

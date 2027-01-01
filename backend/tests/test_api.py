@@ -1125,6 +1125,19 @@ def test_a_preview_asks_drive_when_the_sync_cannot_tell_where_access_starts(api,
     assert shown["total"] == 0 and [one["reason"] for one in shown["skipped"]] == ["held_above"]
 
 
+def test_moving_a_shared_loose_file_asks_drive_where_its_people_come_from(api, drive, monkeypatch):
+    sam = user("sam@partner.example", "writer")
+    drive.files.append(item("loose", "Loose", parent=None, permissions=(OWNER, sam)))
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    body = {"action": "move", "file_ids": ["loose"], "to_new": "Club"}
+    drive.permissions["loose"] = [OWNER, {**sam, "permissionDetails": [{"role": "writer", "inherited": False}]}]
+    [place] = api.post("/api/jobs/plan", json=body).json()["places"]
+    assert [one["email"] for one in place["move"]["keeps"]] == ["sam@partner.example"] and not place["move"].get("ending")
+    for answer in ([OWNER, sam], [OWNER, {**sam, "permissionDetails": [{"role": "writer", "inherited": True}]}], sync.DriveError("Drive could not be reached.")):
+        drive.permissions["loose"] = answer
+        assert [one["reason"] for one in api.post("/api/jobs/plan", json=body).json()["skipped"]] == ["maybe_hidden"]
+
+
 def test_a_group_asks_drive_only_about_files_others_can_open(api, drive, monkeypatch):
     drive.files += [item("loose", "Loose", parent=None, permissions=(OWNER, user("sam@partner.example", "writer"))), item("alone", "Alone", parent=None, permissions=(OWNER,))]
     finish(api, api.post("/api/sync/full").json()["sync_id"])

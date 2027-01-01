@@ -40,8 +40,8 @@ function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "renamed_since") return "It has been renamed again since.";
   if (reason === "already_there") return "It's already in that folder.";
   if (reason === "inside_itself") return "A folder can't be moved into itself.";
-  if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them. If you know it isn't, you can move it in Drive.";
-  if (reason === "added_directly") return "Nobody gets this from a folder you can't see, so moving it wouldn't end anyone's access. Use Remove access or Stop link sharing instead.";
+  if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them.";
+  if (reason === "added_directly") return "Nobody gets this from a folder you can't see, so filing it here wouldn't make it private. To keep them on it, tick it in the list below the groups and choose Move. To take them off, choose Remove people.";
   if (reason === "outside_my_drive") return "This is in a folder outside My Drive, where Google Drive keeps backups of computers and USB drives. Moving or renaming it could upset the backup, so it stays.";
   if (reason === "unconfirmed") return "Drive never confirmed this move. Press Update, then try again.";
   if (reason === "no_old_folder") return "It wasn't in any folder before.";
@@ -121,7 +121,7 @@ function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: bo
       {move && <>
         {move.loses.length > 0 && <People label={preview ? "Loses access" : "Expected to lose access"} people={move.loses} few={few} />}
         {move.gains.length > 0 && <People label={preview ? "Gains access" : "Gained access"} people={move.gains} few={few} />}
-        {preview && move.ending && move.keeps.length > 0 && <p className="text-xs text-mid">Those below were added to the file itself, so moving it doesn't end their access. Remove them separately.</p>}
+        {preview && move.ending && move.keeps.length > 0 && <p className="text-xs text-mid">{move.unclear ? "Drive doesn't say where the access of those below comes from. If it's from a folder you can't see, they lose it. Drive is asked again afterwards, and you'll be told." : "Those below were added to the file itself, so moving it doesn't end their access. Remove them separately."}</p>}
         {move.keeps.length > 0 && <People label={preview ? "Keeps access" : "Kept access"} people={move.keeps} few={few} />}
         {!move.known ? <p className="text-xs text-mid">Google doesn't show everyone who can open this.</p>
           : move.loses.length + move.gains.length + move.keeps.length === 0 && <p className="text-xs text-soft">Only you can open it, before and after.</p>}
@@ -352,8 +352,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
               : job.target.group ? <> to a new folder, <strong>{job.target.group}</strong>, inside your private <strong>{job.target.new}</strong> folder</> : <> to <strong>{job.target.new ?? job.target.name}</strong>{job.target.new && (job.action === "gather" ? ", a private folder in My Drive" : ", a new private folder in My Drive")}</>}.{" "}
               <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">A file takes on the sharing of the folder it's in. People who were added to the file itself keep it. Google doesn't always show which of the two it is, so
-              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && !ending && " You can move everything back from History."}{(job.action === "gather" || job.action === "file_group") && " A file can't go back to being in no folder, but you can move it on from here."}</p>
-            {ending && <p className="rounded-md bg-mid-bg p-3 text-mid">{job.total === 1 ? "This file comes" : allEnding ? "These files come" : "Some of these files come"} out of a folder you can't see, and Drive Auditor can't put {job.total === 1 ? "it" : "them"} back there. People listed
+              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && !ending && !job.places.some((place) => place.move?.loose) && " You can move everything back from History."}{(job.action === "gather" || job.action === "file_group" || job.action === "move" && !ending && job.places.some((place) => place.move?.loose)) && " A file can't go back to being in no folder, but you can move it on from here."}</p>
+            {ending && <p className="rounded-md bg-mid-bg p-3 text-mid">{job.places.some((place) => place.move?.unclear) ? (job.total === 1 ? "This file may come" : "These files may come") : job.total === 1 ? "This file comes" : allEnding ? "These files come" : "Some of these files come"} out of a folder you can't see, and Drive Auditor can't put {job.total === 1 ? "it" : "them"} back there. People listed
               under "Loses access" can't open {job.total === 1 ? "it" : "them"} afterwards, and Drive is asked again to make sure.</p>}
             {job.action === "file_group" && <p className="text-soft">File names stay as they are. Each file's name, dates and camera are saved on this Mac, and in its description in Drive if that's empty.</p>}</div>
           : preview && renaming && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has been renamed yet. This would rename <strong>{plural(job.total, "folder")}</strong> you own.{" "}
@@ -400,8 +400,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           onEnd={task ? undefined : (ids) => setRequest({ action: "move", file_ids: ids, to_new: "Moved files", end_hidden: true })}
           onMove={task ? undefined : (folder) => setRequest({ action: "move", file_ids: [folder.file_id], to_new: newName(folder.name) })} />}
         {preview && request?.action === "move" && !request.end_hidden && hiding.length > 0 && <div className="mt-3 rounded-md bg-mid-bg p-3 text-mid">
-          <p>{plural(hiding.length, "file")} may be in a folder you can't see, which lets other people in. Moving {hiding.length === 1 ? "it" : "them"} to a folder of yours ends that access.</p>
-          <Button className="mt-2 text-ink" onClick={() => setRequest({ ...request, file_ids: hiding, end_hidden: true })}>Show who would lose access</Button></div>}
+          <p>{plural(hiding.length, "file")} may be in a folder you can't see, which lets other people in. Moving {hiding.length === 1 ? "it" : "them"} to a folder of yours ends that access. Drive couldn't confirm where it comes from.</p>
+          <Button className="mt-2 text-ink" onClick={() => setRequest({ ...request, file_ids: hiding, end_hidden: true })}>Show who would keep or lose access</Button></div>}
         {same.length > 0 && <div className="mt-3"><p className="font-medium">{plural(same.length, "place")} {preview ? "would stay" : "stayed"} the same</p>
           <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{same.map((item) => <li key={`${item.file_id} ${item.reason}`}
             className="[overflow-wrap:anywhere]"><DriveName id={item.file_id} name={item.name} />{item.count > 1 && ` (${plural(item.count, "item")})`}
@@ -420,7 +420,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           : preview && job.total > 0 ? <><Button onClick={onClose}>Cancel</Button>
             <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
               {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : dating ? `Put ${plural(job.total, "date")} back` : renaming ? `Rename ${plural(job.total, "folder")}` : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
-          : <>{job?.action === "move" && !preview && !ending && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
+          : <>{job?.action === "move" && !preview && !ending && job.succeeded > 0 && !job.places.every((place) => place.move?.loose) && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
             {job?.undated && !preview && <Button onClick={() => setRequest(job.undated!)}>Change {plural(job.undated.file_ids?.length ?? 0, "item")} without keeping the date…</Button>}
             {job?.action === "rename" && !preview && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "rename_back", undo_job: job.id })}>Change names back…</Button>}
             <Button onClick={onClose}>Close</Button></>}
