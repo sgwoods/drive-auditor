@@ -152,6 +152,7 @@ function Place({ place, preview, few, copying, leaving, adding }: { place: JobPl
       {place.people_inside && place.people_inside.length > 0 && <People label="Also on some items inside" people={place.people_inside} few={false} />}
       {preview && place.reach === "above" && <p className="mt-0.5 text-xs text-mid">The access you chose starts at this folder, so it has to change here.{!place.owned_by_me && ` That changes the whole folder, which ${place.owner ?? "someone else"} owns, not just what you ticked.`}</p>}
       {preview && !copying && place.reach === "inside" && <p className="mt-0.5 text-xs text-soft">Inside something you chose, and shared separately.</p>}
+      {preview && place.refused && <p className="mt-0.5 text-xs text-mid">Google refused this last time, and may again. If it does, open it in Drive and choose Share.</p>}
       {preview && place.remains && <p className="mt-0.5 text-xs text-mid">They still {roleText[place.remains.role]?.replace(/^can /, "could ")} this afterwards, through "{place.remains.name}", a folder owned by {place.remains.owner ?? "someone else"}.</p>}
       {place.copy_id && <SavedCopy id={place.copy_id} path={place.copy_path} folder={place.copy_folder_id} className="mt-0.5 text-xs" />}
       {!preview && (leaving || !place.copy_id) && place.message && <p className="mt-0.5 text-xs text-mid">{place.message}</p>}

@@ -46,6 +46,7 @@ link, which works once. Requests from other websites are refused.
 - A description in Drive is only added where there is none. It holds the file's name, dates, camera and folder. A file or folder name with an address, or the full name of someone in your Drive, is left out, and so is anything about where a photo was taken. A name it doesn't know can't be recognised. Your previous date for the file is sent with it, and if Drive
   still changes the date, no more descriptions are added.
 - A file in no folder may really be in someone else's folder that you can't see. So just before such a file moves, and before it gets a description, Drive is asked who can open it. If anyone else can, or Google won't say, it stays where it is.
+- A preview only reads. When the last sync can't tell where some access starts, it asks Drive who can open those items.
 - The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access
   depends on.
 - Sharing on things other people own is left alone, unless you confirm a reason for the things you chose.

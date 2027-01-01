@@ -74,6 +74,9 @@ class SharingDrive(FakeDrive):
             return self.items[file_id]["owner"] is None, self.can_share(file_id), self.stale[file_id]
         return self.items[file_id]["owner"] is None, self.can_share(file_id), self.access(file_id)
 
+    def list_permissions(self, file_id, patient=True):
+        return self.current_access(file_id)[2]
+
     def can_share(self, file_id):
         return self.items[file_id]["extra"].get("capabilities", {"canShare": True})["canShare"]
 

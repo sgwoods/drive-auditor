@@ -138,6 +138,10 @@ Files you own inside **someone else's folder** take on that folder's sharing, an
 time, so the preview leaves those files out and lists each folder once, with who to ask. The other way out is **Move my files out of this folder**, right there in the
 preview.
 
+Sometimes Drive doesn't show you that folder at all. When your last sync can't tell where some access starts, the preview asks Drive, for up to
+20 places. What comes from a folder above is left out, and the preview says how to get round it. If Google refuses a change for another reason, **History**
+says that the link or access is still there, and gives Google's own code. The next preview for that change warns you first.
+
 If some of it belongs to other people, the preview says whether that is a folder above what you ticked, something inside it, or something you ticked. For a
 folder above, confirming a reason changes the whole folder, not just your ticks.
 

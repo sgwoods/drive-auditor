@@ -1440,3 +1440,73 @@ def test_what_is_finished_with_shows_what_is_mine_inside(synced, drive):
     assert rows["photos"]["in_marked"] == "trip" and rows["trip"]["in_marked"] is None
     assert [marks.describe(synced, [each])[each]["finished"] for each in ("trip", "beach")] == ["self", "above"]
     assert {row["id"] for row in marks.finished(synced, {"beach"}, todo.FAMILY)["items"]} == {"trip", "photos"}
+
+
+# Access from a folder that isn't shown at all
+
+@pytest.fixture
+def loose(drive, conn):  # noqa: F811
+    """A file of mine in a folder Google doesn't show me. The list of files doesn't say that Sam's access comes from there."""
+    drive.add("unseen", {**SAM, "role": "writer"}, parent=None, owner=PAT, folder=True)
+    drive.add("report", parent="unseen")
+    full(conn, client=drive)
+    conn.execute("DELETE FROM file_parents WHERE file_id = 'report'")
+    conn.execute("DELETE FROM files WHERE id = 'unseen'")
+    sync.rebuild_sources(conn)
+    return conn
+
+
+@pytest.mark.parametrize("request_", [Request("change_role", new_role="reader", emails=[SAM["emailAddress"]], file_ids=["report"]),
+                                      Request("remove", emails=[SAM["emailAddress"]], file_ids=["report"])])
+def test_access_from_an_unseen_folder_fails_at_once_and_is_known_afterwards(loose, drive, request_):
+    waits = []
+    job = remediation.plan(loose, request_)
+    remediation.execute(loose, drive, job, config.Settings(), lambda: None, sleep=waits.append)
+    assert waits == [] and drive.changed == [] and "can't see" in items(loose, job)["report"]["error_message"]
+    again = items(loose, remediation.plan(loose, request_))["report"]
+    assert (again["action"], again["skip_reason"]) == ("skip", "held_above")
+
+
+def test_a_preview_asks_drive_where_access_starts_when_the_sync_cannot_tell(loose, drive):
+    request = Request("remove", emails=[SAM["emailAddress"]], file_ids=["report", "letter"])
+    places = remediation.unsure_places(loose, remediation.plan(loose, request))
+    assert places == [("report", SAM["id"])]  # The letter is in My Drive itself.
+    assert remediation.look(loose, drive, places)
+    found = items(loose, remediation.plan(loose, request))
+    assert (found["report"]["skip_reason"], found["letter"]["action"]) == ("held_above", "delete_permission")
+
+
+def test_a_preview_still_opens_when_drive_cannot_be_reached(loose, drive):
+    drive.errors["read", "report"] = DriveError("Drive could not be reached.")
+    assert not remediation.look(loose, drive, [("report", SAM["id"])])
+
+
+def test_a_link_google_will_not_close_is_said_to_be_open(synced, drive):
+    drive.errors["delete", "trip"] = DriveError("Drive returned HTTP 403 (cannotDeletePermission).", 403, {"cannotDeletePermission"})
+    job = remediation.plan(synced, link_off("trip"))
+    run(synced, drive, job)
+    found = items(synced, job)["trip"]
+    assert found["status"] == "failed" and "still open" in found["error_message"] and "cannotDeletePermission" in found["error_message"]
+    assert synced.execute("SELECT role FROM permissions WHERE file_id = 'trip' AND type = 'anyone'").fetchone()[0] == "reader"  # The lists still say it's open.
+    places = remediation.describe(synced, remediation.get_job(synced, remediation.plan(synced, link_off("trip"))))["places"]
+    assert {place["file_id"]: place["refused"] for place in places}["trip"]
+
+
+def test_the_reason_google_gave_inside_a_folder_is_kept(synced, drive):
+    drive.errors["delete", "map"] = DriveError("Drive returned HTTP 403 (someReason).", 403, {"someReason"})
+    job = remediation.plan(synced, link_off("trip"))
+    run(synced, drive, job)
+    assert "someReason" in items(synced, job)["map"]["error_message"]
+
+
+def test_a_refusal_is_checked_before_it_is_reported(synced, drive):
+    real = drive.delete_permission
+
+    def refuse(file_id, permission_id):
+        real(file_id, permission_id)
+        raise DriveError("Drive returned HTTP 403 (cannotDeletePermission).", 403, {"cannotDeletePermission"})
+    drive.delete_permission = refuse
+    job = remediation.plan(synced, Request("remove", emails=[KIM["emailAddress"]], file_ids=["letter"]))
+    run(synced, drive, job)
+    found = items(synced, job)["letter"]
+    assert found["status"] == "succeeded" and "second look" in found["error_message"]

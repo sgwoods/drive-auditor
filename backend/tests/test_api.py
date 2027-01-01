@@ -1103,3 +1103,11 @@ def test_finished_with_is_only_a_note(api, drive):
     assert api.post("/api/marks", json={"ids": [one]}).json()[one]["finished"] == "self"
     assert api.post("/api/finished", json={"ids": [one], "finished": False}).status_code == 204
     assert api.get("/api/finished").json()["items"] == []
+
+
+def test_a_preview_asks_drive_when_the_sync_cannot_tell_where_access_starts(api, drive):
+    drive.files.append(item("loose", "Loose", parent=None, permissions=(OWNER, user("sam@partner.example", "writer"))))
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    drive.permissions["loose"] = [OWNER, {**user("sam@partner.example", "writer"), "permissionDetails": [{"role": "writer", "inherited": True}]}]
+    shown = api.post("/api/jobs/plan", json={"action": "remove", "emails": ["sam@partner.example"], "file_ids": ["loose"]}).json()
+    assert shown["total"] == 0 and [one["reason"] for one in shown["skipped"]] == ["held_above"]

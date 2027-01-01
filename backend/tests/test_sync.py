@@ -59,7 +59,7 @@ class FakeDrive:
         self.calls.append("list")
         yield from self.files
 
-    def list_permissions(self, file_id):
+    def list_permissions(self, file_id, patient=True):
         self.permission_calls.append(file_id)
         result = self.permissions[file_id]
         if isinstance(result, Exception):

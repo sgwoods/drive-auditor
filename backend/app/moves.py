@@ -208,6 +208,7 @@ class Mover:
 
     def __init__(self, conn: sqlite3.Connection, client: Any, target: dict[str, Any]):
         self._conn, self._client, self._target = conn, client, target
+        self._placed = False  # Whether this run has its folder yet.
         self._unsure = False  # Drive never said how adding a description ended.
         self._people: set[str] | None = None
         self._copier = copies.Copier(conn, client)  # It finds or makes folders, and adds what is new to the local list.
@@ -349,7 +350,10 @@ class Mover:
             return "skipped", "Google doesn't let you move this.", {}
         if found["mimeType"] == FOLDER and self._holds_others(file_id):
             return "skipped", "Someone else has files in this folder, and they would move with it, so it was left where it is.", {}
+        if planned["old_parent"] is None and not self._placed and (problem := self._opened_by_others(file_id)):
+            return "skipped", problem, {}  # Before a new folder is made, so a run that moves nothing leaves no empty one.
         place = self._place(planned)
+        self._placed = True
         problem = self._why_not_here(place, about["allowed"])
         if problem is None and planned["old_parent"] is None:  # Last, so as little time as possible passes before the move.
             problem = self._opened_by_others(file_id)

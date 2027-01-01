@@ -154,6 +154,8 @@ export interface JobPlace {
   mime_type: string | null;
   is_folder: boolean;
   /** A folder of someone else that still gives less access after the change. */
+  /** Google refused this same change last time. */
+  refused: boolean;
   remains: { name: string; owner: string | null; role: Role } | null;
   /** This account comes off it. */
   leaving: number;

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from .. import auth, backup, remediation, secret_store, sync, tasks
 from ..deps import Reader, Slug, writer
-from ..drive_client import DriveError
+from ..drive_client import DriveError, ReauthRequired
 from ..remediation import JobError
 
 router = APIRouter(prefix="/api")
@@ -52,7 +52,15 @@ def plan(body: Plan, slug: Slug, request: Request) -> dict[str, Any]:
     if task and task.status == "running" and task.kind.startswith("sync"):
         raise sync.Locked("A sync is running.")  # It holds the database to the end, and what it finds could change the preview.
     with writer(slug, locked=False) as conn:
-        job_id = remediation.plan(conn, remediation.Request(**body.model_dump()))
+        wanted = remediation.Request(**body.model_dump())
+        job_id = remediation.plan(conn, wanted)
+        unsure = remediation.unsure_places(conn, job_id)
+        if unsure:
+            try:
+                if tasks.look(slug, unsure):
+                    job_id = remediation.plan(conn, wanted)
+            except (DriveError, ReauthRequired, auth.AuthError, secret_store.SecretStoreError):
+                pass  # Signed out or offline. The run itself looks at every place again.
         return remediation.describe(conn, remediation.get_job(conn, job_id))
 
 
@@ -107,7 +115,7 @@ def cancel(job_id: str, slug: Slug, request: Request) -> None:
             raise JobError("Only a running or paused change can be stopped.")
         remediation.set_status(conn, job_id, "cancelled")
         remediation.note_unconfirmed(conn, job_id)
-        unsure = conn.execute("SELECT 1 FROM job_items WHERE job_id = ? AND status = 'started' AND action = 'move_file'", (job_id,)).fetchone()
+        unsure = conn.execute("SELECT 1 FROM job_items WHERE job_id = ? AND status = 'started' AND action IN ('move_file', 'rename_folder')", (job_id,)).fetchone()
     if unsure:
         try:
             tasks.settle(slug)

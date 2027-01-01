@@ -118,8 +118,22 @@ def refresh_file(slug: str, file_id: str) -> None:
             auth.save_credentials(slug, credentials)
 
 
+def look(slug: str, places: list[tuple[str, str]]) -> bool:
+    """For a preview, ask Drive whether access really starts at these places. Reads only."""
+    settings = config.load_settings()
+    credentials = auth.load_credentials(slug)
+    token_before = credentials.token
+    conn = db.connect(config.db_path(slug))
+    try:
+        return remediation.look(conn, DriveClient(credentials, settings.read_requests_per_second), places)
+    finally:
+        conn.close()
+        if credentials.token != token_before:
+            auth.save_credentials(slug, credentials)
+
+
 def settle(slug: str) -> None:
-    """Ask Drive how a move ended that was interrupted and then stopped. Reads only."""
+    """Ask Drive how a move or rename ended that was interrupted and then stopped. Reads only."""
     settings = config.load_settings()
     credentials = auth.load_credentials(slug)
     token_before = credentials.token

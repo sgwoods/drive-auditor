@@ -26,6 +26,8 @@ DONE = ("succeeded", "removed_via_parent", "changed_via_parent")
 RECHECK_AFTER = (2, 5, 15, 30)
 STOPS_THE_JOB = {"rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded"}
 FULL = "storageQuotaExceeded"
+LOOK = 20  # How many places a preview asks Drive about, because somebody is waiting for it.
+REFUSED = "Google refused"
 
 
 class JobError(Exception):
@@ -251,6 +253,32 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
     return _save(conn, job_id, request, {"who": who, "partly": partly}, items, active)
 
 
+def unsure_places(conn: sqlite3.Connection, job_id: str) -> list[tuple[str, str]]:
+    """The (item, permission) places of a dry run where the last sync can't tell whether the access really starts there."""
+    rows = conn.execute("SELECT p.* FROM job_items i JOIN permissions p ON p.file_id = i.file_id AND p.permission_id = i.permission_id"
+                        " WHERE i.job_id = ? AND i.action IN ('delete_permission', 'update_permission') ORDER BY i.depth, i.id", (job_id,)).fetchall()
+    if not rows:
+        return []
+    folders, root = held.Folders(conn), conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0]
+    return [(row["file_id"], row["permission_id"]) for row in rows if folders.unsure(row, root)][:LOOK]
+
+
+def look(conn: sqlite3.Connection, client: Any, places: list[tuple[str, str]]) -> bool:
+    """Ask Drive whether the access at these places comes from a folder above, and remember it. Only reads. Returns whether any does."""
+    found = []
+    for file_id, permission_id in places:
+        try:
+            live = _find(client.list_permissions(file_id, patient=False), permission_id)
+        except DriveError as exc:
+            if exc.status in (403, 404) and not exc.reasons & STOPS_THE_JOB:
+                continue
+            break  # Drive can't be reached just now. The preview still shows what the last sync knew.
+        if live and _only_inherited(live):
+            found.append((file_id, permission_id))
+    conn.executemany("UPDATE permissions SET inherited = 1 WHERE file_id = ? AND permission_id = ?", found)
+    return bool(found)
+
+
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
     rows, already = (copies.choose_reached(conn, request.emails, request.domain, request.skip_owners) if request.reach
                      else copies.choose(conn, request.emails, request.group, request.file_ids, request.skip_owners))
@@ -444,10 +472,11 @@ def note_unconfirmed(conn: sqlite3.Connection, job_id: str) -> None:
 
 
 def settle(conn: sqlite3.Connection, client: Any, settings: Settings) -> None:
-    """Find out how moves ended that were interrupted and then stopped, so they can be put back. Only reads from Drive."""
+    """Find out how moves and renames ended that were interrupted and then stopped, so they can be put back. Only reads from Drive."""
     found = conn.execute("SELECT i.* FROM job_items i JOIN jobs j ON j.id = i.job_id WHERE j.status = 'cancelled' AND i.status = 'started'"
-                         " AND i.action = 'move_file'").fetchall()
-    ended = [(item, result) for item in found if (result := moves.Mover(conn, client, {}).settle(item))]
+                         " AND i.action IN ('move_file', 'rename_folder')").fetchall()
+    ended = [(item, result) for item in found if (result := (
+        folder_names.Renamer(conn, client) if item["action"] == "rename_folder" else moves.Mover(conn, client, {})).settle(item))]
     for item, result in ended:
         _finish(conn, item, *result)
     if ended:
@@ -508,7 +537,8 @@ def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: s
             conn.execute("UPDATE files SET shared = EXISTS (SELECT 1 FROM permissions WHERE file_id = files.id"
                          " AND role != 'owner') WHERE id = ? AND owned_by_me = 1", key[:1])
         elif live.get("role"):
-            conn.execute("UPDATE permissions SET role = ? WHERE file_id = ? AND permission_id = ?", (live["role"], *key))
+            conn.execute("UPDATE permissions SET role = ?, inherited = CASE WHEN ? THEN 1 ELSE inherited END WHERE file_id = ? AND permission_id = ?",
+                         (live["role"], _only_inherited(live), *key))  # So the next preview knows it can't be changed here.
 
 
 def _find(permissions: list[dict[str, Any]], permission_id: str) -> dict[str, Any] | None:
@@ -585,7 +615,17 @@ def _apply(client: Any, item: sqlite3.Row, me: own.Own, others_too: bool, before
             if settled(live):
                 return ("changed_via_parent" if wanted else "removed_via_parent") if below else "succeeded", None, live
         elif exc.status == 403 and below and not exc.reasons & STOPS_THE_JOB:
-            return "wait", None, live
+            return "wait", str(exc), live
+        elif exc.status == 403 and not exc.reasons & {*STOPS_THE_JOB, FULL}:
+            try:
+                live = _find(client.current_access(file_id)[2], permission_id)
+            except DriveError:
+                pass  # Then what was there a moment ago is the best answer.
+            if settled(live) or live is None:
+                return "succeeded", "Google refused this at first, but a second look shows it's done.", live
+            what = "close this link, so it's still open" if live["type"] == "anyone" else "change this access, so it's still there"
+            return "failed", (f"{REFUSED} to {what}. To change it yourself, open this in Drive and choose Share."
+                              f" If that doesn't work either, a folder above may give this access. ({exc})"), live
         raise
 
 
@@ -617,6 +657,17 @@ def _holding(conn: sqlite3.Connection, item: sqlite3.Row) -> sqlite3.Row | None:
     # Below a place that was changed, Drive may only need a moment. Where the change itself was refused, it does come from above.
     holder = held.Folders(conn).holder({**dict(row), "inherited": item["action"] != "check"}) if row else None
     return conn.execute("SELECT name, owner_email FROM files WHERE id = ?", (holder.folder_id,)).fetchone() if holder and holder.folder_id else None
+
+
+def _changing_above(conn: sqlite3.Connection, item: sqlite3.Row) -> bool:
+    """Whether the same run changes this access on a folder above, so Drive may only need a moment."""
+    return conn.execute("WITH RECURSIVE above(id) AS (SELECT parent_id FROM file_parents WHERE file_id = ? UNION"
+                        " SELECT x.parent_id FROM file_parents x JOIN above ON x.file_id = above.id) SELECT 1 FROM job_items i JOIN above ON above.id = i.file_id"
+                        " WHERE i.job_id = ? AND i.permission_id IS ? AND i.action != 'skip'", (item["file_id"], item["job_id"], item["permission_id"])).fetchone() is not None
+
+
+HIDDEN = ("This access comes from a folder above that Drive Auditor can't see, so Google won't change it here. If you own this, moving it into a folder"
+          " of your own in Drive ends the access that folder gives. Then press Update.")
 
 
 def _held_text(folder: sqlite3.Row) -> str:
@@ -668,10 +719,14 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             if folder:  # Waiting won't help.
                 _finish(conn, item, "failed", _held_text(folder), live)
                 return True
+            if item["action"] != "check" and not _changing_above(conn, item):
+                _finish(conn, item, "failed", HIDDEN, live)
+                return True
             if not last:
                 conn.execute("UPDATE job_items SET status = 'pending' WHERE id = ?", (item["id"],))
                 return False
-            status, message = "failed", "Google still shows this access, which comes from a folder above. That can take a while to catch up. Run Update later, then check it."
+            status, message = "failed", ("Google still shows this access, which comes from a folder above. That can take a while to catch up. Run Update later, then check it."
+                                         + (f" Changing it here was refused. ({message})" if message else ""))
         _finish(conn, item, status, message, live)
         return True
 
@@ -780,6 +835,14 @@ def _who_else(conn: sqlite3.Connection, job_id: str, places: list[dict[str, Any]
         place["owners_inside"] = [one for one in owners[key] if (one["mine"], one["owner"]) != (bool(place["owned_by_me"]), place["owner"])]
 
 
+def _refused_before(conn: sqlite3.Connection, place: dict[str, Any]) -> bool:
+    """Whether the last try at this access ended with Google refusing it. Older versions only saved the code."""
+    last = conn.execute("SELECT status, error_message FROM job_items WHERE file_id = ? AND permission_id = ? AND action IN ('delete_permission', 'update_permission')"
+                        " AND old_role = ? AND executed_at IS NOT NULL ORDER BY executed_at DESC, id DESC LIMIT 1",
+                        (place["file_id"], place["permission_id"], place["old_role"])).fetchone()
+    return bool(last) and last[0] == "failed" and (last[1] or "").startswith((REFUSED, "Drive returned HTTP 403"))
+
+
 def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     """A job as one row for each place it changes, with a count of everything below that follows."""
     job_id = job["id"]
@@ -800,6 +863,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     for place in places:
         place.update(saved.get(place["copy_id"], {"copy_path": None, "copy_folder_id": None}))
         place["reach"] = _reach(conn, place["file_id"], chosen)
+        place["refused"] = job["status"] == "dry_run" and place["permission_id"] is not None and _refused_before(conn, place)
         rest = extra.get("partly", {}).get(f"{place['file_id']} {place['permission_id']}")
         # A later sync may no longer find the folder, and the job must still open in History.
         folder = rest and conn.execute("SELECT name, owner_email AS owner FROM files WHERE id = ?", (rest["folder"],)).fetchone()

@@ -39,7 +39,7 @@ class Folders:
 
     def holder(self, row: Any) -> Holder | None:
         """Who holds the access in `row`, which is a permission where it seems to start. None when it can be changed there."""
-        nearest, through_mine = None, False
+        nearest = mine_above = None
         level, seen = [row["file_id"]], {row["file_id"]}
         while level:
             level = [parent for item in level for parent in self.parents.get(item, ()) if parent not in seen]
@@ -48,7 +48,8 @@ class Folders:
                 mine, owner = self.about.get(folder, (True, None))
                 role = self.gives.get((folder, row["permission_id"]))
                 if mine:
-                    through_mine |= role is not None  # Changing that folder settles it.
+                    if role and RANK.get(role, 9) >= RANK.get(row["role"], 9):
+                        mine_above = mine_above or folder  # Changing that folder settles it.
                     continue
                 nearest = nearest or folder
                 if role is None and row["type"] == "user" and owner and owner == row["email_address"]:
@@ -56,8 +57,24 @@ class Folders:
                 if role:
                     role = "writer" if role == "owner" else role
                     return Holder(folder, role, bool(row["inherited"]) or RANK.get(role, 9) >= RANK.get(row["role"], 9))
-        # Google says it comes from above, but doesn't show who is on that folder.
-        return Holder(nearest, row["role"], True) if row["inherited"] and not through_mine else None
+        # Google says it comes from above, but doesn't show who is on that folder, or not even the folder.
+        return Holder(nearest, row["role"], True) if row["inherited"] and not mine_above else None
+
+    def unsure(self, row: Any, root: str | None) -> bool:
+        """Whether the last sync can't rule out that the access in `row` comes from above: a folder isn't shown, isn't yours, or has the same person on it."""
+        level, seen = [row["file_id"]], {row["file_id"]}
+        while level:
+            above = []
+            for item in level:
+                parents = self.parents.get(item, [])
+                if not parents or any(parent != root and parent not in self.about for parent in parents):
+                    return True
+                above += [parent for parent in parents if parent != root and parent not in seen]
+            seen.update(above)
+            if any((folder, row["permission_id"]) in self.gives or not self.about[folder][0] for folder in above):
+                return True
+            level = above
+        return False
 
 
 def places(conn: sqlite3.Connection, rows: Iterable[Any] | None = None) -> set[tuple[str, str]]:

@@ -178,6 +178,16 @@ class Renamer:
         self._client.rename(folder_id, planned["new_name"])
         return self._renamed(folder_id, None)
 
+    def settle(self, item: sqlite3.Row) -> tuple[str, str | None, dict[str, Any]] | None:
+        """How a rename that was interrupted and then stopped really ended. Only reads. Nothing while Drive can't say."""
+        planned = self._conn.execute("SELECT new_name FROM job_renames WHERE job_id = ? AND file_id = ?", (item["job_id"], item["file_id"])).fetchone()
+        try:
+            if self._client.name_details(item["file_id"])["name"] == planned["new_name"]:
+                return self._renamed(item["file_id"], "This had already been renamed when you stopped.")
+        except DriveError as exc:
+            return ("skipped", "This is gone, or you can no longer open it.", {}) if exc.status == 404 else None
+        return "skipped", "This hadn't been renamed when you stopped, so it kept its name.", {}
+
     def _renamed(self, folder_id: str, note: str | None) -> tuple[str, str | None, dict[str, Any]]:
         self._copier._show(folder_id, again=True)
         return "succeeded", note, {}

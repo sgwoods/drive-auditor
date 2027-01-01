@@ -247,3 +247,9 @@ def test_people_and_addresses_stay_out_of_descriptions():
 def test_a_very_large_group_is_offered_in_parts(synced, monkeypatch):
     monkeypatch.setattr(batches, "MOST", 3)
     assert [len(group["files"]) for group in batches.suggest(synced)["groups"]] == [3, 1]
+
+
+def test_a_group_that_stays_put_leaves_no_empty_folder(synced, drive):
+    drive.direct["p9"][SAM["id"]] = SAM
+    run(synced, drive, file_group(synced, ids=["p9"]))
+    assert drive.made == {}

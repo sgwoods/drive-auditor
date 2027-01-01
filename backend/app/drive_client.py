@@ -112,6 +112,9 @@ class DriveClient:
     def root_folder_id(self) -> str:
         return self._execute(self._service.files().get(fileId="root", fields="id"))["id"]
 
+    def name_details(self, file_id: str) -> dict[str, Any]:
+        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields="name,ownedByMe,trashed,capabilities(canRename)"))
+
     def start_page_token(self) -> str:
         request = self._service.changes().getStartPageToken(supportsAllDrives=True)
         return self._execute(request)["startPageToken"]
@@ -139,13 +142,14 @@ class DriveClient:
         return self._execute(self._service.files().get(
             fileId=file_id, supportsAllDrives=True, fields="mimeType,ownedByMe,trashed,driveId,parents,capabilities(canMoveItemWithinDrive)"))
 
-    def list_permissions(self, file_id: str) -> list[dict[str, Any]]:
+    def list_permissions(self, file_id: str, patient: bool = True) -> list[dict[str, Any]]:
+        """Who can open an item right now. Without patience it asks once, for when somebody is waiting for a page."""
         found: list[dict[str, Any]] = []
         token = None
         while True:
             page = self._execute(self._service.permissions().list(
                 fileId=file_id, pageSize=100, supportsAllDrives=True, pageToken=token,
-                fields=f"nextPageToken,permissions({PERMISSION_FIELDS})"))
+                fields=f"nextPageToken,permissions({PERMISSION_FIELDS})"), is_transient if patient else lambda error: False)
             found.extend(page.get("permissions", []))
             token = page.get("nextPageToken")
             if not token:
@@ -204,9 +208,6 @@ class DriveChanger(DriveClient):
         """Put an item in another folder. Asking twice is harmless."""
         self._change(self._service.files().update(
             fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {})))
-
-    def name_details(self, file_id: str) -> dict[str, Any]:
-        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields="name,ownedByMe,trashed,capabilities(canRename)"))
 
     def rename(self, file_id: str, name: str) -> None:
         """Asking twice is harmless. Links keep working, because they use the id."""

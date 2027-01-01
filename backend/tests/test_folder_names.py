@@ -2,7 +2,7 @@
 
 import pytest
 
-from app import folder_names, remediation
+from app import config, folder_names, remediation
 from app.drive_client import DriveError
 from app.remediation import JobError, Request
 from fake_drive import SharingDrive
@@ -131,3 +131,23 @@ def test_an_interrupted_rename_is_not_repeated(synced, drive):
 def test_unclear_requests_are_refused(synced, request_):
     with pytest.raises(JobError):
         remediation.plan(synced, request_)
+
+
+@pytest.mark.parametrize("reached", [True, False])
+def test_a_rename_that_was_cut_off_and_then_stopped_is_not_lost(synced, drive, reached):
+    real = drive.rename
+
+    def cut_off(*args):
+        if reached:
+            real(*args)
+        raise DriveError("Drive could not be reached.")
+    drive.rename = cut_off
+    job = rename(synced, phone="Lake")
+    run(synced, drive, job)
+    remediation.set_status(synced, job, "cancelled")
+    remediation.settle(synced, drive, config.Settings())
+    assert statuses(synced, job) == {"phone": "succeeded" if reached else "skipped"}
+    if reached:
+        drive.rename = real
+        back = remediation.plan(synced, Request("rename_back", undo_job=job))
+        assert items(synced, back)["phone"]["status"] == "pending"
