@@ -169,6 +169,13 @@ A request only opens in the account it was made for. It can only suggest those t
 Open a folder someone else owns and choose **Move my files out**, or tick files anywhere and choose **Move**. You pick where they go: a new folder that
 only you can open, or a folder you already own. Only things you own ever move. A folder of yours that holds other people's files stays where it is, and the preview says so.
 
+**A folder you can't see.** A file of yours can be in someone else's folder that Drive doesn't show you, which lets other people in. Removing them on the file
+doesn't work, so the preview offers to move it to a folder of yours, up to 50 files at a time. It asks Drive who gets in through that folder, and names who would lose
+access. Afterwards it asks again and tells you whether they're really gone. People added to the file itself stay, and the file can't be put back in that folder.
+
+**Dates.** Moving can change a file's modified date in Drive, mostly on Google Docs, Sheets and Slides. Drive Auditor compares the date after each move and puts the old one
+back. If Google won't allow that, **History** gives the old date.
+
 A file takes on the sharing of the folder it's in, so the preview lists who loses, gains and keeps access to each file before anything moves. People who were added to the
 file itself keep it. Google doesn't always show which of the two it is, so someone may keep access the preview says they lose. The result tells you when that happens.
 

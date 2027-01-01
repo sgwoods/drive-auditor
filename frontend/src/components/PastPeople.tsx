@@ -1,3 +1,4 @@
+import { inDrive } from "./SavedCopy";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { Page, PastAccess, PastPerson } from "../api/client";
@@ -22,7 +23,7 @@ export function PastAccessList({ email, title = false }: { email: string; title?
           className="flex max-w-full items-center gap-2 text-left font-medium enabled:hover:underline"><FileIcon mime={item.mime_type ?? ""} />
           <span className="truncate" title={item.name}>{item.name}</span></button>
           <p className="truncate text-xs text-soft" title={pathTitle(item.path ?? "")}>{folderOf(item.path ?? "")}</p>
-          {item.exists_now ? <Owner mine={item.owned_by_me} email={item.owner_email} /> : <p className="text-xs text-soft">Not in the last sync</p>}</div>
+          {item.exists_now ? <Owner mine={item.owned_by_me} email={item.owner_email} /> : <p className="text-xs text-soft">Not in the last sync. <a className="text-accent hover:underline" href={inDrive(item.file_id)} target="_blank" rel="noreferrer noopener">Try it in Drive</a></p>}</div>
         <div className="min-w-0 basis-56"><p className="truncate" title={item.email}>{item.email}</p>
           <p className="text-xs text-soft">{roleText[item.role].replace("can ", "could ")}</p></div>
         <div className="basis-36 text-right"><button type="button" className="text-accent hover:underline" onClick={() => openJob(item.job_id)}>

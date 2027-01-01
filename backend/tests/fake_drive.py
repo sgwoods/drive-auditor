@@ -15,6 +15,7 @@ class SharingDrive(FakeDrive):
         self.changed, self.errors, self.after = [], {}, None
         self.lag = {}  # How many more reads of an item still show its old access.
         self.stale = {}
+        self.redated = set()  # What gets a new changed date when it moves.
         self.modified_after = None  # The changed date after a description is written, if it moves.
         self.made, self.unsure = {}, 0  # Folders and copies this tool made, and how many copies end without an answer.
 
@@ -190,14 +191,21 @@ class SharingDrive(FakeDrive):
         entry, trashed, place = self.items[file_id], False, file_id
         while place in self.items and not trashed:  # Google says so for everything inside a trashed folder too.
             trashed, place = bool(self.items[place]["extra"].get("trashed")), self.items[place]["parent"]
-        return {"mimeType": FOLDER if entry["folder"] else "text/plain", "ownedByMe": entry["owner"] is None, "trashed": trashed,
+        return {"mimeType": FOLDER if entry["folder"] else entry["extra"].get("mimeType", "text/plain"), "modifiedTime": entry.get("modified", "2018-07-01T10:00:00.000Z"), "ownedByMe": entry["owner"] is None, "trashed": trashed,
                 "parents": [entry["parent"]] if entry["parent"] else [], "capabilities": {"canMoveItemWithinDrive": entry["extra"].get("canMove", True)}}
 
     def move_item(self, file_id, to, old):
         self._fail(("move", file_id))
         assert self.items[file_id]["parent"] == old and self.items[file_id]["owner"] is None
         self.items[file_id]["parent"] = to
+        if file_id in self.redated:
+            self.items[file_id]["modified"] = "2026-12-20T10:00:00.000Z"
         self._done("move", file_id, to)
+
+    def keep_date(self, file_id, modified):
+        self._fail(("keep_date", file_id))
+        self.items[file_id]["modified"] = modified
+        return modified
 
     def name_details(self, file_id):
         self._fail(("name_details", file_id))

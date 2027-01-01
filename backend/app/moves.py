@@ -17,6 +17,7 @@ from . import copies, filing, held, names, own, sync
 from .drive_client import DriveError
 from .sync import FOLDER
 
+STILL = "Check this one."
 LOOSE = "Orphaned"  # The owner's own name for the folder that gathers files which are in none.
 STOPS = {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "sharingRateLimitExceeded"}
 
@@ -59,8 +60,19 @@ def _maybe_hidden(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
     return "maybe_hidden" if others or not row["permissions_known"] else None
 
 
-def choose(conn: sqlite3.Connection, file_ids: list[str]) -> list[Move]:
-    """What was ticked, where this account owns it, and what it owns inside other people's folders that were ticked."""
+def _ends(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    """Why moving a file wouldn't end anybody's access. What Drive said about each person just now is in `inherited`."""
+    if row["is_folder"]:
+        return "hidden_folder"
+    others = [bool(one[0]) for one in conn.execute("SELECT inherited FROM permissions WHERE file_id = ? AND role != 'owner' AND deleted = 0", (row["id"],))]
+    return None if any(others) else "added_directly"
+
+
+def choose(conn: sqlite3.Connection, file_ids: list[str], end_hidden: bool = False) -> list[Move]:
+    """What was ticked, where this account owns it, and what it owns inside other people's folders that were ticked.
+
+    With `end_hidden`, files that may be in a folder this account can't see are moved too, to end the access that folder gives.
+    """
     found: dict[str, Move] = {}
     seen: set[str] = set()
 
@@ -72,7 +84,11 @@ def choose(conn: sqlite3.Connection, file_ids: list[str]) -> list[Move]:
         if row["drive_id"]:
             move.reason = "in_shared_drive"
         elif row["owned_by_me"]:
-            move.reason = _maybe_hidden(conn, row) or ("holds_others" if _holds_others(conn, row) else None)
+            move.reason = _maybe_hidden(conn, row)
+            if move.reason and end_hidden:
+                move.reason = _ends(conn, row)
+                move.about["ending"] = True
+            move.reason = move.reason or ("holds_others" if _holds_others(conn, row) else None)
         elif not row["is_folder"]:
             move.reason = "not_yours"
         else:
@@ -184,7 +200,7 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
         for row in conn.execute("SELECT * FROM permissions WHERE file_id = ? AND deleted = 0 AND role != 'owner'", (file_id,)):
             entry, key = dict(row), row["permission_id"]
             on.add(key)
-            above = move.old is not None and (bool(row["inherited"]) or row["source_file_id"] not in (None, file_id) or (file_id, key) in stuck)
+            above = bool(row["inherited"]) or move.old is not None and (row["source_file_id"] not in (None, file_id) or (file_id, key) in stuck)
             new = given.get(key)
             if above and new is None:
                 loses.append(person(entry, row["role"]))
@@ -209,9 +225,21 @@ class Mover:
     def __init__(self, conn: sqlite3.Connection, client: Any, target: dict[str, Any]):
         self._conn, self._client, self._target = conn, client, target
         self._placed = False  # Whether this run has its folder yet.
+        self._docs: list[tuple[str, str, str]] = []  # Google's own formats moved in this run: job, file, the date each had.
         self._unsure = False  # Drive never said how adding a description ended.
         self._people: set[str] | None = None
         self._copier = copies.Copier(conn, client)  # It finds or makes folders, and adds what is new to the local list.
+
+    def _ended(self, file_id: str, loses: list[dict[str, Any]]) -> str:
+        """Ask Drive whether the access that should have ended really did."""
+        try:
+            on = {entry["id"] for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
+        except DriveError:
+            return f"{STILL} It moved, but Drive couldn't be asked who can open it now. Refresh it to check."
+        still = [one["email"] or one["domain"] or "anyone with the link" for one in loses if one["id"] in on]
+        if still:
+            return f"{STILL} {', '.join(still[:3])}{f' and {len(still) - 3} more' if len(still) > 3 else ''} can still open this. Google may need a moment, so refresh it, then remove them there."
+        return "Checked in Drive: the access you wanted to end is gone."
 
     def _place(self, planned: sqlite3.Row) -> str:
         """The folder this goes in, made now if needed."""
@@ -274,6 +302,23 @@ class Mover:
         if kept:
             filing.record(self._conn, item["file_id"], kept, sync._now())
         return kept
+
+    def _not_as_shown(self, file_id: str, about: dict[str, Any], old: str | None) -> str | None:
+        """Why a file that may be in a folder nobody can see stays, judged by who can open it in Drive right now."""
+        if not about.get("ending"):
+            return self._opened_by_others(file_id) if old is None else None
+        try:
+            permissions = self._client.current_access(file_id)[2]
+        except DriveError as exc:
+            if exc.status in (403, 404) and not exc.reasons & STOPS:
+                return "Google doesn't show who can open this, so it was left where it is."
+            raise
+        shown = {one["id"] for one in (*about["loses"], *about["keeps"])}
+        new = [entry for entry in permissions if entry["role"] != "owner" and not entry.get("deleted") and entry["id"] not in shown
+               and not own.load(self._conn).is_this_account(entry["id"], entry.get("emailAddress"))]
+        if not permissions or new:
+            return "Someone your preview didn't show can open this now, so it was left where it is. Press Update, then open the preview again."
+        return None
 
     def _opened_by_others(self, file_id: str) -> str | None:
         """Why a file that is meant to be private isn't, as Drive sees it now. An old sync can't tell."""
@@ -350,19 +395,22 @@ class Mover:
             return "skipped", "Google doesn't let you move this.", {}
         if found["mimeType"] == FOLDER and self._holds_others(file_id):
             return "skipped", "Someone else has files in this folder, and they would move with it, so it was left where it is.", {}
-        if planned["old_parent"] is None and not self._placed and (problem := self._opened_by_others(file_id)):
+        if not self._placed and (problem := self._not_as_shown(file_id, about, planned["old_parent"])):
             return "skipped", problem, {}  # Before a new folder is made, so a run that moves nothing leaves no empty one.
         place = self._place(planned)
         self._placed = True
         problem = self._why_not_here(place, about["allowed"])
-        if problem is None and planned["old_parent"] is None:  # Last, so as little time as possible passes before the move.
-            problem = self._opened_by_others(file_id)
+        if problem is None:  # Last, so as little time as possible passes before the move.
+            problem = self._not_as_shown(file_id, about, planned["old_parent"])
         if problem:
             return "skipped", problem, {}
         # Saved before Drive is asked, so an interrupted move can be recognised, and any move can be undone.
-        self._conn.execute("UPDATE job_moves SET new_parent = ? WHERE id = ?", (place, planned["id"]))
+        about["modified"] = found.get("modifiedTime")
+        self._conn.execute("UPDATE job_moves SET new_parent = ?, about = ? WHERE id = ?", (place, json.dumps(about), planned["id"]))
         before_change()
         self._client.move_item(file_id, place, planned["old_parent"])
+        if about["modified"] and found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER:
+            self._docs.append((item["job_id"], file_id, about["modified"]))
         return self._moved(file_id, about)
 
     def settle(self, item: sqlite3.Row) -> tuple[str, str | None, dict[str, Any]] | None:
@@ -370,19 +418,48 @@ class Mover:
         planned = self._conn.execute("SELECT * FROM job_moves WHERE job_id = ? AND file_id = ?", (item["job_id"], item["file_id"])).fetchone()
         try:
             if planned["new_parent"] in (self._client.move_details(item["file_id"]).get("parents") or []):
-                ended = self._moved(item["file_id"], json.loads(planned["about"]), "This had already moved when you stopped. ")
+                ended = self._moved(item["file_id"], json.loads(planned["about"]), "This had already moved when you stopped. ", reading=True)
                 self._kept(item)
                 return ended
         except DriveError as exc:
             return ("skipped", "This is gone, or you can no longer open it.", {}) if exc.status == 404 else None
         return "skipped", "This hadn't moved when you stopped, so it's where it was.", {}
 
-    def _moved(self, file_id: str, about: dict[str, Any], note: str = "") -> tuple[str, str | None, dict[str, Any]]:
-        """Read it again, so the lists show where it is and who can open it now."""
+    def finish(self, sleep: Callable[[float], None]) -> None:
+        """Look once more at Docs, Sheets and Slides. A move can change their date, perhaps a moment later."""
+        if self._docs:
+            sleep(5)
+        for job_id, file_id, old in self._docs:
+            note = self._same_date(file_id, old, False)
+            if note:
+                self._conn.execute("UPDATE job_items SET error_message = TRIM(REPLACE(COALESCE(error_message, ''), ?, '') || ' ' || ?) WHERE job_id = ? AND file_id = ?",
+                                   (note.strip(), note.strip(), job_id, file_id))
+            self._copier._show(file_id, again=True)
+        self._docs = []
+
+    def _same_date(self, file_id: str, old: str | None, reading: bool) -> str:
+        """Put the changed date back if the move altered it. Google doesn't say whether a move does."""
+        if not old:
+            return ""
+        try:
+            now = self._client.move_details(file_id).get("modifiedTime")
+            if not now or copies._moment(now) == copies._moment(old):
+                return ""
+            if not reading and copies._moment(self._client.keep_date(file_id, old)) == copies._moment(old):
+                return ""
+        except DriveError:
+            pass  # The file has moved either way.
+        return f"Its modified date in Drive may show the day of the move. It was {old[:10]}. "
+
+    def _moved(self, file_id: str, about: dict[str, Any], note: str = "", reading: bool = False) -> tuple[str, str | None, dict[str, Any]]:
+        """Read it again, so the lists show where it is and who can open it now. With `reading`, nothing in Drive is changed."""
+        note += self._same_date(file_id, about.get("modified"), reading)
         self._copier._show(file_id, again=True)
         row = self._conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
         if row is None or row[0]:  # Not listed here means it couldn't be read just now, so the next sync has to.
             self._conn.execute("UPDATE sync_state SET needs_full_sync = 1")  # Everything inside has new sharing too.
+        if about.get("ending"):
+            return "succeeded", (note + self._ended(file_id, about["loses"])).strip(), {}
         on = {row[0] for row in self._conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))}
         still = [one["email"] or one["domain"] or "anyone with the link" for one in about["loses"] if one["id"] in on]
         if still:

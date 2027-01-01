@@ -12,7 +12,7 @@ export function MoveTo({ request, name, onChoose }: { request: ChangeRequest; /*
   const [search, setSearch] = useState("");
   useEffect(() => { const wait = setTimeout(() => setSearch(typed.trim()), 250); return () => clearTimeout(wait); }, [typed]);
   const found = useData<Page<DriveFile>>(own ? "/files" : null, { search: `type:folder is:mine ${search}`.trim(), under: "root", limit: 8 });
-  const choose = (where: Pick<ChangeRequest, "to_folder" | "to_new">) => onChoose({ action: "move", file_ids: request.file_ids, ...where });
+  const choose = (where: Pick<ChangeRequest, "to_folder" | "to_new">) => onChoose({ action: "move", file_ids: request.file_ids, ...(request.end_hidden ? { end_hidden: true } : {}), ...where });
   const box = "min-w-0 flex-1 rounded-md border border-line bg-card px-2.5 py-1.5 placeholder:text-soft";
   return <fieldset className="mt-3 rounded-md border border-line bg-paper p-3"><legend className="px-1 font-medium">Where to</legend>
     <label className="flex items-center gap-2"><input type="radio" name="where" checked={!own} onChange={() => setOwn(false)} />A new folder that only you can open</label>

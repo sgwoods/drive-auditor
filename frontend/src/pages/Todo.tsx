@@ -1,3 +1,4 @@
+import { DriveName } from "../components/SavedCopy";
 import { Check, ChevronDown, ChevronRight, PartyPopper, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeRequest, Collection, TodoEntry, SharedCase, TodoPlace, TodoList } from "../api/client";
@@ -109,7 +110,7 @@ function Entry({ entry, first, searching, asked }: { entry: TodoEntry; first: bo
         <ul>{shown.slice(0, all ? undefined : SHORT).map((place) => <Place key={place.id} entry={entry} place={place} ticked={ids.has(place.id)} onTick={() => toggle(place.id)} />)}</ul>
         {shown.length > SHORT && <Button kind="quiet" className="m-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${count(shown.length)}`}</Button>}</>}
       {setAside.length > 0 && <div className="border-t border-line px-4 py-2"><Button kind="quiet" aria-expanded={showAside} onClick={() => setShowAside(!showAside)}>{count(setAside.length)} set aside</Button>
-        {showAside && <ul className="mt-1">{setAside.map((place) => <li key={place.id} className="flex items-center justify-between gap-3 py-1"><span className="min-w-0 truncate" title={place.path ?? undefined}>{place.name}</span>
+        {showAside && <ul className="mt-1">{setAside.map((place) => <li key={place.id} className="flex items-center justify-between gap-3 py-1"><span className="min-w-0 truncate" title={place.path ?? undefined}><DriveName id={place.id} name={place.name} className="" /></span>
           <Button kind="quiet" onClick={() => aside([place.id], false)}>Put back</Button></li>)}</ul>}</div>}
     </>}</section></Card>;
 }

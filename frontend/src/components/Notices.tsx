@@ -1,3 +1,4 @@
+import { DriveName } from "./SavedCopy";
 import { useState } from "react";
 import type { Notice, Page } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
@@ -29,7 +30,7 @@ export function Notices() {
       <div className="min-w-0 flex-1 basis-72">
         {item.there && <span className="float-right"><Flag id={item.id} /></span>}
         {item.there ? <button type="button" className="text-left font-medium hover:underline [overflow-wrap:anywhere]" onClick={() => openFile(item.id)}>{item.name}</button>
-          : <span className="font-medium [overflow-wrap:anywhere]">{item.name}</span>}
+          : <span className="[overflow-wrap:anywhere]"><DriveName id={item.id} name={item.name} /></span>}
         <p className={item.kind === "public_edit" ? "text-high" : item.kind === "original" ? "text-soft" : "text-mid"}>{what[item.kind]}
           {item.inside > 0 && `, along with ${plural(item.inside, "item")} inside it`}</p>
         <p className="text-xs text-soft [overflow-wrap:anywhere]">{item.path && `In ${folderOf(item.path)}`}{(item.kind === "lost" || item.kind === "original") && item.owner && `. Owned by ${item.owner}`}

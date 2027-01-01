@@ -26,6 +26,7 @@ DONE = ("succeeded", "removed_via_parent", "changed_via_parent")
 RECHECK_AFTER = (2, 5, 15, 30)
 STOPS_THE_JOB = {"rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded"}
 FULL = "storageQuotaExceeded"
+LOOK_MOVES = 50  # The same for files that are moved to end hidden access, where it has to ask.
 LOOK = 20  # How many places a preview asks Drive about, because somebody is waiting for it.
 REFUSED = "Google refused"
 
@@ -64,6 +65,7 @@ class Request:
 
     to_folder: str | None = None  # Only for moves: a folder of this account's own.
     to_new: str | None = None  # Only for moves and file_group: the name of a new private folder.
+    end_hidden: bool = False  # Only for move: also files that may be in a folder this account can't see, to end the access it gives.
     undo_job: str | None = None  # Only for move_back and rename_back: the run to put back.
     names: dict[str, str] | None = None  # Only for rename: the new name for each folder.
 
@@ -86,7 +88,7 @@ def _check(request: Request) -> None:
             raise JobError("Choose which folders to rename, and a name for each.")
         return
     if request.action in MOVING:
-        wanted = {"move": Request("move", file_ids=request.file_ids, to_folder=request.to_folder, to_new=request.to_new), "gather": Request("gather"),
+        wanted = {"move": Request("move", file_ids=request.file_ids, to_folder=request.to_folder, to_new=request.to_new, end_hidden=request.end_hidden), "gather": Request("gather"),
                   "file_group": Request("file_group", file_ids=request.file_ids, to_new=request.to_new),
                   "move_back": Request("move_back", undo_job=request.undo_job)}[request.action]
         if request != wanted or request.action == "move" and (not request.file_ids or bool(request.to_folder) == bool((request.to_new or "").strip())) \
@@ -94,7 +96,7 @@ def _check(request: Request) -> None:
                 or request.action == "move_back" and not request.undo_job:
             raise JobError("Choose what to move, and where to.")
         return
-    if request.to_folder or request.to_new or request.undo_job or request.names:
+    if request.to_folder or request.to_new or request.undo_job or request.names or request.end_hidden:
         raise JobError("Choose what to change.")
     if request.action == "copy":
         chosen = (request.emails, request.domain) if request.reach else (request.emails, request.group, request.file_ids)
@@ -279,6 +281,23 @@ def look(conn: sqlite3.Connection, client: Any, places: list[tuple[str, str]]) -
     return bool(found)
 
 
+def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -> None:
+    """Ask Drive about everyone on these files, and save whether their access comes from a folder above. Without an answer there is no honest preview."""
+    for file_id in file_ids:
+        try:
+            permissions = client.list_permissions(file_id, patient=False)
+        except DriveError as exc:
+            if exc.status in (403, 404) and not exc.reasons & STOPS_THE_JOB:
+                continue
+            raise JobError("Drive couldn't be asked who can open these files. Check your connection, then try again.") from exc
+        with sync.exclusive(conn):
+            for permission in permissions:
+                conn.execute("UPDATE permissions SET inherited = ?, role = ? WHERE file_id = ? AND permission_id = ?",
+                             (_only_inherited(permission), permission["role"], file_id, permission["id"]))
+            conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id NOT IN (SELECT value FROM json_each(?))",
+                         (file_id, json.dumps([permission["id"] for permission in permissions])))
+
+
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
     rows, already = (copies.choose_reached(conn, request.emails, request.domain, request.skip_owners) if request.reach
                      else copies.choose(conn, request.emails, request.group, request.file_ids, request.skip_owners))
@@ -413,7 +432,7 @@ def _plan_moving(conn: sqlite3.Connection, request: Request) -> str:
         if not chosen:
             raise JobError("There's nothing to put back.")
     else:
-        chosen = moves.choose(conn, request.file_ids or [])
+        chosen = moves.choose(conn, request.file_ids or [], request.end_hidden)
         if not chosen:
             raise JobError("You don't own anything here, so there's nothing to move.")
         if request.to_folder:
@@ -746,8 +765,10 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             for item in items:
                 done += one(item, last=attempt == len(RECHECK_AFTER))
                 progress(done, total)
+        mover.finish(sleep)
     except Paused:
         status = stop() or "paused"
+        mover.finish(sleep)
     except DriveError as exc:
         status = "paused"
         message = ("Your Google storage is full. Make some room, then continue." if FULL in exc.reasons else
@@ -873,7 +894,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}
@@ -894,7 +915,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
                                 (job_id,)).fetchall())
     problems = [dict(row) for row in conn.execute(
         "SELECT file_id, file_name AS name, file_path AS path, status, error_message AS message FROM job_items"
-        " WHERE job_id = ? AND action != 'skip' AND status IN ('failed', 'skipped', 'started') ORDER BY status, depth LIMIT 200", (job_id,))]
+        " WHERE job_id = ? AND action != 'skip' AND (status IN ('failed', 'skipped', 'started') OR action = 'move_file' AND instr(error_message, ?)) ORDER BY status, depth LIMIT 200", (job_id, moves.STILL))]
     synced = conn.execute("SELECT MAX(COALESCE(last_full_sync_at, ''), COALESCE(last_incremental_sync_at, '')) FROM sync_state")
     return {
         **summary(job), "places": places,

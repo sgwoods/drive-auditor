@@ -115,6 +115,8 @@ export interface ChangeRequest {
   /** With `move`: a folder of this account's own, or the name for a new private one. */
   to_folder?: string;
   to_new?: string;
+  /** With `move`: also files that may be in a folder you can't see, to end the access that folder gives. */
+  end_hidden?: boolean;
   /** With `rename`: the new name for each folder. */
   names?: Record<string, string>;
   /** With `move_back` and `rename_back`: the run to put back. */
@@ -175,7 +177,7 @@ export interface JobPlace {
   owner: string | null;
   owned_by_me: number;
   /** For moves: who gains, keeps and loses access, and a file with the same name and size elsewhere. */
-  move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null };
+  move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null; /** It leaves a folder this account can't see, so that the access from there ends. */ ending?: boolean };
   rename?: { old: string; new: string };
   /** Only on a preview. */
   owner_name?: string | null;

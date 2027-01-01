@@ -6,7 +6,7 @@ import { ago, count, folderOf, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
 import { MoveTo } from "./MoveTo";
-import { SavedCopy } from "./SavedCopy";
+import { DriveName, SavedCopy } from "./SavedCopy";
 import { newName } from "../lib/moves";
 import { href } from "../lib/route";
 import { Button, Message, Tabs } from "./ui";
@@ -40,6 +40,7 @@ function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "already_there") return "It's already in that folder.";
   if (reason === "inside_itself") return "A folder can't be moved into itself.";
   if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them. If you know it isn't, you can move it in Drive.";
+  if (reason === "added_directly") return "Nobody gets this from a folder you can't see, so moving it wouldn't end anyone's access. Use Remove access or Stop link sharing instead.";
   if (reason === "unconfirmed") return "Drive never confirmed this move. Press Update, then try again.";
   if (reason === "no_old_folder") return "It wasn't in any folder before.";
   if (reason === "moved_since") return "It has been moved again since.";
@@ -67,25 +68,27 @@ function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
 }
 /** Which things belong to other people, and where they are compared with what was ticked. */
 function Theirs({ items }: { items: Skipped[] }) {
-  const named = (found: Skipped[]) => `${found.slice(0, 3).map((item) => `"${item.name}" (${item.owner ?? "someone else"})`).join(", ")}${found.length > 3 ? ` and ${count(found.length - 3)} more` : ""}`;
+  const named = (found: Skipped[]) => <>{found.slice(0, 3).map((item, index) => <span key={item.file_id}>{index > 0 && ", "}<DriveName id={item.file_id} name={item.name} /> ({item.owner ?? "someone else"})</span>)}{found.length > 3 && ` and ${count(found.length - 3)} more`}</>;
   const above = items.filter((item) => item.reach === "above"), inside = items.filter((item) => item.reach === "inside"), ticked = items.filter((item) => item.reach === "chosen");
   return <ul className="mt-1 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
-    {above.map((item) => <li key={item.file_id}><strong>A folder above:</strong> "{item.name}", owned by {item.owner ?? "someone else"}. {item.picked ? `${plural(item.picked, "item")} you ticked ${item.picked === 1 ? "gets" : "get"} this access from it` : "The access comes from it"}, even if you own what's inside.{" "}
+    {above.map((item) => <li key={item.file_id}><strong>A folder above:</strong> <DriveName id={item.file_id} name={item.name} />, owned by {item.owner ?? "someone else"}. {item.picked ? `${plural(item.picked, "item")} you ticked ${item.picked === 1 ? "gets" : "get"} this access from it` : "The access comes from it"}, even if you own what's inside.{" "}
       <span className="text-mid">Choosing a reason would change the whole folder: {plural(item.count, "item")}, not just what you ticked.</span></li>)}
     {inside.length > 0 && <li><strong>Inside what you ticked:</strong> {named(inside)}. {inside.length === 1 ? "It's" : "They're"} also shared separately from your folder.</li>}
     {ticked.length > 0 && <li><strong>Ticked by you:</strong> {named(ticked)}.</li>}</ul>;
 }
 
 /** Folders of other people that give the access being changed. Listed once each, because no run can change what they give. */
-function Held({ folders, who, preview, lowering, onMove }: { folders: Skipped[]; who: string[]; preview: boolean; lowering: boolean; onMove?: (folder: Skipped) => void }) {
+function Held({ folders, who, preview, lowering, onMove, onEnd }: { onEnd?: (ids: string[]) => void; folders: Skipped[]; who: string[]; preview: boolean; lowering: boolean; onMove?: (folder: Skipped) => void }) {
+  const hidden = folders.filter((item) => item.owned_by_me).map((item) => item.file_id);
   return <section className="mt-3 rounded-md bg-mid-bg p-3 text-mid"><p className="font-medium">{plural(folders.reduce((sum, item) => sum + item.count, 0), "item")} {preview ? "left out" : "were left out"}, because a folder above gives this access</p>
     <p className="mt-1 text-xs">Google passes a folder's sharing to everything in it, so it can't be {lowering ? "lowered" : "taken off"} on each file. Running this again won't change that.</p>
     <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto text-xs">{folders.map((item) => <li key={item.file_id} className="[overflow-wrap:anywhere]">
-      {item.owned_by_me ? <><strong>{item.name}</strong> is in a folder Google doesn't show you. Moving it to a folder of your own in Drive is the way out.</>
-        : <><strong>{item.name}</strong>, a folder owned by {item.owner ?? "someone else"} ({plural(item.count, "item")} inside).{" "}
+      {item.owned_by_me ? <><DriveName id={item.file_id} name={item.name} /> is in a folder Google doesn't show you. Moving it to a folder of your own is the way out.</>
+        : <><DriveName id={item.file_id} name={item.name} />, a folder owned by {item.owner ?? "someone else"} ({plural(item.count, "item")} inside).{" "}
           {item.owner && who.includes(item.owner) ? "Its owner is who you're changing, so the way out is to move your own files to a folder of yours."
             : `You can ask ${item.owner ?? "its owner"} to change the folder, or move your own files to a folder of yours.`}{" "}
           <a className="text-accent hover:underline" href={`https://drive.google.com/drive/folders/${encodeURIComponent(item.file_id)}`} target="_blank" rel="noreferrer">Open the folder in Drive</a>{onMove && <Button className="mt-1 text-ink" onClick={() => onMove(item)}>Move my files out of this folder</Button>}</>}</li>)}</ul>
+    {onEnd && hidden.length > 0 && <Button className="mt-2 text-ink" onClick={() => onEnd(hidden)}>{hidden.length === 1 ? "Move it to a folder of mine" : `Move these ${count(hidden.length)} to a folder of mine`}</Button>}
     <p className="mt-2 text-xs">Moving a file also ends the access of everyone else who only has it through that folder.</p></section>;
 }
 
@@ -111,11 +114,12 @@ function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: bo
   const { move } = place;
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
-    <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{place.name}</p>
+    <div className="min-w-0 flex-1"><p className="[overflow-wrap:anywhere]"><DriveName id={place.file_id} name={place.name} /></p>
       <p className="text-xs text-soft [overflow-wrap:anywhere]">From: {folderOf(place.path)}{move?.to && `. To: ${folderOf(move.to === "/" ? "/" : `${move.to}/`)}`}{move?.inside && !grouped && `. Keeps its folder, ${move.inside}`}</p>
       {move && <>
         {move.loses.length > 0 && <People label={preview ? "Loses access" : "Expected to lose access"} people={move.loses} few={few} />}
         {move.gains.length > 0 && <People label={preview ? "Gains access" : "Gained access"} people={move.gains} few={few} />}
+        {preview && move.ending && move.keeps.length > 0 && <p className="text-xs text-mid">Those below were added to the file itself, so moving it doesn't end their access. Remove them separately.</p>}
         {move.keeps.length > 0 && <People label={preview ? "Keeps access" : "Kept access"} people={move.keeps} few={few} />}
         {!move.known ? <p className="text-xs text-mid">Google doesn't show everyone who can open this.</p>
           : move.loses.length + move.gains.length + move.keeps.length === 0 && <p className="text-xs text-soft">Only you can open it, before and after.</p>}
@@ -129,7 +133,7 @@ function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: bo
 function Renaming({ place, preview, few }: { place: JobPlace; preview: boolean; few: boolean }) {
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
-    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p className="font-medium">{place.rename!.old} → {place.rename!.new}</p>
+    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p><DriveName id={place.file_id} name={`${place.rename!.old} → ${place.rename!.new}`} /></p>
       <p className="text-xs text-soft">{folderOf(place.path)}</p>
       {place.people && place.people.length > 0 && <People label="They'll see the new name too" people={place.people} few={few} />}
       {!preview && place.message && <p className="text-xs text-mid">{place.message}</p>}</div>
@@ -141,7 +145,7 @@ function Place({ place, preview, few, copying, leaving, adding }: { place: JobPl
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
     <div className="min-w-0 flex-1">
-      <p className="font-medium [overflow-wrap:anywhere]">{place.name}</p>
+      <p className="[overflow-wrap:anywhere]"><DriveName id={place.file_id} name={place.name} /></p>
       <p className="text-xs text-soft [overflow-wrap:anywhere]">{folderOf(place.path)}</p>
       <p className={`text-xs [overflow-wrap:anywhere] ${place.owned_by_me || copying ? "text-soft" : "text-mid"}`}>Owned by {place.owned_by_me ? "you" : place.owner_name ? `${place.owner_name} (${place.owner})` : place.owner ?? "a shared drive"}</p>
       {place.people && (place.people.length ? <People label={copying || leaving || adding ? "Shared with" : "Keeps access"} people={place.people} few={few} />
@@ -265,6 +269,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const moving = ["move", "gather", "file_group", "move_back"].includes(job?.action ?? request?.action ?? "");
   const renaming = ["rename", "rename_back"].includes(job?.action ?? request?.action ?? "");
   const special = copying || leaving || adding || both || abandoning || moving || renaming;  // Not a change to someone else's access.
+  const ending = Boolean(job?.places.some((place) => place.move?.ending));
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
@@ -273,11 +278,12 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const stillOpen = job && job.action === "remove" && !job.link ? job.places.filter((place) => place.people?.some((person) => person.type !== "user")).length : 0;
   const held = job?.skipped.filter((item) => item.reason === "held_above") ?? [];
   const same = job?.skipped.filter((item) => item.reason !== "held_above") ?? [];
+  const hiding = same.filter((item) => item.reason === "hidden_folder" || item.reason === "maybe_hidden").map((item) => item.file_id);
   // One line for each reason, however many files it stopped.
-  const problems = new Map<string, string[]>();
+  const problems = new Map<string, Map<string, string>>();
   for (const item of job?.problems ?? []) {
     const why = item.message ?? RESULT[item.status] ?? "";
-    problems.set(why, [...new Set([...(problems.get(why) ?? []), item.name])]);
+    problems.set(why, (problems.get(why) ?? new Map<string, string>()).set(item.file_id, item.name));
   }
   const leaves = job ? job.total - job.copy_count : 0;
   // Only asked when files were chosen, because it's an answer about those files.
@@ -331,7 +337,9 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
               : job.target.group ? <> to a new folder, <strong>{job.target.group}</strong>, inside your private <strong>{job.target.new}</strong> folder</> : <> to <strong>{job.target.new ?? job.target.name}</strong>{job.target.new && (job.action === "gather" ? ", a private folder in My Drive" : ", a new private folder in My Drive")}</>}.{" "}
               <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">A file takes on the sharing of the folder it's in. People who were added to the file itself keep it. Google doesn't always show which of the two it is, so
-              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && " You can move everything back from History."}{(job.action === "gather" || job.action === "file_group") && " A file can't go back to being in no folder, but you can move it on from here."}</p>
+              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && !ending && " You can move everything back from History."}{(job.action === "gather" || job.action === "file_group") && " A file can't go back to being in no folder, but you can move it on from here."}</p>
+            {ending && <p className="rounded-md bg-mid-bg p-3 text-mid">{job.total === 1 ? "This file comes" : "These files come"} out of a folder you can't see, and Drive Auditor can't put {job.total === 1 ? "it" : "them"} back there. People listed
+              under "Loses access" can't open {job.total === 1 ? "it" : "them"} afterwards, and Drive is asked again to make sure.</p>}
             {job.action === "file_group" && <p className="text-soft">File names stay as they are. Each file's name, dates and camera are saved on this Mac, and in its description in Drive if that's empty.</p>}</div>
           : preview && renaming && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has been renamed yet. This would rename <strong>{plural(job.total, "folder")}</strong> you own.{" "}
               <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
@@ -365,12 +373,16 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{[...problems].map(([why, files]) => <li key={why} className="[overflow-wrap:anywhere]">
-            <strong>{files.slice(0, 5).join(", ")}{files.length > 5 && ` and ${count(files.length - 5)} more`}</strong>: {why}</li>)}</ul></div>}
+            {[...files].map(([id, name], index) => <span key={id}>{index > 0 && ", "}<DriveName id={id} name={name} /></span>)}: {why}</li>)}</ul></div>}
         {held.length > 0 && <Held folders={held} who={job.who} preview={preview} lowering={Boolean(job.new_role)}
+          onEnd={task ? undefined : (ids) => setRequest({ action: "move", file_ids: ids, to_new: "Moved files", end_hidden: true })}
           onMove={task ? undefined : (folder) => setRequest({ action: "move", file_ids: [folder.file_id], to_new: newName(folder.name) })} />}
+        {preview && request?.action === "move" && !request.end_hidden && hiding.length > 0 && <div className="mt-3 rounded-md bg-mid-bg p-3 text-mid">
+          <p>{plural(hiding.length, "file")} may be in a folder you can't see, which lets other people in. Moving {hiding.length === 1 ? "it" : "them"} to a folder of yours ends that access.</p>
+          <Button className="mt-2 text-ink" onClick={() => setRequest({ ...request, file_ids: hiding, end_hidden: true })}>Show who would lose access</Button></div>}
         {same.length > 0 && <div className="mt-3"><p className="font-medium">{plural(same.length, "place")} {preview ? "would stay" : "stayed"} the same</p>
           <ul className="mt-1 max-h-40 space-y-1.5 overflow-y-auto text-xs">{same.map((item) => <li key={`${item.file_id} ${item.reason}`}
-            className="[overflow-wrap:anywhere]"><span className="font-medium">{item.name}</span>{item.count > 1 && ` (${plural(item.count, "item")})`}
+            className="[overflow-wrap:anywhere]"><DriveName id={item.file_id} name={item.name} />{item.count > 1 && ` (${plural(item.count, "item")})`}
             <span className="block text-soft">{whyNot(item)}</span></li>)}</ul></div>}
         {preview && job.total > 0 && !ready && <Setup profile={profile} onAllow={onAllow} />}
         {!preview && !task && (copying || both && job.copy_count > 0) && job.succeeded > 0 && <p className="mt-3 rounded-md bg-tint p-3">Your copies are in My Drive, in the folder <strong>{job.archive}</strong>.
@@ -385,7 +397,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           : preview && job.total > 0 ? <><Button onClick={onClose}>Cancel</Button>
             <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
               {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : renaming ? `Rename ${plural(job.total, "folder")}` : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
-          : <>{job?.action === "move" && !preview && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
+          : <>{job?.action === "move" && !preview && !ending && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
             {job?.action === "rename" && !preview && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "rename_back", undo_job: job.id })}>Change names back…</Button>}
             <Button onClick={onClose}>Close</Button></>}
       </div>

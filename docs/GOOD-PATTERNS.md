@@ -187,6 +187,13 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 **In the tool:** **See suggested names**, at the top of **Folders**.  
 **Watch out:** an app that saves into a folder may look for it by name. Check the app, or leave that folder alone.
 
+### P27. If you can't remove someone, move the file
+
+**Do:** move your own file to a folder of yours when Google won't take someone off it.  
+**Why:** the access can come from a folder you can't see. Only leaving that folder ends it.  
+**In the tool:** the preview says so, and offers **Move it to a folder of mine**. It checks in Drive afterwards.  
+**Watch out:** other people who still need the file lose it too. Look at "Loses access" first.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

@@ -37,6 +37,7 @@ class Plan(BaseModel):
     skip_owners: list[str] = Field(default=[], max_length=200)
     to_folder: str | None = Field(default=None, max_length=200)
     to_new: str | None = Field(default=None, max_length=100)
+    end_hidden: bool = False
     undo_job: str | None = Field(default=None, max_length=40)
     names: dict[str, Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=500)
     others_reason: Literal["personal", "family", "direct"] | None = None
@@ -53,6 +54,13 @@ def plan(body: Plan, slug: Slug, request: Request) -> dict[str, Any]:
         raise sync.Locked("A sync is running.")  # It holds the database to the end, and what it finds could change the preview.
     with writer(slug, locked=False) as conn:
         wanted = remediation.Request(**body.model_dump())
+        if wanted.action == "move" and wanted.end_hidden:
+            if len(wanted.file_ids or []) > remediation.LOOK_MOVES:
+                raise JobError(f"Choose up to {remediation.LOOK_MOVES} files at a time, because Drive is asked about each one first.")
+            try:
+                tasks.look(slug, [], wanted.file_ids)
+            except (ReauthRequired, auth.AuthError) as exc:
+                raise JobError("Sign in to Google again first. Drive has to be asked who can open these files.") from exc
         job_id = remediation.plan(conn, wanted)
         unsure = remediation.unsure_places(conn, job_id)
         if unsure:

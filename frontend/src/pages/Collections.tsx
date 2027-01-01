@@ -1,3 +1,4 @@
+import { DriveName } from "../components/SavedCopy";
 import { ArrowLeft, Undo2, Users } from "lucide-react";
 import { useState } from "react";
 import { api, type Collection, type CollectionDetail } from "../api/client";
@@ -20,7 +21,7 @@ function ByHand({ id, title, items }: { id: number; title: string; items: Collec
   return <details className="mt-4"><summary className="w-fit cursor-pointer text-soft hover:text-ink">{title} ({count(items.length)})</summary>
     <Card className="mt-2 max-h-80 overflow-y-auto"><ul>{items.map((item) => <li key={item.id}
       className="flex items-center gap-4 border-b border-line px-4 py-2 last:border-0">
-      <div className="min-w-0 flex-1"><p className="truncate">{item.name}</p><p className="truncate text-xs text-soft">{folderOf(item.path)}</p></div>
+      <div className="min-w-0 flex-1"><p className="truncate"><DriveName id={item.id} name={item.name} className="" /></p><p className="truncate text-xs text-soft">{folderOf(item.path)}</p></div>
       <Button kind="quiet" onClick={() => change(`/collections/${id}/items`, "POST", { ids: [item.id], state: "automatic" },
         `Undone for "${item.name}".`)}><Undo2 size={14} />Undo</Button></li>)}</ul></Card></details>;
 }

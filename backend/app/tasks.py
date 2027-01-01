@@ -118,14 +118,18 @@ def refresh_file(slug: str, file_id: str) -> None:
             auth.save_credentials(slug, credentials)
 
 
-def look(slug: str, places: list[tuple[str, str]]) -> bool:
-    """For a preview, ask Drive whether access really starts at these places. Reads only."""
+def look(slug: str, places: list[tuple[str, str]], everyone_on: list[str] | None = None) -> bool:
+    """For a preview, ask Drive whether access really starts at these places, or about everyone on some files. Reads only."""
     settings = config.load_settings()
     credentials = auth.load_credentials(slug)
     token_before = credentials.token
     conn = db.connect(config.db_path(slug))
     try:
-        return remediation.look(conn, DriveClient(credentials, settings.read_requests_per_second), places)
+        client = DriveClient(credentials, settings.read_requests_per_second)
+        if everyone_on is not None:
+            remediation.look_at_people(conn, client, everyone_on)
+            return True
+        return remediation.look(conn, client, places)
     finally:
         conn.close()
         if credentials.token != token_before:

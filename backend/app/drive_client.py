@@ -140,7 +140,7 @@ class DriveClient:
     def move_details(self, file_id: str) -> dict[str, Any]:
         """Where an item is and whether it can move. `trashed` is also true for anything inside a folder in the trash."""
         return self._execute(self._service.files().get(
-            fileId=file_id, supportsAllDrives=True, fields="mimeType,ownedByMe,trashed,driveId,parents,capabilities(canMoveItemWithinDrive)"))
+            fileId=file_id, supportsAllDrives=True, fields="mimeType,ownedByMe,trashed,driveId,parents,modifiedTime,capabilities(canMoveItemWithinDrive)"))
 
     def list_permissions(self, file_id: str, patient: bool = True) -> list[dict[str, Any]]:
         """Who can open an item right now. Without patience it asks once, for when somebody is waiting for a page."""
@@ -208,6 +208,11 @@ class DriveChanger(DriveClient):
         """Put an item in another folder. Asking twice is harmless."""
         self._change(self._service.files().update(
             fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {})))
+
+    def keep_date(self, file_id: str, modified: str) -> str:
+        """Put back the changed date an item had, and return the one Google shows afterwards."""
+        return str(self._change(self._service.files().update(
+            fileId=file_id, supportsAllDrives=True, body={"modifiedTime": modified}, fields="id,modifiedTime"))["modifiedTime"])
 
     def rename(self, file_id: str, name: str) -> None:
         """Asking twice is harmless. Links keep working, because they use the id."""

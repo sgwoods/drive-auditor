@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import moves, remediation
+from app import moves, remediation, sync
 from app.drive_client import DriveChanger, DriveError
 from app.config import Settings
 from app.remediation import JobError, Request
@@ -255,3 +255,83 @@ def test_the_real_client_asks_google_to_move_one_item():
     client.move_item("draft", "home", None)
     (method, first), (_, second) = google.asked
     assert method == "PATCH" and "addParents=home" in first and "removeParents=lees" in first and "removeParents" not in second
+
+
+# Files in a folder that isn't shown
+
+@pytest.fixture
+def hidden(drive, conn):  # noqa: F811
+    """Two files of mine in a folder of Lee's that Google doesn't show. Kim was also added to one of them."""
+    drive.add("unseen", SAM, parent=None, owner=LEE, folder=True)
+    drive.add("report", parent="unseen")
+    drive.add("minutes", KIM, parent="unseen")
+    drive.add("letter", KIM, parent=None)
+    full(conn, client=drive)
+    conn.execute("DELETE FROM file_parents WHERE file_id IN ('report', 'minutes')")
+    conn.execute("DELETE FROM files WHERE id = 'unseen'")
+    for name in ("report", "minutes"):  # From here on Drive doesn't name the folder either, but still passes its sharing on.
+        real = drive.move_details
+        drive.move_details = lambda file_id, name=name, real=real: {**real(file_id), **({"parents": []} if file_id == name and drive.items[name]["parent"] == "unseen" else {})}
+    move = drive.move_item
+    drive.move_item = lambda file_id, to, old: move(file_id, to, "unseen" if file_id in ("report", "minutes") else old)
+    sync.rebuild_paths(conn, "root")
+    sync.rebuild_sources(conn)
+    return conn
+
+
+def ending(conn, drive, *ids):  # noqa: F811
+    remediation.look_at_people(conn, drive, list(ids))
+    job = remediation.plan(conn, Request("move", file_ids=list(ids), to_new="Mine", end_hidden=True))
+    return job, remediation.describe(conn, remediation.get_job(conn, job))
+
+
+def test_moving_ends_access_from_an_unseen_folder(hidden, drive):
+    job, shown = ending(hidden, drive, "report", "minutes", "letter")
+    places = {place["file_id"]: place["move"] for place in shown["places"]}
+    assert {one["email"] for one in places["report"]["loses"]} == {SAM["emailAddress"], LEE} and places["report"]["ending"]
+    assert [one["email"] for one in places["minutes"]["keeps"]] == [KIM["emailAddress"]]
+    assert [(one["file_id"], one["reason"]) for one in shown["skipped"]] == [("letter", "added_directly")]
+    run(hidden, drive, job)
+    assert [entry["role"] for entry in drive.access("report")] == ["owner"]
+    assert "is gone" in items(hidden, job)["report"]["error_message"]
+
+
+def test_access_that_survives_is_reported(hidden, drive):
+    job, _ = ending(hidden, drive, "report")
+    move = drive.move_item
+
+    def sticky(file_id, to, old):
+        move(file_id, to, old)
+        drive.direct[file_id][SAM["id"]] = SAM
+    drive.move_item = sticky
+    run(hidden, drive, job)
+    problems = remediation.describe(hidden, remediation.get_job(hidden, job))["problems"]
+    assert [one["file_id"] for one in problems] == ["report"] and "can still open this" in problems[0]["message"]
+
+
+def test_someone_the_preview_did_not_show_stops_it(hidden, drive):
+    job, _ = ending(hidden, drive, "report")
+    drive.direct["report"][KIM["id"]] = KIM
+    run(hidden, drive, job)
+    assert items(hidden, job)["report"]["status"] == "skipped" and drive.items["report"]["parent"] == "unseen" and drive.made == {}
+
+
+def test_without_an_answer_there_is_no_preview(hidden, drive):
+    drive.errors["read", "report"] = DriveError("Drive could not be reached.")
+    with pytest.raises(JobError):
+        ending(hidden, drive, "report")
+
+
+# The changed date
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_move_keeps_the_changed_date(synced, drive, refused):
+    drive.redated = {"lost"}
+    drive.items["lost"]["extra"]["mimeType"] = "application/vnd.google-apps.document"
+    if refused:
+        drive.errors["keep_date", "lost"] = DriveError("no", 403, {"x"})
+    job = remediation.plan(synced, Request("gather"))
+    run(synced, drive, job)
+    found = items(synced, job)["lost"]
+    assert found["status"] == "succeeded" and (drive.items["lost"]["modified"][:4] == "2026") == refused
+    assert (found["error_message"] or "").count("It was 2018-07-01") == refused
