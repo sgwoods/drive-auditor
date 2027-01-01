@@ -1510,3 +1510,53 @@ def test_a_refusal_is_checked_before_it_is_reported(synced, drive):
     run(synced, drive, job)
     found = items(synced, job)["letter"]
     assert found["status"] == "succeeded" and "second look" in found["error_message"]
+
+
+def previewed(conn, drive, request):  # noqa: F811
+    """What the page does: plan, ask Drive about doubtful places, and plan again if something was different."""
+    job = remediation.plan(conn, request)
+    places = remediation.unsure_places(conn, job)
+    return items(conn, remediation.plan(conn, request) if remediation.look(conn, drive, places) else job)
+
+
+@pytest.mark.parametrize("new_role", [None, "reader"])
+def test_access_that_lagged_behind_its_folder_is_offered_again(conn, drive, new_role):  # noqa: F811
+    drive.add("box", SAM, folder=True)
+    drive.add("note", parent="box")
+    full(conn, client=drive)
+    request = Request("change_role" if new_role else "remove", new_role=new_role, emails=[SAM["emailAddress"]], file_ids=["box"])
+    drive.freeze("note", 99)
+    job = remediation.plan(conn, request)
+    run(conn, drive, job)
+    assert statuses(conn, job) == {"box": "succeeded", "note": "failed"}
+    assert conn.execute("SELECT inherited FROM permissions WHERE file_id = 'note' AND permission_id = ?", (SAM["id"],)).fetchone()[0] == 0
+    drive.lag.clear()
+    again = Request(request.action, new_role=new_role, emails=request.emails, file_ids=["note"])
+    if new_role:  # The folder still has Sam on it, so Drive is asked. It has caught up, and the list follows it.
+        with pytest.raises(JobError, match="nothing to change"):
+            previewed(conn, drive, again)
+    else:  # Offered, and the run finds it done.
+        assert previewed(conn, drive, again)["note"]["action"] == "delete_permission"
+        job = conn.execute("SELECT id FROM jobs WHERE status = 'dry_run' ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        run(conn, drive, job)
+        assert items(conn, job)["note"]["error_message"] == "Already done before this ran."
+
+
+def test_a_mark_that_is_out_of_date_is_cleared(loose, drive):
+    request = Request("remove", emails=[SAM["emailAddress"]], file_ids=["report"])
+    assert previewed(loose, drive, request)["report"]["skip_reason"] == "held_above"
+    drive.items["report"]["parent"] = None  # Moved in Drive, and then Sam was added to the file itself.
+    drive.direct["report"][SAM["id"]] = dict(SAM)
+    assert previewed(loose, drive, request)["report"]["action"] == "delete_permission"
+
+
+def test_old_marks_beyond_what_a_preview_asks_do_not_hide_anything(loose, drive, monkeypatch):
+    loose.execute("UPDATE permissions SET inherited = 1 WHERE file_id = 'report'")
+    monkeypatch.setattr(remediation, "LOOK", 0)
+    assert previewed(loose, drive, Request("remove", emails=[SAM["emailAddress"]], file_ids=["report"]))["report"]["action"] == "delete_permission"
+
+
+def test_offline_the_mark_stays(loose, drive):
+    loose.execute("UPDATE permissions SET inherited = 1 WHERE file_id = 'report'")
+    drive.errors["read", "report"] = DriveError("Drive could not be reached.")
+    assert previewed(loose, drive, Request("remove", emails=[SAM["emailAddress"]], file_ids=["report"]))["report"]["skip_reason"] == "held_above"

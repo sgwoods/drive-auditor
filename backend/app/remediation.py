@@ -256,29 +256,51 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
 
 
 def unsure_places(conn: sqlite3.Connection, job_id: str) -> list[tuple[str, str]]:
-    """The (item, permission) places of a dry run where the last sync can't tell whether the access really starts there."""
-    rows = conn.execute("SELECT p.* FROM job_items i JOIN permissions p ON p.file_id = i.file_id AND p.permission_id = i.permission_id"
-                        " WHERE i.job_id = ? AND i.action IN ('delete_permission', 'update_permission') ORDER BY i.depth, i.id", (job_id,)).fetchall()
+    """The (item, permission) places of a dry run where the local lists can't tell whether the access really starts there.
+
+    That includes what was left out because of a folder nobody can name. Such a mark can be out of date, so it is asked about each time.
+    """
+    rows = conn.execute("SELECT p.*, i.action = 'skip' AS left_out FROM job_items i JOIN permissions p ON p.file_id = i.file_id AND p.permission_id = i.permission_id"
+                        " WHERE i.job_id = ? AND (i.action IN ('delete_permission', 'update_permission')"
+                        " OR i.skip_reason = 'held_above' AND i.origin_id = i.file_id) ORDER BY i.depth, i.id", (job_id,)).fetchall()
     if not rows:
         return []
     folders, root = held.Folders(conn), conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0]
-    return [(row["file_id"], row["permission_id"]) for row in rows if folders.unsure(row, root)][:LOOK]
+    return [(row["file_id"], row["permission_id"]) for row in rows if row["left_out"] or folders.unsure(row, root)]
 
 
 def look(conn: sqlite3.Connection, client: Any, places: list[tuple[str, str]]) -> bool:
-    """Ask Drive whether the access at these places comes from a folder above, and remember it. Only reads. Returns whether any does."""
-    found = []
-    for file_id, permission_id in places:
+    """Ask Drive whether the access at these places comes from a folder above, and save what it says now. Returns whether anything was different."""
+    answers = []
+    for file_id, permission_id in places[:LOOK]:
         try:
-            live = _find(client.list_permissions(file_id, patient=False), permission_id)
+            answers.append((file_id, permission_id, _find(client.list_permissions(file_id, patient=False), permission_id)))
         except DriveError as exc:
             if exc.status in (403, 404) and not exc.reasons & STOPS_THE_JOB:
                 continue
-            break  # Drive can't be reached just now. The preview still shows what the last sync knew.
-        if live and _only_inherited(live):
-            found.append((file_id, permission_id))
-    conn.executemany("UPDATE permissions SET inherited = 1 WHERE file_id = ? AND permission_id = ?", found)
-    return bool(found)
+            break  # Drive can't be reached just now. The preview still shows what is known here.
+    else:
+        # Nobody asked about the rest, so nothing is left out because of an old mark. The run looks at each one in Drive.
+        answers += [(*place, {}) for place in places[LOOK:]]
+    with sync.exclusive(conn):
+        changed = [_save_live(conn, *answer) for answer in answers]
+        if any(changed):
+            sync.rebuild_sources(conn)
+    return any(changed)
+
+
+def _save_live(conn: sqlite3.Connection, file_id: str, permission_id: str, live: dict[str, Any] | None) -> bool:
+    """Make the local copy of one person's access match what Drive just said. An empty answer only clears the mark. Returns whether it was different."""
+    row = conn.execute("SELECT role, inherited FROM permissions WHERE file_id = ? AND permission_id = ?", (file_id, permission_id)).fetchone()
+    if row is None:
+        return False
+    if live is None:
+        _remember_name(conn, file_id, permission_id)
+        conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id = ?", (file_id, permission_id))
+        return True
+    now = (live.get("role", row["role"]), int(bool(live) and _only_inherited(live)))
+    conn.execute("UPDATE permissions SET role = ?, inherited = ? WHERE file_id = ? AND permission_id = ?", (*now, file_id, permission_id))
+    return now != (row["role"], row["inherited"])
 
 
 def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -> None:
@@ -291,11 +313,8 @@ def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -
                 continue
             raise JobError("Drive couldn't be asked who can open these files. Check your connection, then try again.") from exc
         with sync.exclusive(conn):
-            for permission in permissions:
-                conn.execute("UPDATE permissions SET inherited = ?, role = ? WHERE file_id = ? AND permission_id = ?",
-                             (_only_inherited(permission), permission["role"], file_id, permission["id"]))
-            conn.execute("DELETE FROM permissions WHERE file_id = ? AND permission_id NOT IN (SELECT value FROM json_each(?))",
-                         (file_id, json.dumps([permission["id"] for permission in permissions])))
+            for (permission_id,) in conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND role != 'owner'", (file_id,)).fetchall():
+                _save_live(conn, file_id, permission_id, _find(permissions, permission_id))
 
 
 def _plan_copies(conn: sqlite3.Connection, request: Request) -> str:
@@ -556,8 +575,7 @@ def _finish(conn: sqlite3.Connection, item: sqlite3.Row, status: str, message: s
             conn.execute("UPDATE files SET shared = EXISTS (SELECT 1 FROM permissions WHERE file_id = files.id"
                          " AND role != 'owner') WHERE id = ? AND owned_by_me = 1", key[:1])
         elif live.get("role"):
-            conn.execute("UPDATE permissions SET role = ?, inherited = CASE WHEN ? THEN 1 ELSE inherited END WHERE file_id = ? AND permission_id = ?",
-                         (live["role"], _only_inherited(live), *key))  # So the next preview knows it can't be changed here.
+            conn.execute("UPDATE permissions SET role = ? WHERE file_id = ? AND permission_id = ?", (live["role"], *key))
 
 
 def _find(permissions: list[dict[str, Any]], permission_id: str) -> dict[str, Any] | None:
@@ -740,6 +758,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
                 return True
             if item["action"] != "check" and not _changing_above(conn, item):
                 _finish(conn, item, "failed", HIDDEN, live)
+                _save_live(conn, item["file_id"], item["permission_id"], live)  # So the next preview knows.
                 return True
             if not last:
                 conn.execute("UPDATE job_items SET status = 'pending' WHERE id = ?", (item["id"],))
