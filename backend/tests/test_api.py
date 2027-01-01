@@ -8,7 +8,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, config, db, deps, lookup, main, search, sync, tasks
+from app import auth, config, db, deps, lookup, main, remediation, search, sync, tasks
 from app.access import COOKIE, Access
 from app.drive_client import ReauthRequired
 from test_sync import (ANYONE, ME, NOW, OWNER, FakeCredentials, FakeDrive, change, home, item,  # noqa: F401
@@ -1111,3 +1111,16 @@ def test_a_preview_asks_drive_when_the_sync_cannot_tell_where_access_starts(api,
     drive.permissions["loose"] = [OWNER, {**user("sam@partner.example", "writer"), "permissionDetails": [{"role": "writer", "inherited": True}]}]
     shown = api.post("/api/jobs/plan", json={"action": "remove", "emails": ["sam@partner.example"], "file_ids": ["loose"]}).json()
     assert shown["total"] == 0 and [one["reason"] for one in shown["skipped"]] == ["held_above"]
+
+
+def test_a_group_asks_drive_only_about_files_others_can_open(api, drive, monkeypatch):
+    drive.files += [item("loose", "Loose", parent=None, permissions=(OWNER, user("sam@partner.example", "writer"))), item("alone", "Alone", parent=None, permissions=(OWNER,))]
+    finish(api, api.post("/api/sync/full").json()["sync_id"])
+    drive.permissions["loose"] = [OWNER, {**user("sam@partner.example", "writer"), "permissionDetails": [{"role": "writer", "inherited": True}]}]
+    body = {"action": "file_group", "file_ids": ["loose", "alone"], "to_new": "2018-07-01 Club"}
+    assert [one["reason"] for one in api.post("/api/jobs/plan", json=body).json()["skipped"]] == ["maybe_hidden"]
+    monkeypatch.setattr(remediation, "LOOK_MOVES", 1)
+    shown = api.post("/api/jobs/plan", json={**body, "end_hidden": True}).json()
+    assert shown["total"] == 2 and {place["file_id"]: bool(place["move"].get("ending")) for place in shown["places"]} == {"loose": True, "alone": False}
+    monkeypatch.setattr(remediation, "LOOK_MOVES", 0)
+    assert "others can open" in str(api.post("/api/jobs/plan", json={**body, "end_hidden": True}).json()).replace("other people", "others")

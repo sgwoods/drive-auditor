@@ -37,6 +37,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `plans.py` | Ready-made plans, their steps, and how far each one is |
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original, or a whole folder, once every copy is confirmed. Run by `remediation.py` |
+| `dates.py` | Keeping the modified date of each item when its sharing changes or it moves |
 | `moves.py` | Moving your own files: which can go, who gains, keeps and loses access, the private folders made for them, and moving back. Run by `remediation.py` |
 | `batches.py` | Suggested groups for files in no folder, from when they were added and taken. Reads only the local database |
 | `folder_names.py` | Better names for folders with general ones, and renaming them. The renaming is run by `remediation.py` |
@@ -79,6 +80,7 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 | `asks`, `ask_items` | Requests you made or were given, and what was answered |
 | `job_moves` | Where each moved file was, and where it went |
+| `kept_dates` | The modified date each item had before a sharing change, and whether it was put back |
 | `job_renames` | The old and new name of each renamed folder |
 | `loose_skipped`, `name_skipped` | Suggested groups and folder names you skipped |
 | `filed` | The name, dates, camera and folder of each file filed in a suggested group |

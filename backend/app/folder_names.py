@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from . import collections, copies, search
+from . import collections, copies, moves, search
 from .drive_client import DriveError
 from .filing import moment, taken_day
 
@@ -140,7 +140,7 @@ Choice = tuple[sqlite3.Row, str, str | None]  # A folder, its new name, and why 
 def choose(conn: sqlite3.Connection, wanted: dict[str, str]) -> list[Choice]:
     rows = conn.execute("SELECT * FROM files WHERE id IN (SELECT value FROM json_each(?)) AND is_folder = 1 AND trashed = 0 ORDER BY depth, full_path", (json.dumps(list(wanted)),)).fetchall()
     return [(row, wanted[row["id"]].strip(), "in_shared_drive" if row["drive_id"] else "not_yours_name" if not row["owned_by_me"]
-             else "same_name" if row["name"] == wanted[row["id"]].strip() else None) for row in rows]
+             else "outside_my_drive" if moves.outside(row) else "same_name" if row["name"] == wanted[row["id"]].strip() else None) for row in rows]
 
 
 def undo(conn: sqlite3.Connection, job_id: str) -> list[Choice]:

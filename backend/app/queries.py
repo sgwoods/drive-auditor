@@ -15,7 +15,8 @@ SECTIONS = {
     "root": ("My Drive", "f.depth = 1 AND f.full_path LIKE '/%'"),
     "~shared": ("Shared with me", "f.depth = 1 AND f.full_path LIKE '[Shared with Me]/%'"),
     "~drives": ("Shared drives", "f.depth = 1 AND f.full_path LIKE '[Shared Drive]/%'"),
-    "~orphaned": ("Not in any folder Drive Auditor can see", "f.depth = 1 AND f.full_path LIKE '[Orphaned]/%'"),
+    "~orphaned": ("Not in any folder Drive Auditor can see", "f.depth = 1 AND f.is_folder = 0 AND f.full_path LIKE '[Orphaned]/%'"),
+    "~outside": ("Computers and other folders outside My Drive", "f.depth = 1 AND f.is_folder = 1 AND f.full_path LIKE '[Orphaned]/%'"),
 }
 SORTS = {
     "name": "fold(f.name)", "risk": "f.risk_score", "modified": "f.modified_time",

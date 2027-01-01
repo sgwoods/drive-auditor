@@ -117,6 +117,7 @@ export interface ChangeRequest {
   to_new?: string;
   /** With `move`: also files that may be in a folder you can't see, to end the access that folder gives. */
   end_hidden?: boolean;
+  any_date?: boolean;
   /** With `rename`: the new name for each folder. */
   names?: Record<string, string>;
   /** With `move_back` and `rename_back`: the run to put back. */
@@ -205,6 +206,7 @@ export interface Job extends JobSummary {
   /** Files in folders you'd come off: other people's without a copy, and your own. */
   inside: number;
   mine_inside: number;
+  /** The same change for what was left alone because its modified date couldn't be read first. */ undated: ChangeRequest | null;
   archive: string;
   problems: { file_id: string; name: string; path: string; status: string; message: string | null }[];
   last_sync_at: string | null;

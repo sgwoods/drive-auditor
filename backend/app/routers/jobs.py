@@ -13,7 +13,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import auth, backup, remediation, secret_store, sync, tasks
+from .. import auth, backup, moves, remediation, secret_store, sync, tasks
 from ..deps import Reader, Slug, writer
 from ..drive_client import DriveError, ReauthRequired
 from ..remediation import JobError
@@ -38,6 +38,7 @@ class Plan(BaseModel):
     to_folder: str | None = Field(default=None, max_length=200)
     to_new: str | None = Field(default=None, max_length=100)
     end_hidden: bool = False
+    any_date: bool = False
     undo_job: str | None = Field(default=None, max_length=40)
     names: dict[str, Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=500)
     others_reason: Literal["personal", "family", "direct"] | None = None
@@ -54,11 +55,14 @@ def plan(body: Plan, slug: Slug, request: Request) -> dict[str, Any]:
         raise sync.Locked("A sync is running.")  # It holds the database to the end, and what it finds could change the preview.
     with writer(slug, locked=False) as conn:
         wanted = remediation.Request(**body.model_dump())
-        if wanted.action == "move" and wanted.end_hidden:
-            if len(wanted.file_ids or []) > remediation.LOOK_MOVES:
-                raise JobError(f"Choose up to {remediation.LOOK_MOVES} files at a time, because Drive is asked about each one first.")
+        if wanted.action in ("move", "file_group") and wanted.end_hidden:
+            ask = wanted.file_ids or []
+            if wanted.action == "file_group":
+                ask = moves.maybe_hidden(conn, ask)  # The others stay put unless nobody else can open them.
+            if len(ask) > remediation.LOOK_MOVES:
+                raise JobError(f"Choose up to {remediation.LOOK_MOVES} files that other people can open at a time, because Drive is asked about each one first.")
             try:
-                tasks.look(slug, [], wanted.file_ids)
+                tasks.look(slug, [], ask)
             except (ReauthRequired, auth.AuthError) as exc:
                 raise JobError("Sign in to Google again first. Drive has to be asked who can open these files.") from exc
         job_id = remediation.plan(conn, wanted)

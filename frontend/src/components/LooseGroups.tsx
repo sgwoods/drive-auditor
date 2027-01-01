@@ -8,6 +8,7 @@ import { Preview } from "./Preview";
 import { Button, Card } from "./ui";
 
 const AT_ONCE = 5;
+const ASKED = 200; // Drive is asked about each file others can open before its preview.
 const day = (value: string) => date(`${value}T12:00`);
 
 /** Why these are together, and where the date in the name comes from. */
@@ -19,18 +20,20 @@ function why({ why: reason, dated_by, day: on, files }: LooseGroup): string {
   return `Added to Drive together, and ${undated ? `${count(files.length - undated)} of them ` : ""}${taken}.${undated ? " The rest have no photo date." : ""}`;
 }
 
-/** Files that other people can open, which have to be closed before they can move. */
-function Shared({ files }: { files: LooseFile[] }) {
+/** Files that other people can open. They stay unless the owner files them anyway, which ends access from a folder nobody can see. */
+function Shared({ files, onFile }: { files: LooseFile[]; /** Nothing while the group has no name. */ onFile?: (ids: string[]) => void }) {
   const { propose } = useShared();
   const linked = files.filter((file) => file.people.some((one) => one.type === "anyone"));
   const named = files.filter((file) => file.people.some((one) => one.email));
   const emails = [...new Set(named.flatMap((file) => file.people.flatMap((one) => one.email ? [one.email] : [])))];
   const people = [...new Map(files.flatMap((file) => file.people).map((one) => [who(one), one.name ?? who(one)])).values()];
   const ids = (from: LooseFile[]) => from.map((file) => file.id);
-  return <div className="mt-3 rounded-md bg-mid-bg p-3 text-mid"><p className="[overflow-wrap:anywhere]">{plural(files.length, "file")} can't be moved yet, because {people.length
+  const known = files.filter((file) => file.people.length).slice(0, ASKED);
+  return <div className="mt-3 rounded-md bg-mid-bg p-3 text-mid"><p className="[overflow-wrap:anywhere]">{plural(files.length, "file")} {files.length === 1 ? "stays" : "stay"} for now, because {people.length
     ? <>other people can open {files.length === 1 ? "it" : "them"}: {people.slice(0, 4).join(", ")}{people.length > 4 && ` and ${count(people.length - 4)} more`}</> : `Google doesn't show who can open ${files.length === 1 ? "it" : "them"}`}.
-    {people.length > 0 && ` ${files.length === 1 ? "It" : "They"} may be in a folder of someone else's that you can't see. If you don't need to share ${files.length === 1 ? "it" : "them"} any more, remove that access first.`}</p>
+    {people.length > 0 && ` ${files.length === 1 ? "It" : "They"} may be in a folder of someone else's that you can't see. Filing ${files.length === 1 ? "it" : "them"} ends the access that folder gives. The preview asks Drive first, and names who would lose access.`}</p>
     {people.length > 0 && <div className="mt-2 flex flex-wrap gap-2 text-ink">
+      <Button disabled={!onFile} onClick={() => onFile?.(ids(known))}>File {known.length < files.length ? `${count(known.length)} of them` : files.length === 1 ? "it" : `these ${count(files.length)}`} anyway…</Button>
       {linked.length > 0 && <Button onClick={() => propose({ action: "remove", link: true, file_ids: ids(linked) })}>Turn off the link on {plural(linked.length, "file")}…</Button>}
       {emails.length > 0 && <Button onClick={() => propose({ action: "remove", emails, file_ids: ids(named) })}>Remove {plural(emails.length, "person", "people")}…</Button>}</div>}</div>;
 }
@@ -39,15 +42,20 @@ function GroupCard({ group, skipped }: { group: LooseGroup; skipped: boolean }) 
   const { propose, openFile, account } = useShared();
   const change = useChange();
   const [name, setName] = useState(`${group.day} ${group.words}`.trim());
-  const [left, setLeft] = useState<Set<string>>(new Set());
+  const [left, setLeft] = useState(() => new Set(group.files.filter((file) => file.stays).map((file) => file.id)));
   const [listed, setListed] = useState(false), [pictures, setPictures] = useState(false);
-  const free = group.files.filter((file) => !file.stays), stays = group.files.filter((file) => file.stays);
-  const chosen = free.filter((file) => !left.has(file.id));
+  const stays = group.files.filter((file) => file.stays);
+  const chosen = group.files.filter((file) => !left.has(file.id));
+  const held = stays.filter((file) => left.has(file.id));
+  const file = (without: Set<string>) => {
+    const going = group.files.filter((one) => !without.has(one.id));
+    propose({ action: "file_group", file_ids: going.map((one) => one.id), to_new: name.trim(), ...(going.some((one) => one.stays) ? { end_hidden: true } : {}) });
+  };
   const twins = group.files.filter((file) => file.twin).length;
   const first = group.files[0]!.name, last = group.files.at(-1)!.name;
   const shown = group.files.filter((file) => previewUrl(file, account)).slice(0, 3);
   const label = `folder-${group.id}`;
-  return <li className="border-b border-line p-4 last:border-0">
+  return <li><Card className="p-4">
     <p className="font-medium [overflow-wrap:anywhere]">{plural(group.files.length, "file")}: {first} to {last}{group.size > 0 && <span className="font-normal text-soft"> ({size(group.size)})</span>}</p>
     <p className="text-soft">{why(group)}</p>
     {twins > 0 && <p className="text-mid">{twins === group.files.length ? "All of these have" : twins === 1 ? "1 of these has" : `${count(twins)} of these have`} a likely twin, with the same name and size, in a folder already. Open the list to see where.</p>}
@@ -56,20 +64,24 @@ function GroupCard({ group, skipped }: { group: LooseGroup; skipped: boolean }) 
       {shown.length > 0 && <Button kind="quiet" aria-expanded={pictures} onClick={() => setPictures(!pictures)}>{pictures ? "Hide previews" : `Show ${plural(shown.length, "preview")}`}</Button>}</div>
     {pictures && <div className="mt-2 grid gap-2 sm:grid-cols-3">{shown.map((file) => <Preview key={file.id} file={file} className="h-40" />)}</div>}
     {listed && <ul className="mt-2 max-h-72 overflow-y-auto rounded-md border border-line">{group.files.map((file) => <li key={file.id} className="flex items-start gap-2 border-b border-line px-3 py-1.5 last:border-0">
-      <input type="checkbox" className="mt-1" aria-label={`Include ${file.name}`} disabled={file.stays || skipped} checked={!file.stays && !left.has(file.id)}
+      <input type="checkbox" className="mt-1" aria-label={`Include ${file.name}`} disabled={skipped || (file.stays && !file.people.length)} checked={!left.has(file.id)}
         onChange={() => setLeft((now) => { const next = new Set(now); if (!next.delete(file.id)) next.add(file.id); return next; })} />
       <span className="mt-0.5"><FileIcon mime={file.mime_type} /></span>
       <div className="min-w-0 flex-1"><button type="button" className="text-left hover:underline [overflow-wrap:anywhere]" onClick={() => openFile(file.id)}>{file.name}</button>
         <p className="text-xs text-soft [overflow-wrap:anywhere]">{file.taken ? `Taken ${day(file.taken)}` : `Added ${date(file.created)}`}{file.twin && <span className="text-mid">. Likely twin in {folderOf(file.twin)}</span>}
-          {file.stays && <span className="text-mid">. Stays for now: {file.people.length ? `open to ${file.people.slice(0, 2).map((one) => one.name ?? who(one)).join(", ")}${file.people.length > 2 ? ` and ${count(file.people.length - 2)} more` : ""}` : "Google doesn't show who can open it"}</span>}</p></div></li>)}</ul>}
-    {stays.length > 0 && !skipped && <Shared files={stays} />}
+          {file.stays && <span className="text-mid">. {left.has(file.id) ? "Stays for now: " : ""}{file.people.length ? `open to ${file.people.slice(0, 2).map((one) => one.name ?? who(one)).join(", ")}${file.people.length > 2 ? ` and ${count(file.people.length - 2)} more` : ""}` : "Google doesn't show who can open it"}</span>}</p></div></li>)}</ul>}
+    {held.length > 0 && !skipped && <Shared files={held} onFile={name.trim() ? (ids) => {
+      const without = new Set([...left].filter((id) => !ids.includes(id)));
+      setLeft(without);
+      file(without);
+    } : undefined} />}
     {skipped ? <div className="mt-3"><Button onClick={() => change("/loose/skip", "POST", { ids: group.files.map((file) => file.id), skipped: false }, "Back with the suggestions.")}>Suggest again</Button></div>
-      : <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); propose({ action: "file_group", file_ids: chosen.map((file) => file.id), to_new: name.trim() }); }}>
-        <div className="min-w-0 flex-1 basis-64"><label htmlFor={label} className="mb-1 block text-xs text-soft">Folder name. Add a few words after the date{group.words && `. "${group.words}" is the collection most of these are in`}</label>
-          <input id={label} value={name} maxLength={100} onChange={(event) => setName(event.target.value)} className="w-full rounded-md border border-line bg-card px-2.5 py-1.5" /></div>
+      : <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); file(left); }}>
+        <div className="min-w-0 flex-1 basis-64"><label htmlFor={label} className="mb-1 block text-xs text-soft [overflow-wrap:anywhere]">Folder name for {group.files.length === 1 ? "this file" : `these ${count(group.files.length)} files`}, {first} to {last}. Add a few words after the date{group.words && `. "${group.words}" is the collection most of these are in`}</label>
+          <input id={label} autoComplete="off" value={name} maxLength={100} onChange={(event) => setName(event.target.value)} className="w-full rounded-md border border-line bg-card px-2.5 py-1.5" /></div>
         <Button kind="main" type="submit" disabled={!name.trim() || !chosen.length}>File {plural(chosen.length, "file")}…</Button>
         <Button onClick={() => change("/loose/skip", "POST", { ids: group.files.map((file) => file.id), skipped: true }, "Skipped. Nothing changed in Drive.")}>Skip</Button></form>}
-  </li>;
+  </Card></li>;
 }
 
 /** Suggested folders for files that are in none. Nothing moves until a preview is confirmed. */
@@ -81,8 +93,8 @@ export function LooseGroups() {
   return <section className="py-2"><h2 className="text-base font-semibold">{skipped ? "Skipped groups" : "Suggested groups"}</h2>
     <p className="max-w-prose text-soft">{skipped ? "You skipped these. They stay where they are." : "Files that seem to belong together, because of when they were added or taken. Each group goes into its own private folder inside Orphaned. File names don't change."}</p>
     {data.dates_missing && <p className="mt-2 rounded-md bg-mid-bg p-3 text-mid">Photo dates haven't been read for all of these yet. Press Full sync in the left menu once, so groups can use the day photos were taken.</p>}
-    {data.groups.length > 0 ? <Card className="mt-3 overflow-hidden"><ul>{data.groups.slice(0, many).map((group) => <GroupCard key={`${group.id} ${group.day}`} group={group} skipped={skipped} />)}</ul>
-      {data.groups.length > many && <div className="border-t border-line p-3"><Button onClick={() => setMany(many + AT_ONCE)}>Show more ({count(data.groups.length - many)} left)</Button></div>}</Card>
+    {data.groups.length > 0 ? <div className="mt-3"><ul className="space-y-4">{data.groups.slice(0, many).map((group) => <GroupCard key={`${group.id} ${group.day}`} group={group} skipped={skipped} />)}</ul>
+      {data.groups.length > many && <div className="pt-3"><Button onClick={() => setMany(many + AT_ONCE)}>Show more ({count(data.groups.length - many)} left)</Button></div>}</div>
       : <p className="mt-2 text-soft">{skipped ? "No skipped groups." : "No groups to suggest."}</p>}
     <p className="mt-2 flex flex-wrap items-center gap-2 text-soft">{data.alone > 0 && !skipped && `${plural(data.alone, "file")} didn't fit a group. ${data.alone === 1 ? "It's" : "They're"} in the list below.`}
       {(skipped || data.skipped > 0) && <Button kind="quiet" onClick={() => { setSkipped(!skipped); setMany(AT_ONCE); }}>{skipped ? "Back to suggestions" : `Show skipped (${plural(data.skipped, "file")})`}</Button>}</p></section>;

@@ -394,3 +394,62 @@ def test_the_time_of_a_move_is_googles(date):
     service = SimpleNamespace(files=lambda: SimpleNamespace(update=lambda **about: Asked()))
     window = DriveChanger(None, service=service).move_item("x", "to", None)
     assert window is None if date is None else window[0] < "2026-12-20T10:00:00" < window[1] < "2026-12-20T10:00:05"
+
+
+def synced_name(conn, file_id):
+    return conn.execute("SELECT name FROM files WHERE id = ?", (file_id,)).fetchone()[0]
+
+
+def test_a_group_can_take_files_out_of_an_unseen_folder(hidden, drive):
+    full_ids = ["report", "minutes", "letter"]
+    remediation.look_at_people(hidden, drive, full_ids)
+    held = remediation.describe(hidden, remediation.get_job(hidden, remediation.plan(hidden, Request("file_group", file_ids=full_ids, to_new="2018-07-01 Club"))))
+    assert held["total"] == 0 and {one["reason"] for one in held["skipped"]} == {"maybe_hidden"}
+    job = remediation.plan(hidden, Request("file_group", file_ids=[*full_ids, "lost"], to_new="2018-07-01 Club", end_hidden=True))
+    shown = remediation.describe(hidden, remediation.get_job(hidden, job))
+    moving = {place["file_id"]: place["move"] for place in shown["places"]}
+    assert moving["report"]["ending"] and not moving["lost"].get("ending") and {one["email"] for one in moving["report"]["loses"]} == {SAM["emailAddress"], LEE}
+    assert [(one["file_id"], one["reason"]) for one in shown["skipped"]] == [("letter", "added_directly")]
+    run(hidden, drive, job)
+    done = items(hidden, job)
+    assert [entry["role"] for entry in drive.access("report")] == ["owner"] and "is gone" in done["report"]["error_message"]
+    place = drive.items["report"]["parent"]
+    assert synced_name(hidden, place) == "2018-07-01 Club" and {drive.items[one]["parent"] for one in ("minutes", "lost")} == {place}
+
+
+def test_a_group_leaves_a_file_shared_since_its_preview(hidden, drive):
+    remediation.look_at_people(hidden, drive, ["report"])
+    job = remediation.plan(hidden, Request("file_group", file_ids=["report"], to_new="Club", end_hidden=True))
+    drive.direct["report"][KIM["id"]] = KIM
+    run(hidden, drive, job)
+    assert drive.items["report"]["parent"] == "unseen" and items(hidden, job)["report"]["status"] == "skipped"
+
+
+@pytest.fixture
+def computer(drive, conn):  # noqa: F811
+    """A folder like the ones Google Drive keeps for a computer's backup."""
+    drive.add("mac", parent=None, folder=True, name="My Computer")
+    drive.add("photos", parent="mac", folder=True, name="Photos")
+    drive.add("snap", parent="photos", name="Snap")
+    full(conn, client=drive)
+    return conn
+
+
+@pytest.mark.parametrize("request_", [Request("gather"), Request("move", file_ids=["mac", "photos", "snap"], to_new="Mine"), Request("move", file_ids=["mac", "photos", "snap"], to_new="Mine", end_hidden=True),
+                                      Request("rename", names={"mac": "Other", "photos": "Trip"})])
+def test_folders_outside_my_drive_are_never_moved_or_renamed(computer, drive, request_):
+    job = remediation.plan(computer, request_)
+    shown = remediation.describe(computer, remediation.get_job(computer, job))
+    touched = {place["file_id"] for place in shown["places"]}
+    assert not touched & {"mac", "photos", "snap"} and {one["reason"] for one in shown["skipped"]} >= {"outside_my_drive"}
+    with pytest.raises(JobError):
+        remediation.plan(computer, Request("move", file_ids=["lost"], to_folder="photos"))
+
+
+def test_an_older_preview_cant_move_a_computers_folder(computer, drive, monkeypatch):
+    monkeypatch.setattr(moves, "outside", lambda row: False)
+    job = remediation.plan(computer, Request("gather"))
+    monkeypatch.undo()
+    run(computer, drive, job)
+    assert drive.items["mac"]["parent"] is None and "outside My Drive" in items(computer, job)["mac"]["error_message"]
+    assert items(computer, job)["lost"]["status"] == "succeeded"

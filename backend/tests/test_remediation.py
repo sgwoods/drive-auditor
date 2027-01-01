@@ -354,6 +354,9 @@ def test_the_changer_sends_only_the_change(monkeypatch):
         def __init__(self, name, **kwargs):
             sent.append((name, kwargs))
 
+        def add_response_callback(self, callback):
+            pass
+
         def execute(self):
             return {"ownedByMe": True, "capabilities": {"canShare": True}, "permissions": [ANYONE]}
 

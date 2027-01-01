@@ -191,7 +191,7 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 
 **Do:** move your own file to a folder of yours when Google won't take someone off it.  
 **Why:** the access can come from a folder you can't see. Only leaving that folder ends it.  
-**In the tool:** the preview says so, and offers **Move it to a folder of mine**. It checks in Drive afterwards.  
+**In the tool:** the preview says so, and offers **Move it to a folder of mine**. A suggested group offers **File these anyway…**. It checks in Drive afterwards.  
 **Watch out:** other people who still need the file lose it too. Look at "Loses access" first.
 
 ## Adding a pattern

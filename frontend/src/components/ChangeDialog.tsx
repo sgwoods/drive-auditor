@@ -41,6 +41,7 @@ function whyNot({ reason, owner, owned_by_me, reach }: Skipped): string {
   if (reason === "inside_itself") return "A folder can't be moved into itself.";
   if (reason === "hidden_folder" || reason === "maybe_hidden") return "This may be in a folder of someone else's that you can't see, because other people can open it. Moving it could take it away from them. If you know it isn't, you can move it in Drive.";
   if (reason === "added_directly") return "Nobody gets this from a folder you can't see, so moving it wouldn't end anyone's access. Use Remove access or Stop link sharing instead.";
+  if (reason === "outside_my_drive") return "This is in a folder outside My Drive, where Google Drive keeps backups of computers and USB drives. Moving or renaming it could upset the backup, so it stays.";
   if (reason === "unconfirmed") return "Drive never confirmed this move. Press Update, then try again.";
   if (reason === "no_old_folder") return "It wasn't in any folder before.";
   if (reason === "moved_since") return "It has been moved again since.";
@@ -269,7 +270,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const moving = ["move", "gather", "file_group", "move_back"].includes(job?.action ?? request?.action ?? "");
   const renaming = ["rename", "rename_back"].includes(job?.action ?? request?.action ?? "");
   const special = copying || leaving || adding || both || abandoning || moving || renaming;  // Not a change to someone else's access.
-  const ending = Boolean(job?.places.some((place) => place.move?.ending));
+  const ending = Boolean(job?.places.some((place) => place.move?.ending)), allEnding = Boolean(job?.places.every((place) => place.move?.ending));
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
@@ -300,7 +301,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
       {problem && <p role="alert" className="mt-3 rounded-md bg-mid-bg p-3 text-mid">{problem}</p>}
       {request?.action === "move" && !task && (!job || preview) && <MoveTo request={request} name={job?.target.name} onChoose={setRequest} />}
       {!job && !problem && !unplaced && (waiting ? <div role="status" className="mt-4"><p>{waiting}</p><progress className="mt-2 w-full accent-accent" />
-        <p className="mt-1 text-soft">Your preview opens here by itself when that ends. You can also close this and come back later.</p></div> : <Message title="Working out what would change…" />)}
+        <p className="mt-1 text-soft">Your preview opens here by itself when that ends. You can also close this and come back later.</p></div> : <Message title={request?.end_hidden ? "Asking Drive who can open each file. This can take a minute for a large group…" : "Working out what would change…"} />)}
       {job && <>
         {task ? <div role="status" className="mt-3">
           <p className="mb-1.5">{task.total ? `${count(task.count)} of ${count(task.total)} ${copying ? "copied" : both ? "copied or checked" : "changed or checked"}` : `${task.stage || "Starting"}…`}</p>
@@ -338,7 +339,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
               <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">A file takes on the sharing of the folder it's in. People who were added to the file itself keep it. Google doesn't always show which of the two it is, so
               someone listed as losing access may keep it, and you'll be told.{job.action === "move" && !ending && " You can move everything back from History."}{(job.action === "gather" || job.action === "file_group") && " A file can't go back to being in no folder, but you can move it on from here."}</p>
-            {ending && <p className="rounded-md bg-mid-bg p-3 text-mid">{job.total === 1 ? "This file comes" : "These files come"} out of a folder you can't see, and Drive Auditor can't put {job.total === 1 ? "it" : "them"} back there. People listed
+            {ending && <p className="rounded-md bg-mid-bg p-3 text-mid">{job.total === 1 ? "This file comes" : allEnding ? "These files come" : "Some of these files come"} out of a folder you can't see, and Drive Auditor can't put {job.total === 1 ? "it" : "them"} back there. People listed
               under "Loses access" can't open {job.total === 1 ? "it" : "them"} afterwards, and Drive is asked again to make sure.</p>}
             {job.action === "file_group" && <p className="text-soft">File names stay as they are. Each file's name, dates and camera are saved on this Mac, and in its description in Drive if that's empty.</p>}</div>
           : preview && renaming && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has been renamed yet. This would rename <strong>{plural(job.total, "folder")}</strong> you own.{" "}
@@ -387,6 +388,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
         {preview && job.total > 0 && !ready && <Setup profile={profile} onAllow={onAllow} />}
         {!preview && !task && (copying || both && job.copy_count > 0) && job.succeeded > 0 && <p className="mt-3 rounded-md bg-tint p-3">Your copies are in My Drive, in the folder <strong>{job.archive}</strong>.
           You can find them again under <a className="text-accent hover:underline" href={href("copies")} onClick={onClose}>My copies</a> and in Files.</p>}
+        {preview && request?.any_date && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid">The modified date of {job.total === 1 ? "this item" : "these items"} couldn't be read, so it may show the day of this change afterwards.</p>}
         {preview && !special && job.total > 0 && ready && <p className="mt-3 text-xs text-soft">There's no undo button. History records who had what access, so
           you can share again in Drive if you need to. An encrypted backup is saved first.</p>}
       </>}
@@ -398,6 +400,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
               {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : renaming ? `Rename ${plural(job.total, "folder")}` : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
           : <>{job?.action === "move" && !preview && !ending && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
+            {job?.undated && !preview && <Button onClick={() => setRequest(job.undated!)}>Change {plural(job.undated.file_ids?.length ?? 0, "item")} without keeping the date…</Button>}
             {job?.action === "rename" && !preview && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "rename_back", undo_job: job.id })}>Change names back…</Button>}
             <Button onClick={onClose}>Close</Button></>}
       </div>

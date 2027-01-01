@@ -15,7 +15,7 @@ class SharingDrive(FakeDrive):
         self.changed, self.errors, self.after = [], {}, None
         self.lag = {}  # How many more reads of an item still show its old access.
         self.stale = {}
-        self.redated = set()  # What gets a new changed date when it moves.
+        self.redated = set()  # What gets a new changed date when it moves or its sharing changes.
         self.modified_after = None  # The changed date after a description is written, if it moves.
         self.made, self.unsure = {}, 0  # Folders and copies this tool made, and how many copies end without an answer.
 
@@ -97,12 +97,12 @@ class SharingDrive(FakeDrive):
     def delete_permission(self, file_id, permission_id):
         self._change("delete", file_id, permission_id)
         del self.direct[file_id][permission_id]
-        self._done("delete", file_id, permission_id)
+        return self._shared(file_id, "delete", file_id, permission_id)
 
     def update_role(self, file_id, permission_id, role):
         self._change("update", file_id, permission_id)
         self.direct[file_id][permission_id]["role"] = role
-        self._done(role, file_id, permission_id)
+        return self._shared(file_id, role, file_id, permission_id)
 
     def add_me(self, file_id):
         self._fail(("add_me", file_id))
@@ -110,8 +110,13 @@ class SharingDrive(FakeDrive):
             raise DriveError("refused", 403, {"insufficientFilePermissions"})
         added = {"id": self.my_permission_id(), "type": "user", "role": "writer", "emailAddress": self.email}
         self.direct[file_id][added["id"]] = added
-        self._done("add_me", file_id)
-        return added
+        return added, self._shared(file_id, "add_me", file_id)
+
+    def _shared(self, file_id, *change):
+        if file_id in self.redated:
+            self.items[file_id]["modified"] = "2026-12-20T10:00:00.000Z"
+        self._done(*change)
+        return "2026-12-20T09:59:58+00:00", "2026-12-20T10:00:03+00:00"
 
     def _done(self, *change):
         self.changed.append(change)

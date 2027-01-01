@@ -191,18 +191,34 @@ class DriveChanger(DriveClient):
             permissions = self.list_permissions(file_id)
         return bool(item.get("ownedByMe")), bool((item.get("capabilities") or {}).get("canShare")), permissions
 
-    def delete_permission(self, file_id: str, permission_id: str) -> None:
-        self._change(self._service.permissions().delete(
-            fileId=file_id, permissionId=permission_id, supportsAllDrives=True))
+    def _timed(self, request: Any) -> tuple[Any, tuple[str, str] | None]:
+        """Make a change, and say between which times it happened by Google's clock, if that is clear."""
+        answered: list[str | None] = []
+        request.add_response_callback(lambda response: answered.append(response.get("date")))
+        began = time.monotonic()
+        result = self._change(request)
+        took = time.monotonic() - began
+        if took > 15 or not answered or not answered[-1]:  # After a long wait, somebody may have edited it meanwhile.
+            return result, None
+        try:
+            ended = parsedate_to_datetime(answered[-1])
+        except ValueError:
+            return result, None
+        return result, ((ended - timedelta(seconds=took + 2)).isoformat(), (ended + timedelta(seconds=3)).isoformat())
 
-    def update_role(self, file_id: str, permission_id: str, role: str) -> None:
-        self._change(self._service.permissions().update(
-            fileId=file_id, permissionId=permission_id, supportsAllDrives=True, body={"role": role}, fields="id,role"))
+    def delete_permission(self, file_id: str, permission_id: str) -> tuple[str, str] | None:
+        """Take someone off. Returns between which times it happened, like a move."""
+        return self._timed(self._service.permissions().delete(
+            fileId=file_id, permissionId=permission_id, supportsAllDrives=True))[1]
 
-    def add_me(self, file_id: str) -> dict[str, Any]:
+    def update_role(self, file_id: str, permission_id: str, role: str) -> tuple[str, str] | None:
+        return self._timed(self._service.permissions().update(
+            fileId=file_id, permissionId=permission_id, supportsAllDrives=True, body={"role": role}, fields="id,role"))[1]
+
+    def add_me(self, file_id: str) -> tuple[dict[str, Any], tuple[str, str] | None]:
         """Add the signed-in account by name, so it no longer depends on a link. There is no way to add anyone else."""
         # Asking twice is harmless: Google keeps one entry for each account.
-        return self._change(self._service.permissions().create(
+        return self._timed(self._service.permissions().create(
             fileId=file_id, supportsAllDrives=True, sendNotificationEmail=False, fields=PERMISSION_FIELDS,
             body={"type": "user", "role": "writer", "emailAddress": self.account_email()}))
 
@@ -210,18 +226,7 @@ class DriveChanger(DriveClient):
         """Put an item in another folder. Asking twice is harmless. Returns between which times it happened, by Google's clock, if that is clear."""
         request = self._service.files().update(
             fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {}))
-        answered: list[str | None] = []
-        request.add_response_callback(lambda response: answered.append(response.get("date")))
-        began = time.monotonic()
-        self._change(request)
-        took = time.monotonic() - began
-        if took > 15 or not answered or not answered[-1]:  # After a long wait, somebody may have edited it meanwhile.
-            return None
-        try:
-            ended = parsedate_to_datetime(answered[-1])
-        except ValueError:
-            return None
-        return (ended - timedelta(seconds=took + 2)).isoformat(), (ended + timedelta(seconds=3)).isoformat()
+        return self._timed(request)[1]
 
     def keep_date(self, file_id: str, modified: str) -> str:
         """Put back the changed date an item had, and return the one Google shows afterwards."""

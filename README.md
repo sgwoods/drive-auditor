@@ -170,12 +170,14 @@ Open a folder someone else owns and choose **Move my files out**, or tick files 
 only you can open, or a folder you already own. Only things you own ever move. A folder of yours that holds other people's files stays where it is, and the preview says so.
 
 **A folder you can't see.** A file of yours can be in someone else's folder that Drive doesn't show you, which lets other people in. Removing them on the file
-doesn't work, so the preview offers to move it to a folder of yours, up to 50 files at a time. It asks Drive who gets in through that folder, and names who would lose
+doesn't work, so the preview offers to move it to a folder of yours, up to 200 files at a time. It asks Drive who gets in through that folder, and names who would lose
 access. Afterwards it asks again and tells you whether they're really gone. People added to the file itself stay, and the file can't be put back in that folder.
 
-**Dates.** Moving can change a file's modified date in Drive, mostly on Google Docs, Sheets and Slides. Drive Auditor compares the date after each move and puts the old one
-back, if Google's clock shows that the move changed it. A later date is left alone, because it may be a real edit. An edit in the same few seconds as the move can't be told
+**Dates.** Closing a link, removing someone or moving a file can change its modified date in Drive. Drive Auditor reads the date before each change, compares it afterwards and puts the old one
+back, if Google's clock shows that the change altered it. A later date is left alone, because it may be a real edit. An edit in the same few seconds as the change can't be told
 apart, and would lose its date, but not its contents. When the old date isn't put back, **History** gives it.
+A problem with the date never undoes a sharing change. If the date can't be read first, that change isn't made, **History** says so, and you can make it there without keeping the date.
+Versions before 0.9.016 didn't do this for sharing changes, so items they changed may show the day of the change. Whether Google always accepts the old date hasn't been tried on real Drive yet.
 
 A file takes on the sharing of the folder it's in, so the preview lists who loses, gains and keeps access to each file before anything moves. People who were added to the
 file itself keep it. Google doesn't always show which of the two it is, so someone may keep access the preview says they lose. The result tells you when that happens.
@@ -188,12 +190,16 @@ cut off and you stop it, History says it isn't confirmed until Drive can say how
 
 **Suggested groups.** Under **Folders**, **Not in any folder Drive Auditor can see** suggests folders for files that seem to belong together: added to Drive within a minute of each other, then split by the day
 photos were taken. Each card says why, and offers a name that starts with the date, such as `2018-06-02 Lake trip`. Change the name, untick files, then choose **File…** for a preview, or **Skip** to stop seeing it.
-The files go into a new folder inside your private **Orphaned** folder. Their names don't change. If other people can open a file, take that access off first, from the same card.
+The files go into a new folder inside your private **Orphaned** folder. Their names don't change. A file that other people can open stays out unless you choose **File these anyway…** on the card, or tick it. The preview then asks Drive about up to 200 of them, which can take a minute, and names who would lose access.
+That works when the access comes from a folder you can't see. If someone was added to the file itself, the preview says so, and you can remove them from the same card.
 
 The day a photo was taken comes from Google, and needs one **Full sync** after updating from a version before 0.9.009. Without it, the day it was added is used, and the card says so. Drive Auditor never looks at the picture itself or asks where it was taken.
 Each file's name, dates, camera and folder are kept on your Mac, shown under **Before it was filed** in its details, and added to its description in Drive if that's empty. If Drive changes a file's date because of that, Drive Auditor stops adding descriptions.
 
-**All of them at once.** On the same page is a button, **Gather these into one folder**. It moves them straight into the private folder
+**Computers and other folders outside My Drive.** Google Drive for desktop keeps what it backs up from your computers and USB drives in folders that aren't in My Drive. Google has no documented way to tell them from other folders like that,
+so Drive Auditor never moves or renames any of them, or anything inside. They have their own heading under **Folders**. You can still change who can open them.
+
+**All of them at once.** On the page for files in no folder is a button, **Gather these into one folder**. It moves them straight into the private folder
 called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone, here and when you tick one yourself. Drive is asked again just before each file moves, in case it was shared since your last sync. The
 preview points out a file that has the same name and size as one already in a folder.
 

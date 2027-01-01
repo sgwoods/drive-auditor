@@ -13,13 +13,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import copies, filing, held, names, own, sync
+from . import copies, dates, filing, held, names, own, sync
 from .drive_client import DriveError
 from .sync import FOLDER
 
 STILL = "Check this one."
 LOOSE = "Orphaned"  # The owner's own name for the folder that gathers files which are in none.
-STOPS = {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "sharingRateLimitExceeded"}
+STOPS = dates.STOPS
 
 
 @dataclass
@@ -44,6 +44,15 @@ def _parent(conn: sqlite3.Connection, file_id: str) -> str | None:
 
 def _root(conn: sqlite3.Connection) -> str:
     return conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0]
+
+
+def outside(row: sqlite3.Row) -> bool:
+    """Whether this is a folder of the owner's that's in no folder, or something inside one.
+
+    Google keeps what it backs up from computers and USB drives in folders like these, and has no documented way to tell them from others.
+    Moving or renaming anything there could upset the backup, so all of it is left alone.
+    """
+    return not row["drive_id"] and (row["full_path"] or "").startswith("[Orphaned]/") and (bool(row["is_folder"]) or row["depth"] > 1)
 
 
 def _holds_others(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
@@ -83,6 +92,8 @@ def choose(conn: sqlite3.Connection, file_ids: list[str], end_hidden: bool = Fal
         move = Move(row, _parent(conn, row["id"]), trail=trail)
         if row["drive_id"]:
             move.reason = "in_shared_drive"
+        elif outside(row):
+            move.reason = "outside_my_drive"
         elif row["owned_by_me"]:
             move.reason = _maybe_hidden(conn, row)
             if move.reason and end_hidden:
@@ -119,9 +130,21 @@ def loose(conn: sqlite3.Connection) -> list[Move]:
     for row in conn.execute("SELECT f.* FROM files f"
                             " WHERE f.owned_by_me = 1 AND f.trashed = 0 AND f.drive_id IS NULL AND f.depth = 1 AND f.full_path LIKE '[Orphaned]/%'"
                             " ORDER BY f.name, f.id").fetchall():
-        reason = _maybe_hidden(conn, row) or ("holds_others" if _holds_others(conn, row) else None)
+        reason = "outside_my_drive" if outside(row) else _maybe_hidden(conn, row)
         found.append(Move(row, None, reason=reason, about={"twin": twins.get((row["name"], row["size_bytes"]))}))
     return found
+
+
+def leave_hidden(conn: sqlite3.Connection, move: Move) -> None:
+    """Let a loose file move although it may be in a folder this account can't see, if that ends the access the folder gives."""
+    if move.reason == "maybe_hidden":
+        move.reason = _ends(conn, move.row)
+        move.about["ending"] = True
+
+
+def maybe_hidden(conn: sqlite3.Connection, file_ids: list[str]) -> list[str]:
+    """Which of these have to be asked about in Drive before they can leave a folder this account can't see."""
+    return [file_id for file_id in file_ids if (row := _row(conn, file_id)) and _maybe_hidden(conn, row)]
 
 
 def undo(conn: sqlite3.Connection, job_id: str) -> list[Move]:
@@ -388,6 +411,9 @@ class Mover:
             return "skipped", "You don't own this any more, so it was left where it is.", {}
         if found.get("trashed"):
             return "skipped", "This is in Drive's trash now.", {}
+        row = _row(self._conn, file_id)
+        if row is not None and outside(row):  # A preview made by an earlier version could still hold one.
+            return "skipped", "This is in a folder outside My Drive, which may be a backup of a computer, so it was left where it is.", {}
         if parents != ([planned["old_parent"]] if planned["old_parent"] else []):
             return "skipped", "This has been moved since your last sync. Press Update, then try again.", {}
         if not (found.get("capabilities") or {}).get("canMoveItemWithinDrive"):
@@ -440,21 +466,8 @@ class Mover:
 
     def _same_date(self, file_id: str, about: dict[str, Any], reading: bool = False) -> str:
         """Put the changed date back, but only if the move itself altered it. A later date is somebody's edit, and stays."""
-        old, window = about.get("modified"), about.get("window")
-        if not old:
-            return ""
-        try:
-            now = self._client.move_details(file_id).get("modifiedTime")
-            if not now or copies._moment(now) == copies._moment(old):
-                return ""
-            by_move = bool(window) and copies._moment(window[0]) <= copies._moment(now) <= copies._moment(window[1])
-            if not by_move:
-                return f"Its modified date is newer than before the move, and that may be a real edit, so it was left alone. Before the move it was {old[:10]}. "
-            if not reading and copies._moment(self._client.keep_date(file_id, old)) == copies._moment(old):
-                return ""
-        except DriveError:
-            pass  # The file has moved either way.
-        return f"Its modified date in Drive may show the day of the move. It was {old[:10]}. "
+        old = about.get("modified")
+        return dates.put_back(self._client, file_id, old, about.get("window"), reading)[1] if old else ""
 
     def _moved(self, file_id: str, about: dict[str, Any], note: str = "", reading: bool = False) -> tuple[str, str | None, dict[str, Any]]:
         """Read it again, so the lists show where it is and who can open it now. With `reading`, nothing in Drive is changed."""

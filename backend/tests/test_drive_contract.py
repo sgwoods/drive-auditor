@@ -17,7 +17,7 @@ from fake_drive import SharingDrive
 from test_sync import ME, OWNER, FakeDrive, conn, full, home, item  # noqa: F401
 
 APP = Path(sync.__file__).parent
-CHANGERS = {"remediation.py", "copies.py", "moves.py", "folder_names.py"}  # Run only by a confirmed job, which signs in with DriveChanger.
+CHANGERS = {"remediation.py", "copies.py", "moves.py", "folder_names.py", "dates.py"}  # Run only by a confirmed job, which signs in with DriveChanger.
 READERS = {"sync.py", "auth.py", "tasks.py", "own.py", "notices.py"}
 DROPBOX = {"dropbox_check.py"}  # Reads Dropbox, with a client that can do nothing else.
 NAMES = {"client", "_client"}
@@ -93,7 +93,7 @@ def test_refreshing_one_file_with_the_real_client(conn):  # noqa: F811
 def test_only_the_signed_in_account_can_be_added():
     google = Google({})
     client = DriveChanger(None, 1000, 1000, service=build("drive", "v3", http=google, cache_discovery=False))
-    assert client.add_me("draft")["id"] == "p-me"
+    assert client.add_me("draft")[0]["id"] == "p-me"
     assert google.sent == [{"type": "user", "role": "writer", "emailAddress": ME}]  # The address Google gives for this sign-in.
     method, uri = google.asked[-1]
     assert method == "POST" and "/files/draft/permissions?" in uri and "sendNotificationEmail=false" in uri

@@ -6,12 +6,12 @@ import { FolderNames, NamesLink } from "../components/FolderNames";
 import { LooseGroups } from "../components/LooseGroups";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
-import { NO_FOLDER, NO_FOLDER_WHY } from "../lib/format";
+import { NO_FOLDER, NO_FOLDER_WHY, OUTSIDE, OUTSIDE_WHY } from "../lib/format";
 import { newName } from "../lib/moves";
 import { useRoute } from "../lib/route";
 
 const SECTIONS: Record<string, string> = {
-  root: "My Drive", "~shared": "Shared with me", "~drives": "Shared drives", "~orphaned": NO_FOLDER,
+  root: "My Drive", "~shared": "Shared with me", "~drives": "Shared drives", "~orphaned": NO_FOLDER, "~outside": OUTSIDE,
 };
 
 export function Folders() {
@@ -43,6 +43,7 @@ export function Folders() {
             <Button onClick={() => openFile(folder.id)}>Folder sharing</Button></span>}
         </div>
         {current === "root" && !params.search && <NamesLink onOpen={() => update({ names: "1" })} />}
+        {current === "~outside" && <p className="mb-3 max-w-prose text-soft">{OUTSIDE_WHY}</p>}
         {current === "~orphaned" && <div className="mb-3 space-y-2"><p className="max-w-prose text-soft">{NO_FOLDER_WHY}</p><LooseGroups /><ActionButton action="gather" request={{ action: "gather" }} /></div>}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"

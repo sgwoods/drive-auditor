@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, filing, folder_names, held, moves, names, own, score, search, sync
+from . import copies, dates, filing, folder_names, held, moves, names, own, score, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -26,7 +26,7 @@ DONE = ("succeeded", "removed_via_parent", "changed_via_parent")
 RECHECK_AFTER = (2, 5, 15, 30)
 STOPS_THE_JOB = {"rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded"}
 FULL = "storageQuotaExceeded"
-LOOK_MOVES = 50  # The same for files that are moved to end hidden access, where it has to ask.
+LOOK_MOVES = 200  # The same for files that are moved to end hidden access, where it has to ask.
 LOOK = 20  # How many places a preview asks Drive about, because somebody is waiting for it.
 REFUSED = "Google refused"
 
@@ -65,7 +65,8 @@ class Request:
 
     to_folder: str | None = None  # Only for moves: a folder of this account's own.
     to_new: str | None = None  # Only for moves and file_group: the name of a new private folder.
-    end_hidden: bool = False  # Only for move: also files that may be in a folder this account can't see, to end the access it gives.
+    end_hidden: bool = False  # Only for move and file_group: also files that may be in a folder this account can't see, to end the access it gives.
+    any_date: bool = False  # Only for sharing changes: go on where the modified date can't be read first, so it may be lost.
     undo_job: str | None = None  # Only for move_back and rename_back: the run to put back.
     names: dict[str, str] | None = None  # Only for rename: the new name for each folder.
 
@@ -89,7 +90,7 @@ def _check(request: Request) -> None:
         return
     if request.action in MOVING:
         wanted = {"move": Request("move", file_ids=request.file_ids, to_folder=request.to_folder, to_new=request.to_new, end_hidden=request.end_hidden), "gather": Request("gather"),
-                  "file_group": Request("file_group", file_ids=request.file_ids, to_new=request.to_new),
+                  "file_group": Request("file_group", file_ids=request.file_ids, to_new=request.to_new, end_hidden=request.end_hidden),
                   "move_back": Request("move_back", undo_job=request.undo_job)}[request.action]
         if request != wanted or request.action == "move" and (not request.file_ids or bool(request.to_folder) == bool((request.to_new or "").strip())) \
                 or request.action == "file_group" and not (request.file_ids and (request.to_new or "").strip()) \
@@ -442,6 +443,8 @@ def _plan_moving(conn: sqlite3.Connection, request: Request) -> str:
             raise JobError("These files are in a folder now, so there's nothing to move.")
         target = {"new": moves.LOOSE, "tag": "loose", "group": group}
         for move in chosen:
+            if request.end_hidden:
+                moves.leave_hidden(conn, move)
             move.trail = [(job_id, group)]  # Its own folder each time, so two groups with one name stay apart.
             move.about["kept"] = filing.details(move.row, group)
     elif request.action == "move_back":
@@ -597,7 +600,8 @@ OWN_RISKS = {
 }
 
 
-def _apply(client: Any, item: sqlite3.Row, me: own.Own, others_too: bool, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any] | None]:
+def _apply(client: Any, item: sqlite3.Row, me: own.Own, others_too: bool, before_change: Callable[[], None],
+           changed: Callable[[dates.Window], None]) -> tuple[str, str | None, dict[str, Any] | None]:
     """Change one item if it still needs it. `wait` means Drive hasn't caught up with a change to the folder above."""
     file_id, permission_id, wanted = item["file_id"], item["permission_id"], item["new_role"]
     below = item["action"] == "check"
@@ -637,9 +641,9 @@ def _apply(client: Any, item: sqlite3.Row, me: own.Own, others_too: bool, before
     before_change()
     try:
         if wanted:
-            client.update_role(file_id, permission_id, wanted)
+            changed(client.update_role(file_id, permission_id, wanted))
             return "succeeded", None, {**live, "role": wanted}
-        client.delete_permission(file_id, permission_id)
+        changed(client.delete_permission(file_id, permission_id))
         return "succeeded", None, None
     except DriveError as exc:
         if exc.status == 404:  # Gone, or no longer reachable? Only a fresh look can tell.
@@ -666,7 +670,7 @@ def _apply(client: Any, item: sqlite3.Row, me: own.Own, others_too: bool, before
         raise
 
 
-def _add_me(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:
+def _add_me(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable[[], None], changed: Callable[[dates.Window], None]) -> tuple[str, str | None, dict[str, Any]]:
     file_id = item["file_id"]
     try:
         owned, can_share, permissions = client.current_access(file_id)
@@ -682,7 +686,8 @@ def _add_me(client: Any, item: sqlite3.Row, me: own.Own, before_change: Callable
     if reason:
         return "skipped", {"yours": "You own this now.", "not_allowed": "Google no longer lets you change its sharing."}.get(reason, OWN_RISKS["own_unclear"]), UNKNOWN
     before_change()
-    added = client.add_me(file_id)
+    added, window = client.add_me(file_id)
+    changed(window)
     if added["id"] != me.permission_id:
         raise JobError("Google added a different account than the one signed in. Check this file in Drive.")
     return "succeeded", None, added
@@ -723,6 +728,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     me: own.Own | None = None
     copier, leaver = copies.Copier(conn, client), copies.Leaver(conn, client)
     renamer = folder_names.Renamer(conn, client)
+    keeper = dates.Keeper(conn, client, bool(json.loads(job["parameters_json"]).get("any_date")))
     mover = moves.Mover(conn, client, json.loads(job["parameters_json"]).get("target") or {})
 
     def pending() -> list[sqlite3.Row]:
@@ -738,6 +744,13 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             # Saved before Drive is asked to change anything, so a crash can't leave a change that nobody knows about.
             conn.execute("UPDATE job_items SET status = 'started' WHERE id = ?", (item["id"],))
 
+        def sharing() -> None:
+            keeper.before(item)
+            started()
+
+        def changed(window: dates.Window) -> None:
+            keeper.changed(item, window)
+
         if me is None and item["action"] not in ("copy_file", "leave_file", "abandon_file", "move_file", "rename_folder"):
             me = own.load(conn, client.my_permission_id())  # Asked now, so it never rests on an old sync.
         try:
@@ -745,12 +758,14 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
                                      else mover.apply(item, started) if item["action"] == "move_file"
                                      else renamer.apply(item, started) if item["action"] == "rename_folder"
                                      else leaver.apply(item, started) if item["action"] in ("leave_file", "abandon_file")
-                                     else _add_me(client, item, me or own.load(conn), started) if item["action"] == "add_me"
-                                     else _apply(client, item, me or own.load(conn), others_too, started))
+                                     else _add_me(client, item, me or own.load(conn), sharing, changed) if item["action"] == "add_me"
+                                     else _apply(client, item, me or own.load(conn), others_too, sharing, changed))
         except DriveError as exc:
             if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & {*STOPS_THE_JOB, FULL}:
                 raise
             status, message, live = "failed", str(exc), UNKNOWN
+        except dates.Unread:
+            status, message, live = "failed", dates.UNREAD, UNKNOWN
         if status == "wait":
             folder = _holding(conn, item)
             if folder:  # Waiting won't help.
@@ -766,6 +781,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             status, message = "failed", ("Google still shows this access, which comes from a folder above. That can take a while to catch up. Run Update later, then check it."
                                          + (f" Changing it here was refused. ({message})" if message else ""))
         _finish(conn, item, status, message, live)
+        keeper.after(item)  # Last, so a problem with the date can never hide the change.
         return True
 
     status, message = "completed", ""
@@ -785,9 +801,11 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
                 done += one(item, last=attempt == len(RECHECK_AFTER))
                 progress(done, total)
         mover.finish(job_id, sleep)
+        keeper.finish(job_id, sleep)
     except Paused:
         status = stop() or "paused"
         mover.finish(job_id, sleep)
+        keeper.finish(job_id, sleep)
     except DriveError as exc:
         status = "paused"
         message = ("Your Google storage is full. Make some room, then continue." if FULL in exc.reasons else
@@ -930,6 +948,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     others = [dict(row) for row in conn.execute(
         "SELECT COALESCE(f.owner_email, '') AS owner, COUNT(DISTINCT f.id) AS count FROM job_items i JOIN files f ON f.id = i.file_id"
         " WHERE i.job_id = ? AND i.action != 'skip' AND f.owned_by_me = 0 GROUP BY 1 ORDER BY 2 DESC", (job_id,))]
+    undated = [row[0] for row in conn.execute("SELECT DISTINCT file_id FROM job_items WHERE job_id = ? AND status = 'failed' AND error_message = ?", (job_id, dates.UNREAD))]
     results = dict(conn.execute("SELECT status, COUNT(*) FROM job_items WHERE job_id = ? AND action != 'skip' GROUP BY status",
                                 (job_id,)).fetchall())
     problems = [dict(row) for row in conn.execute(
@@ -941,7 +960,9 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         "place_count": conn.execute(f"SELECT COUNT(*) FROM job_items WHERE job_id = ? AND {PLACES}", (job_id,)).fetchone()[0],
         "size": conn.execute("SELECT COALESCE(SUM(f.size_bytes), 0) FROM job_items i JOIN files f ON f.id = i.file_id"
                              " WHERE i.job_id = ? AND i.action = 'copy_file'", (job_id,)).fetchone()[0],
-        "already": extra.get("already", 0), "inside": extra.get("inside", 0), "mine_inside": extra.get("mine_inside", 0), "archive": copies.ARCHIVE,
+        "already": extra.get("already", 0), "inside": extra.get("inside", 0),
+        "undated": {**{key: value for key, value in extra.items() if key in Request.__dataclass_fields__ and value not in (None, [], False)}, "file_ids": undated, "any_date": True} if undated else None,
+        "mine_inside": extra.get("mine_inside", 0), "archive": copies.ARCHIVE,
         "copy_count": conn.execute("SELECT COUNT(*) FROM job_items WHERE job_id = ? AND action = 'copy_file'", (job_id,)).fetchone()[0],
         "skipped": skipped, "others": others, "results": results, "problems": problems, "last_sync_at": synced.fetchone()[0] or None,
     }
