@@ -79,6 +79,8 @@ changes. The setting is one file, `~/Library/LaunchAgents/io.github.sgwoods.driv
 | Finished with | Folders and files you're probably done with, and what of yours is still inside |
 | Old accounts | A private checklist for accounts you want to close |
 | My copies | Copies you made of other people's files, where each came from, and which originals you left |
+| Requests | Fixes you asked someone else to make, and fixes they asked you for |
+| Dropbox | What a Dropbox account shares, worst first. It only reads |
 | History | Every change made to sharing and every copy, with a download for spreadsheets |
 
 Search understands `with:sam`, `owner:lee`, `in:"folder name"`, `word:art` (a whole word in the name), `type:pdf`, `type:image`, `group:family`, `several:example.com` (two or more people from that domain), `is:public`, `is:public-edit`, `is:external`,
@@ -148,7 +150,7 @@ There is no undo button for sharing. History keeps who had what access, so you c
 
 ## Asking someone else to fix something
 
-This is for a person who uses Drive Auditor too, such as someone in your family. They can use it on this Mac with **Add account**, or on their own Mac after following
+This is for a person who uses Drive Auditor too, such as someone in your family. They can use it on this Mac with **Add an account…**, or on their own Mac after following
 [Getting started](docs/GETTING-STARTED.md). For anyone else, **Ask the owner** on Priority To Do writes a message you can copy.
 
 1. Open something they own, or tick several things on **Files**, and choose **Request a fix…**. For each one, choose to close the link, let someone only view, or remove someone. You can add a note.
@@ -408,8 +410,8 @@ Run these from `backend/`.
 
 ## Where things are kept
 
-- **macOS Keychain**, service `drive-auditor`: the OAuth client, one sign-in per account, and the backup recovery code.
-- **`~/.drive-auditor/`**: one database per account, your trust levels, groups, collections and fix list, and settings. Only your user can open it.
+- **macOS Keychain**, service `drive-auditor`: the OAuth client, one sign-in for each Google or Dropbox account, your Dropbox app key, and the backup recovery code.
+- **`~/.drive-auditor/`**: one database for each Google or Dropbox account, your trust levels, groups, collections and fix list, and settings. Only your user can open it.
 - **Your backup folder**: one encrypted file per backup. For each account it keeps the newest 30, and the last one of each day for 60 days. The older daily ones go sooner if an account's backups pass 2 GB. They hold file names, people's addresses and your notes, but no file contents or sign-ins.
 - **This repository**: code and documents only. Never add secrets or real Drive data.
 

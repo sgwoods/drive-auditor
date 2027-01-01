@@ -55,8 +55,8 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 | `change_role` | Any role | Can only lower access. `add_me` adds the signed-in account by name where it can already edit | Raising access isn't a fix, but the owner must not depend on a link they want to turn off. |
 | Endpoints | execute, pause, cancel, `jobs/{id}/stream` | Adds `resume`. Progress uses `GET /api/sync/{id}/stream` | One kind of background task. |
 | Own copies | Not covered | Job type `copy_files`, through the same plan, confirm, backup and history. Copies keep their folders under one archive folder | The owner wants to keep files that sit in accounts nobody uses, and not lose track of them. |
-| Change notices | Not covered | Each sync compares Drive with the one before. Google's push notifications need a web server with a trusted certificate, and this tool only listens on this Mac |
-| Daily sync | Not covered | One incremental sync a day while the service runs, approved by the owner. It never makes the first sync and never changes Drive |
+| Change notices | Not covered | Each sync compares Drive with the one before | Google's push notifications need a web server with a trusted certificate, and this tool only listens on this Mac. |
+| Daily sync | Not covered | One incremental sync a day while the service runs. It never makes the first sync and never changes Drive | The owner approved it, so changes are noticed without pressing **Update**. |
 | Leaving | Not covered | Job types `leave_files` for copied files, `copy_leave` for files and whole folders, and `abandon` without a copy. A folder is read again in Drive, and left only when every file in it has an up-to-date copy | The owner wants nothing left dangling, and never to lose access by accident. Google doesn't document whether someone who can only view may leave, so a refusal is reported and nothing changes. |
 | Lost answers | Retry | A copy or a new folder is never asked for twice. The job pauses, and looks for the first one before going on | A retry could leave two copies. |
 | Whose files | Everywhere, or a folder | Also `owned_only`: only where the access starts on something the owner owns | Other people's files can be left as they are. |
@@ -77,7 +77,6 @@ So far this covers turning off link sharing, removing or lowering a person's or 
 
 - The file listing uses Drive's default search. Shared drive files the account has never opened may be missing.
 - Only the account's own addresses are trusted at first, so every other person counts as external until they are marked as trusted on the People page.
-
 - Dropbox's full list of links may leave out some that allow editing, and links other people made. The Dropbox page says so, and how much was asked about one by one. For a team account, things in the shared team space may not be listed.
 
 ## Open design questions
