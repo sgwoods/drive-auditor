@@ -4,9 +4,9 @@ import type { FixEntry } from "../api/client";
 import { AccessSummary } from "../components/AccessSummary";
 import { FolderContents, ItemName } from "../components/FolderContents";
 import { ActionButton } from "../components/Actions";
-import { Button, Card, Heading, Loaded, Message, RiskBadge } from "../components/ui";
+import { Button, Card, Heading, Loaded, Message, RiskBadge, SearchBox } from "../components/ui";
 import { useChange, useData, useShared } from "../lib/data";
-import { folderOf, plural } from "../lib/format";
+import { folderOf, matches, plural } from "../lib/format";
 import { href } from "../lib/route";
 
 export function FixList() {
@@ -14,12 +14,15 @@ export function FixList() {
   const change = useChange();
   const { openFile } = useShared();
   const state = useData<FixEntry[]>("/fix-list");
+  const [search, setSearch] = useState("");
+  const entries = (state.data ?? []).filter((entry) => !search.trim() || matches(search, entry.file?.name ?? entry.value, entry.file?.path, entry.note));
   return <>
     <Heading title="Fix list">Folders, files and people you want to deal with. This list stays on your Mac. Open an item to
       change one person's access.</Heading>
+    {(state.data?.length ?? 0) > 10 && <div className="mb-3 flex"><SearchBox value={search} placeholder="Search by name, folder, address or note" onSearch={setSearch} /></div>}
     <Card className="overflow-hidden"><Loaded state={state}>
       {!state.data?.length ? <Message title="Your fix list is empty">Choose "Add to fix list" beside a file, folder, link or
-        person.</Message> : <ul>{state.data.map((entry) => <li key={entry.id}
+        person.</Message> : !entries.length ? <Message title="Nothing here matches your search" /> : <ul>{entries.map((entry) => <li key={entry.id}
         className="border-b border-line last:border-0"><div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <div className="min-w-0 flex-1 basis-64">
           {entry.kind !== "file" ? <><a className="font-medium hover:underline"

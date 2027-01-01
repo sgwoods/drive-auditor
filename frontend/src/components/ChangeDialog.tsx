@@ -2,7 +2,7 @@ import { CornerDownRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type ChangeRequest, type Job, type OthersReason, type JobPerson, type JobPlace, type JobSummary, type Profile } from "../api/client";
 import { size } from "../lib/preview";
-import { ago, count, date, DATE_FROM, folderOf, plural, roleText, who } from "../lib/format";
+import { ago, count, date, DATE_FROM, folderOf, NO_HISTORY, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
 import { MoveTo } from "./MoveTo";
@@ -148,7 +148,8 @@ function Dated({ place, preview }: { place: JobPlace; preview: boolean }) {
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p><DriveName id={place.file_id} name={place.name} /></p>
       <p className="text-xs text-soft">{folderOf(place.path)}</p>
-      <p className="text-xs">{date(altered)} → <strong>{date(old)}</strong> <span className={source === "created" ? "text-mid" : "text-soft"}>{DATE_FROM[source]}</span></p>
+      <p className="text-xs">{date(altered)} → <strong>{date(old)}</strong> <span className={source === "created" || source === "unclear" ? "text-mid" : "text-soft"}>{DATE_FROM[source]}</span></p>
+      {preview && place.date!.no_history && <p className="text-xs text-mid">{NO_HISTORY}.</p>}
       {!preview && place.message && <p className="text-xs text-mid">{place.message}</p>}</div>
     {!preview && <span className="text-xs text-soft">{RESULT[place.status]}</span>}</li>;
 }
@@ -360,7 +361,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             <p className="text-soft">Sharing, links and what's inside stay the same. People who can open a folder see its new name. You can change the names back from History.</p></div>
           : preview && dating ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would set the modified date of <strong>{plural(job.total, "item")}</strong> you own back to an
               older one. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
-            {request?.guesses && <p className="rounded-md bg-mid-bg p-3 text-mid">These dates are guesses. Each one is the day the item was created or uploaded, which may not be when it was last edited.</p>}
+            {request?.guesses && <p className="rounded-md bg-mid-bg p-3 text-mid">{job.places.some((place) => place.date?.source === "unclear") ? "These items changed around the time a change was interrupted. Google or an edit may have set the date they have now, so only put the old one back if you know nobody edited them."
+              : "These dates are guesses. Each one is the day the item was created or uploaded, which may not be when it was last edited."}</p>}
             <p className="text-soft">Contents and sharing stay the same. Each item is looked at in Drive first, and one that has been edited since keeps its date. If Google doesn't accept the first
               folder, document or file, the others like it aren't tried.</p>
             <p className="text-soft">An old date is the latest one seen before the change. Google's version history shows later edits to Docs, Sheets and Slides, but for other files and folders an edit made between a backup and the change can be missed.</p></div>

@@ -118,7 +118,7 @@ export interface ChangeRequest {
   /** With `move`: also files that may be in a folder you can't see, to end the access that folder gives. */
   end_hidden?: boolean;
   any_date?: boolean;
-  /** With `restore_dates`: use the day an item was created, where no old date is known. */
+  /** With `restore_dates`: only dates you have to judge yourself: a guess, or one from before an interrupted change. */
   guesses?: boolean;
   /** With `rename`: the new name for each folder. */
   names?: Record<string, string>;
@@ -127,9 +127,9 @@ export interface ChangeRequest {
   /** Only where the access starts on something this account owns. */
   owned_only?: boolean;
 }
-export type DateSource = "backup" | "run" | "history" | "created";
+export type DateSource = "backup" | "run" | "history" | "created" | "unclear";
 /** Something that still shows the time of one of Drive Auditor's own changes as its modified date. */
-export interface AlteredDate { id: string; name: string; path: string; kind: "folder" | "google" | "file"; altered: string; old: string | null; source: DateSource | null }
+export interface AlteredDate { id: string; name: string; path: string; kind: "folder" | "google" | "file"; altered: string; old: string | null; source: DateSource | null; /** The date seen before the second try, after a lost answer. */ later: string | null; /** Google gave no version history for this document. */ no_history: boolean }
 export interface AlteredDates { items: AlteredDate[]; looked: boolean; /** Changed since the last sync. */ unsynced: number; /** Owned by someone else. */ others: number }
 export interface JobSummary {
   id: string;
@@ -187,7 +187,7 @@ export interface JobPlace {
   move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null; /** It leaves a folder this account can't see, so that the access from there ends. */ ending?: boolean };
   rename?: { old: string; new: string };
   /** For `restore_dates`: what Drive shows now, and the date to put back. */
-  date?: { altered: string; old: string; source: DateSource };
+  date?: { altered: string; old: string; source: DateSource; no_history: boolean };
   /** Only on a preview. */
   owner_name?: string | null;
   /** False when Google hides who is on it. */

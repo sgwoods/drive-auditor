@@ -85,4 +85,12 @@ export function yourAccess({ role, via }: MyAccess): string {
 }
 
 /** Where an old modified date was found. */
-export const DATE_FROM: Record<DateSource, string> = { backup: "from a backup", run: "from before an earlier change", history: "from Google's version history", created: "a guess: the day it was created" };
+export const DATE_FROM: Record<DateSource, string> = { backup: "from a backup", run: "from before an earlier change", history: "from Google's version history", created: "a guess: the day it was created", unclear: "from before an interrupted change" };
+export const NO_HISTORY = "Google gave no version history, so a later edit could be missed";
+
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Whether every word of a search is somewhere in these. */
+export function matches(search: string, ...values: (string | null | undefined)[]): boolean {
+  const all = fold(values.filter(Boolean).join(" "));
+  return fold(search).split(/\s+/).every((word) => all.includes(word));
+}

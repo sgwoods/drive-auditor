@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { FolderName, FolderNames as Found } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { folderOf, pathTitle, plural } from "../lib/format";
+import { folderOf, matches, pathTitle, plural } from "../lib/format";
 import { href } from "../lib/route";
-import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager } from "./ui";
+import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox } from "./ui";
 
 /** Where a suggested name comes from, so it can be judged before it's used. */
 function why({ span, dated_by, strays, collection, shared_words }: FolderName): string {
@@ -28,19 +28,23 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const state = useData<Found>("/folder-names", { skipped });
-  const items = state.data?.items ?? [];
+  const [search, setSearch] = useState("");
+  const every = state.data?.items ?? [];
+  const items = search.trim() ? every.filter((item) => matches(search, item.name, item.path, item.suggestion, typed[item.id])) : every;
   const nameOf = (item: FolderName) => (typed[item.id] ?? item.suggestion).trim();
-  const chosen = items.filter((item) => ticked.has(item.id) && nameOf(item));
+  const chosen = every.filter((item) => ticked.has(item.id) && nameOf(item));
   const start = (from: FolderName[]) => propose({ action: "rename", names: Object.fromEntries(from.map((item) => [item.id, nameOf(item)])) });
   return <>
     <Heading title="Better folder names">Folders of yours with a general name, and a better one worked out from the dates and names of the files inside. Change any suggestion, or skip it. Nothing is renamed until you confirm a preview.</Heading>
     <div className="mb-3 flex flex-wrap items-center gap-2"><Button onClick={onClose}>Back to folders</Button>
       {(skipped || Boolean(state.data?.skipped)) && <Button kind="quiet" onClick={() => { setSkipped(!skipped); setOffset(0); }}>{skipped ? "Back to suggestions" : `Show skipped (${state.data!.skipped})`}</Button>}
-      {!skipped && items.length > 0 && <span className="ml-auto flex flex-wrap gap-2">
-        <Button onClick={() => setTicked(chosen.length ? new Set() : new Set(items.map((item) => item.id)))}>{chosen.length ? "Clear ticks" : `Tick all ${items.length}`}</Button>
+      {!skipped && (items.length > 0 || chosen.length > 0) && <span className="ml-auto flex flex-wrap gap-2">
+        {items.some((item) => !ticked.has(item.id)) && <Button onClick={() => setTicked(new Set([...ticked, ...items.map((item) => item.id)]))}>Tick all {items.length}{search.trim() && " found"}</Button>}
+        {chosen.length > 0 && <Button onClick={() => setTicked(new Set())}>Clear ticks</Button>}
         <Button kind="main" disabled={!chosen.length} onClick={() => start(chosen)}>Rename {plural(chosen.length, "folder")}…</Button></span>}</div>
+    {every.length > 10 && <div className="mb-3 flex"><SearchBox value={search} placeholder="Search by folder name" onSearch={(text) => { setSearch(text); setOffset(0); }} /></div>}
     <Card className="overflow-hidden"><Loaded state={state}>
-      {!items.length ? <Message title={skipped ? "No skipped folders" : "No names to suggest"} />
+      {!items.length ? <Message title={search.trim() ? "No folder matches your search" : skipped ? "No skipped folders" : "No names to suggest"} />
         : <ul>{items.slice(offset, offset + PAGE_SIZE).map((item) => <li key={item.id} className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-0">
           {!skipped && <input type="checkbox" className="mt-1" aria-label={`Choose ${item.name}`} checked={ticked.has(item.id)}
             onChange={() => setTicked((now) => { const next = new Set(now); if (!next.delete(item.id)) next.add(item.id); return next; })} />}

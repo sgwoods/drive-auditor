@@ -149,3 +149,47 @@ def test_a_damaged_file_of_dates_is_refused(harmed, drive, tmp_path):
     (tmp_path / date_repair.SAVED).write_text('{"photo": {"modified": "soon"}}')
     with pytest.raises(sync.SyncError):
         date_repair.look(harmed, drive, tmp_path)
+
+
+def test_a_document_without_a_history_says_so(harmed, drive, tmp_path):
+    saved(tmp_path, doc={"modified": OLD, "source": "x"})
+    drive.errors["last_revision", "doc"] = DriveError("no", 403)
+    date_repair.look(harmed, drive, tmp_path)
+    assert {item["id"]: item["no_history"] for item in date_repair.altered(harmed)} == {**dict.fromkeys([*KNOWN, "guess"], False), "doc": True}
+    job = remediation.plan(harmed, Request("restore_dates", file_ids=["doc", "photo"]))
+    shown = remediation.describe(harmed, remediation.get_job(harmed, job))["places"]
+    assert {place["file_id"]: place["date"]["no_history"] for place in shown} == {"doc": True, "photo": False}
+
+
+@pytest.mark.parametrize("ended", ["tried again", "confirmed", "stopped", "edited after"])
+def test_dates_from_an_interrupted_change_are_listed_for_the_owner(conn, drive, ended):  # noqa: F811
+    """A lost answer leaves two dates and no way to tell which is right."""
+    drive.items["photo"]["modified"] = drive.items["photo"]["extra"]["modifiedTime"] = OLD
+    full(conn, client=drive)
+    real = drive.delete_permission
+
+    def lost(*args):
+        drive.delete_permission = real
+        if ended != "tried again":
+            real(*args)
+        raise DriveError("Drive could not be reached.")
+    drive.delete_permission = lost
+    job = remediation.plan(conn, Request("remove", emails=[SAM["emailAddress"]], file_ids=["photo"]))
+    assert run(conn, drive, job) == "paused"
+    drive.items["photo"]["modified"] = ALTERED
+    if ended == "stopped":
+        remediation.set_status(conn, job, "cancelled")
+        remediation.note_unconfirmed(conn, job)
+    else:
+        assert run(conn, drive, job) == "completed"
+    drive.items["photo"]["extra"]["modifiedTime"] = drive.items["photo"]["modified"] = "2099-01-01T00:00:00.000Z" if ended == "edited after" else ALTERED
+    full(conn, client=drive)
+    listed = {item["id"]: (item["old"], item["source"], item["later"]) for item in date_repair.altered(conn)}
+    if ended == "edited after":
+        assert not listed
+        return
+    assert listed == {"photo": (OLD, "unclear", ALTERED if ended == "tried again" else None)}
+    with pytest.raises(JobError):
+        remediation.plan(conn, Request("restore_dates", file_ids=["photo"]))
+    run(conn, drive, remediation.plan(conn, Request("restore_dates", file_ids=["photo"], guesses=True)))
+    assert date(drive, "photo") == OLD and not date_repair.altered(conn)

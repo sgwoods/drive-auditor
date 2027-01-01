@@ -67,7 +67,7 @@ class Request:
     to_new: str | None = None  # Only for moves and file_group: the name of a new private folder.
     end_hidden: bool = False  # Only for move and file_group: also files that may be in a folder this account can't see, to end the access it gives.
     any_date: bool = False  # Only for sharing changes: go on where the modified date can't be read first, so it may be lost.
-    guesses: bool = False  # Only for restore_dates: use the day an item was created, where no old date is known.
+    guesses: bool = False  # Only for restore_dates: only dates the owner has to judge: the day an item was created, or the one before an interrupted change.
     undo_job: str | None = None  # Only for move_back and rename_back: the run to put back.
     names: dict[str, str] | None = None  # Only for rename: the new name for each folder.
 
@@ -439,7 +439,7 @@ def _plan_renaming(conn: sqlite3.Connection, request: Request) -> str:
 def _plan_dates(conn: sqlite3.Connection, request: Request) -> str:
     """Put back old modified dates. A guess is only used when guesses were asked for, and then nothing else is."""
     ticked, job_id = set(request.file_ids or []), str(uuid.uuid4())
-    rows = [row for row in date_repair.altered(conn) if row["id"] in ticked and row["old"] and (row["source"] == "created") == request.guesses]
+    rows = [row for row in date_repair.altered(conn) if row["id"] in ticked and row["old"] and (row["source"] in ("created", "unclear")) == request.guesses]
     if not rows:
         raise JobError("There's nothing to put back here. These dates are already right, or no old date is known.")
     items = [(job_id, row["id"], row["name"], row["path"], row["depth"], None, row["source"], None, row["altered"], row["old"], "restore_date", None, "pending", row["id"])
@@ -958,8 +958,10 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}
+    unseen = date_repair.without_history(conn, [place["file_id"] for place in places]) if job["job_type"] == "restore_dates" else set()
     for place in places if job["job_type"] == "restore_dates" else ():
-        place["date"] = {"altered": place["old_role"], "old": place["new_role"], "source": place["type"]}
+        place["date"] = {"altered": place["old_role"], "old": place["new_role"], "source": place["type"],
+                         "no_history": place["type"] == "backup" and date_repair.kind(place["mime_type"]) == "google" and place["file_id"] in unseen}
     if job["status"] == "dry_run" and not planned and job["job_type"] != "restore_dates":  # Later, the lists would show today's sharing rather than what was confirmed.
         _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import type { LooseFile, LooseGroup, LooseGroups as Found } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { count, date, folderOf, plural, who } from "../lib/format";
+import { count, date, folderOf, matches, plural, who } from "../lib/format";
 import { previewUrl, size } from "../lib/preview";
 import { FileIcon } from "./FileIcon";
 import { Preview } from "./Preview";
-import { Button, Card } from "./ui";
+import { Button, Card, SearchBox } from "./ui";
 
 const AT_ONCE = 5;
 const ASKED = 200; // Drive is asked about each file others can open before its preview.
@@ -86,16 +86,18 @@ function GroupCard({ group, skipped }: { group: LooseGroup; skipped: boolean }) 
 
 /** Suggested folders for files that are in none. Nothing moves until a preview is confirmed. */
 export function LooseGroups() {
-  const [skipped, setSkipped] = useState(false), [many, setMany] = useState(AT_ONCE);
+  const [skipped, setSkipped] = useState(false), [many, setMany] = useState(AT_ONCE), [search, setSearch] = useState("");
   const { data, error } = useData<Found>("/loose", { skipped });
   if (error) return <p role="alert" className="rounded-md bg-mid-bg p-3 text-mid">{error}</p>;
+  const groups = (data?.groups ?? []).filter((group) => !search.trim() || matches(search, group.day, group.words) || group.files.some((file) => matches(search, file.name)));
   if (!data || (!data.groups.length && !data.skipped && !data.alone)) return null;
   return <section className="py-2"><h2 className="text-base font-semibold">{skipped ? "Skipped groups" : "Suggested groups"}</h2>
     <p className="max-w-prose text-soft">{skipped ? "You skipped these. They stay where they are." : "Files that seem to belong together, because of when they were added or taken. Each group goes into its own private folder inside Orphaned. File names don't change."}</p>
     {data.dates_missing && <p className="mt-2 rounded-md bg-mid-bg p-3 text-mid">Photo dates haven't been read for all of these yet. Press Full sync in the left menu once, so groups can use the day photos were taken.</p>}
-    {data.groups.length > 0 ? <div className="mt-3"><ul className="space-y-4">{data.groups.slice(0, many).map((group) => <GroupCard key={`${group.id} ${group.day}`} group={group} skipped={skipped} />)}</ul>
-      {data.groups.length > many && <div className="pt-3"><Button onClick={() => setMany(many + AT_ONCE)}>Show more ({count(data.groups.length - many)} left)</Button></div>}</div>
-      : <p className="mt-2 text-soft">{skipped ? "No skipped groups." : "No groups to suggest."}</p>}
+    {data.groups.length > AT_ONCE && <div className="mt-3 flex"><SearchBox value={search} placeholder="Search these groups by file name or date" onSearch={(text) => { setSearch(text); setMany(AT_ONCE); }} /></div>}
+    {groups.length > 0 ? <div className="mt-3"><ul className="space-y-4">{groups.slice(0, many).map((group) => <GroupCard key={`${group.id} ${group.day}`} group={group} skipped={skipped} />)}</ul>
+      {groups.length > many && <div className="pt-3"><Button onClick={() => setMany(many + AT_ONCE)}>Show more ({count(groups.length - many)} left)</Button></div>}</div>
+      : <p className="mt-2 text-soft">{search.trim() && data.groups.length > 0 ? "No group matches your search." : skipped ? "No skipped groups." : "No groups to suggest."}</p>}
     <p className="mt-2 flex flex-wrap items-center gap-2 text-soft">{data.alone > 0 && !skipped && `${plural(data.alone, "file")} didn't fit a group. ${data.alone === 1 ? "It's" : "They're"} in the list below.`}
       {(skipped || data.skipped > 0) && <Button kind="quiet" onClick={() => { setSkipped(!skipped); setMany(AT_ONCE); }}>{skipped ? "Back to suggestions" : `Show skipped (${plural(data.skipped, "file")})`}</Button>}</p></section>;
 }

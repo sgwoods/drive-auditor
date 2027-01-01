@@ -29,6 +29,14 @@ CHANGES = """SELECT file_id, timestamp FROM audit_log WHERE status = 'succeeded'
  UNION ALL SELECT i.file_id, o.executed_at FROM job_items i JOIN job_items o ON o.job_id = i.job_id AND o.file_id = i.origin_id AND o.permission_id = i.permission_id
  WHERE i.action = 'check' AND i.status IN ('removed_via_parent', 'changed_via_parent') AND o.status = 'succeeded' AND o.action != 'check' AND o.executed_at IS NOT NULL"""
 
+# Dates saved before a change whose answer was lost. Nothing here can tell whether the change or an edit altered the date after that, so the owner decides.
+UNCLEAR = """SELECT k.file_id, k.modified, k.later, COALESCE(i.executed_at, j.completed_at) AS ended FROM kept_dates k JOIN job_items i ON i.id = k.item_id JOIN jobs j ON j.id = i.job_id
+ WHERE k.state = 'unsure' OR k.state = 'newer' AND k.span IS NULL OR k.state = 'open' AND i.status = 'started' AND j.status = 'cancelled'
+ UNION ALL SELECT m.file_id, json_extract(m.about, '$.modified'), json_extract(m.about, '$.unsure'), COALESCE(i.executed_at, j.completed_at)
+ FROM job_moves m JOIN job_items i ON i.job_id = m.job_id AND i.file_id = m.file_id JOIN jobs j ON j.id = m.job_id
+ WHERE json_extract(m.about, '$.modified') IS NOT NULL AND (i.status = 'succeeded' AND (json_extract(m.about, '$.unsure') IS NOT NULL OR json_extract(m.about, '$.window') IS NULL)
+  OR i.status = 'started' AND j.status = 'cancelled') ORDER BY 4"""
+
 
 def kind(mime: str | None) -> str:
     return "folder" if mime == FOLDER else "google" if (mime or "").startswith(GOOGLE) else "file"
@@ -58,26 +66,36 @@ def altered(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             history[file_id] = modified
         else:
             known[file_id].append((modified, source))
-    # Two dates were seen around an interrupted change, and only the owner can tell which is right. Both are in History.
-    unsure = {row[0] for row in conn.execute("SELECT file_id FROM kept_dates WHERE state = 'unsure'")}
+    unclear = {row["file_id"]: row for row in conn.execute(UNCLEAR)}
+    unsure = {file_id for file_id, row in unclear.items() if row["later"]}
     found = []
     for row in conn.execute("SELECT id, name, full_path, depth, mime_type, modified_time, created_time FROM files WHERE owned_by_me = 1 AND trashed = 0 AND modified_time IS NOT NULL"
-                            " AND id IN (SELECT value FROM json_each(?)) ORDER BY depth, fold(full_path)", (json.dumps(list(changes)),)):
-        done, now = changes[row["id"]], copies._moment(row["modified_time"])
-        if not _near(done, now):
-            continue
+                            " AND id IN (SELECT value FROM json_each(?)) ORDER BY depth, fold(full_path)", (json.dumps([*changes, *unclear]),)):
+        done, now = changes.get(row["id"], []), copies._moment(row["modified_time"])
 
         def real(date: str | None) -> bool:
             return row["id"] not in unsure and bool(date) and copies._moment(date) < now and not _near(done, copies._moment(date))  # type: ignore[arg-type]
+        near, later = _near(done, now), None
         old, source = max((one for one in known[row["id"]] if real(one[0])), key=lambda one: copies._moment(one[0]), default=(None, None))
         edited = history.get(row["id"])
         if edited and real(edited) and (not old or copies._moment(edited) > copies._moment(old) + CLEARLY):  # An edit between the last backup and the change.
             old, source = edited, "history"
+        first = unclear.get(row["id"])
+        if first and not (near and old) and copies._moment(first["modified"]) < now and first["ended"] and now <= copies._moment(first["ended"]) + NEAR:
+            old, source, later = first["modified"], "unclear", first["later"]
+        elif not near:
+            continue
         if not old and real(row["created_time"]):
             old, source = row["created_time"], "created"
-        found.append({"id": row["id"], "name": row["name"], "path": row["full_path"], "depth": row["depth"], "kind": kind(row["mime_type"]),
-                      "altered": row["modified_time"], "old": old, "source": source})
+        kept = kind(row["mime_type"])
+        found.append({"id": row["id"], "name": row["name"], "path": row["full_path"], "depth": row["depth"], "kind": kept,
+                      "altered": row["modified_time"], "old": old, "source": source, "later": later, "no_history": source == "backup" and kept == "google" and row["id"] not in history})
     return found
+
+
+def without_history(conn: sqlite3.Connection, file_ids: list[str]) -> set[str]:
+    """Which of these have nothing from Google's version history, so that a later edit couldn't be noticed."""
+    return set(file_ids) - {row[0] for row in conn.execute("SELECT file_id FROM old_dates WHERE source = 'history'")}
 
 
 def overview(conn: sqlite3.Connection) -> dict[str, Any]:
