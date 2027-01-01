@@ -7,6 +7,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
 
+from . import search
+
 FIRST_YEAR = 1990  # A camera whose clock was never set gives an early date.
 TAKEN = re.compile(r"(\d{4})[:-](\d\d)[:-](\d\d)")
 
@@ -32,10 +34,19 @@ def details(row: sqlite3.Row, group: str) -> dict[str, Any]:
     return {"name": row["name"], "created": row["created_time"], "taken": taken_day(row["taken_time"], row["created_time"]), "camera": row["camera"] or None, "group": group}
 
 
-def description(kept: dict[str, Any]) -> str:
-    """The text for Drive's own description. Never people, addresses or places."""
-    parts = [f"Original name: {kept['name']}", kept["created"] and f"Added to Drive: {moment(kept['created']):%Y-%m-%d}", kept["taken"] and f"Photo taken: {kept['taken']}",
-             kept["camera"] and f"Camera: {kept['camera']}", f"Filed in: {kept['group']}"]
+def known_people(conn: sqlite3.Connection) -> set[str]:
+    """Full names of everyone the last sync or the owner named."""
+    found = conn.execute("SELECT display_name FROM permissions WHERE display_name IS NOT NULL UNION SELECT name FROM person_names UNION SELECT owner_display_name FROM files WHERE owner_display_name IS NOT NULL")
+    return {search.fold(row[0].strip()) for row in found if " " in row[0].strip()}
+
+
+def description(kept: dict[str, Any], people: set[str] = frozenset()) -> str:  # type: ignore[assignment]
+    """The text for Drive's own description. A file or folder name that holds an address or a known person's full name is left out."""
+    def personal(name: str) -> bool:
+        plain = search.fold(name)
+        return "@" in name or any(person in plain for person in people)
+    parts = [not personal(kept["name"]) and f"Original name: {kept['name']}", kept["created"] and f"Added to Drive: {moment(kept['created']):%Y-%m-%d}", kept["taken"] and f"Photo taken: {kept['taken']}",
+             kept["camera"] and f"Camera: {kept['camera']}", not personal(kept["group"]) and f"Filed in: {kept['group']}"]
     return "\n".join(part for part in parts if part)
 
 

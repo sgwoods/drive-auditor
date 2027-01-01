@@ -182,7 +182,7 @@ The day a photo was taken comes from Google, and needs one **Full sync** after u
 Each file's name, dates, camera and folder are kept on your Mac, shown under **Before it was filed** in its details, and added to its description in Drive if that's empty. If Drive changes a file's date because of that, Drive Auditor stops adding descriptions.
 
 **All of them at once.** On the same page is a button, **Gather these into one folder**. It moves them straight into the private folder
-called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone, here and when you tick one yourself. The
+called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone, here and when you tick one yourself. Drive is asked again just before each file moves, in case it was shared since your last sync. The
 preview points out a file that has the same name and size as one already in a folder.
 
 ## Better folder names

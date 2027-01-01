@@ -194,3 +194,56 @@ def test_a_description_goes_with_the_date_the_file_already_had():
     client = DriveChanger(None, 1000, 1000, service=build("drive", "v3", http=Patched({"f": {"id": "f", "modifiedTime": when}}), cache_discovery=False))
     assert client.describe("f", "Text", when) == when
     assert sent == [("PATCH", {"description": "Text", "modifiedTime": when})]
+
+
+@pytest.mark.parametrize("request_", [Request("file_group", file_ids=["p9"], to_new="Trip"), Request("gather")])
+@pytest.mark.parametrize("hidden", [False, True])
+def test_a_file_shared_since_the_last_sync_stays_put(synced, drive, request_, hidden):
+    job = remediation.plan(synced, request_)
+    if hidden:
+        drive.errors["read", "p9"] = DriveError("no", 403, {"insufficientFilePermissions"})
+    else:
+        drive.direct["p9"][SAM["id"]] = SAM
+    run(synced, drive, job)
+    found = items(synced, job)["p9"]
+    assert found["status"] == "skipped" and drive.items["p9"]["parent"] is None and "description" not in drive.items["p9"]
+    assert ("doesn't show" if hidden else "Other people can open this now") in found["error_message"]
+
+
+def test_a_file_shared_during_the_move_gets_no_description(synced, drive):
+    move = drive.move_item
+
+    def share(file_id, to, old):
+        move(file_id, to, old)
+        drive.direct[file_id][SAM["id"]] = SAM
+    drive.move_item = share
+    job = file_group(synced, ids=["p9"])
+    run(synced, drive, job)
+    assert "description" not in drive.items["p9"] and "saved only on this Mac" in items(synced, job)["p9"]["error_message"]
+
+
+@pytest.mark.parametrize("reads", [True, False])
+def test_a_lost_answer_still_compares_the_date(synced, drive, reads):
+    drive.modified_after = "2026-12-20T10:00:00.000Z"
+    real, described = drive.describe, drive.described
+
+    def cut_off(*args):
+        real(*args)
+        if not reads:
+            drive.described = lambda file_id: (_ for _ in ()).throw(DriveError("Drive could not be reached."))
+        raise DriveError("Drive could not be reached.")
+    drive.describe = cut_off
+    run(synced, drive, file_group(synced))
+    assert sum("description" in drive.items[file_id] for file_id in ("p9", "p10")) == 1
+    assert synced.execute("SELECT no_descriptions FROM sync_state").fetchone()[0] == reads
+    assert described
+
+
+def test_people_and_addresses_stay_out_of_descriptions():
+    kept = {"name": "For kim@friend.example, June.jpg", "created": None, "taken": "2018-06-02", "camera": None, "group": "2018-06-02 Kim Example party"}
+    assert filing.description(kept, {"kim example"}) == "Photo taken: 2018-06-02"
+
+
+def test_a_very_large_group_is_offered_in_parts(synced, monkeypatch):
+    monkeypatch.setattr(batches, "MOST", 3)
+    assert [len(group["files"]) for group in batches.suggest(synced)["groups"]] == [3, 1]

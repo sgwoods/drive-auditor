@@ -211,12 +211,14 @@ class SharingDrive(FakeDrive):
     def described(self, file_id):
         self._fail(("described", file_id))
         entry = self.items[file_id]
-        return {"description": entry.get("description"), "modifiedTime": "2018-07-01T10:00:00.000Z", "ownedByMe": entry["owner"] is None, "capabilities": {"canEdit": True}}
+        return {"description": entry.get("description"), "modifiedTime": entry.get("modified", "2018-07-01T10:00:00.000Z"), "ownedByMe": entry["owner"] is None, "capabilities": {"canEdit": True}}
 
     def describe(self, file_id, text, modified):
         self._fail(("describe", file_id))
         self.items[file_id]["description"] = text
-        return self.modified_after or modified
+        self.items[file_id]["modified"] = self.modified_after or modified
+        self._done("describe", file_id)
+        return self.items[file_id]["modified"]
 
     def where(self, made):
         """The names of a copy and the folders it is in, from the top."""

@@ -84,11 +84,12 @@ async def stream(sync_id: str, request: Request) -> StreamingResponse:
     async def events() -> AsyncIterator[str]:
         previous = None
         while True:
-            current = json.dumps(asdict(task))
+            now = asdict(task)
+            current = json.dumps(now)
             if current != previous:
                 yield f"data: {current}\n\n"
                 previous = current
-            if task.status != "running":
+            if now["status"] != "running":  # What was sent, because the task may have ended since.
                 return
             await asyncio.sleep(0.3)
 

@@ -16,6 +16,7 @@ from .filing import moment, taken_day
 
 TOGETHER = timedelta(seconds=60)  # A long upload arrives a few files at a time, seconds apart.
 FEWEST = 3
+MOST = 5000  # As many as one change can hold.
 
 
 def _in_order(name: str) -> list[tuple[int, int, str]]:
@@ -91,6 +92,7 @@ def suggest(conn: sqlite3.Connection, skipped: bool = False) -> dict[str, Any]:
     passed = {row[0] for row in conn.execute("SELECT file_id FROM loose_skipped")}
     loose = [move for move in moves.loose(conn) if not move.row["is_folder"] and move.reason in (None, "maybe_hidden")]
     groups, rest = _grouped([move for move in loose if (move.row["id"] in passed) == skipped])
+    groups = [{**group, "members": group["members"][start:start + MOST]} for group in groups for start in range(0, len(group["members"]), MOST)]
     groups.sort(key=lambda group: (-len(group["members"]), group["day"]))
     _words(conn, groups)
     on = _people(conn, [move.row["id"] for group in groups for move in group["members"] if move.reason])

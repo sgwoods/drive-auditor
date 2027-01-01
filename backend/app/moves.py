@@ -208,6 +208,8 @@ class Mover:
 
     def __init__(self, conn: sqlite3.Connection, client: Any, target: dict[str, Any]):
         self._conn, self._client, self._target = conn, client, target
+        self._unsure = False  # Drive never said how adding a description ended.
+        self._people: set[str] | None = None
         self._copier = copies.Copier(conn, client)  # It finds or makes folders, and adds what is new to the local list.
 
     def _place(self, planned: sqlite3.Row) -> str:
@@ -272,26 +274,57 @@ class Mover:
             filing.record(self._conn, item["file_id"], kept, sync._now())
         return kept
 
+    def _opened_by_others(self, file_id: str) -> str | None:
+        """Why a file that is meant to be private isn't, as Drive sees it now. An old sync can't tell."""
+        try:
+            _, _, permissions = self._client.current_access(file_id)
+        except DriveError as exc:
+            if exc.status in (403, 404) and not exc.reasons & STOPS:
+                return "Google doesn't show who can open this, so it was left where it is."
+            raise
+        if not permissions:
+            return "Google doesn't show who can open this, so it was left where it is."
+        if any(entry["role"] != "owner" and not entry.get("deleted") for entry in permissions):
+            return ("Other people can open this now, so it may be in a folder of someone else's that you can't see. It was left where it is."
+                    " Press Update, remove their access if you don't need it, then try again.")
+        return None
+
     def _describe(self, file_id: str, kept: dict[str, Any]) -> str | None:
         """Put the same details in Drive, if nobody wrote a description there. The file has moved either way, so a problem here is only a note."""
-        if self._conn.execute("SELECT no_descriptions FROM sync_state").fetchone()[0]:
+        if self._unsure or self._conn.execute("SELECT no_descriptions FROM sync_state").fetchone()[0]:
             return None
-        text = filing.description(kept)
+        if self._people is None:
+            self._people = filing.known_people(self._conn)
+        text = filing.description(kept, self._people)
+        failed = "Its original details are saved on this Mac, but couldn't be added to its description in Drive."
         try:
+            if self._opened_by_others(file_id):
+                return "Other people may be able to open this now, so its original details are saved only on this Mac."
             now = self._client.described(file_id)
             if now.get("description") == text:
                 self._conn.execute("UPDATE filed SET in_drive = 1 WHERE file_id = ?", (file_id,))
                 return None
             if (now.get("description") or "").strip() or not now.get("ownedByMe") or not (now.get("capabilities") or {}).get("canEdit"):
                 return None
+        except DriveError:
+            return failed
+        try:
             after = self._client.describe(file_id, text, now["modifiedTime"])
         except DriveError:
-            return "Its original details are saved on this Mac, but couldn't be added to its description in Drive."
+            # It may have worked without an answer, so the date still has to be compared before another file gets one.
+            try:
+                again = self._client.described(file_id)
+            except DriveError:
+                self._unsure = True
+                return failed
+            if again.get("description") != text:
+                return failed
+            after = again["modifiedTime"]
         self._conn.execute("UPDATE filed SET in_drive = 1 WHERE file_id = ?", (file_id,))
         if copies._moment(after) == copies._moment(now["modifiedTime"]):
             return None
         self._conn.execute("UPDATE sync_state SET no_descriptions = 1")
-        return ("Adding a description changed this file's date in Drive, so Drive Auditor won't add any more. Original details are still saved on this Mac.")
+        return "Adding a description changed this file's date in Drive, so Drive Auditor won't add any more. Original details are still saved on this Mac."
 
     def _move(self, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:
         file_id = item["file_id"]
@@ -318,6 +351,8 @@ class Mover:
             return "skipped", "Someone else has files in this folder, and they would move with it, so it was left where it is.", {}
         place = self._place(planned)
         problem = self._why_not_here(place, about["allowed"])
+        if problem is None and planned["old_parent"] is None:  # Last, so as little time as possible passes before the move.
+            problem = self._opened_by_others(file_id)
         if problem:
             return "skipped", problem, {}
         # Saved before Drive is asked, so an interrupted move can be recognised, and any move can be undone.
