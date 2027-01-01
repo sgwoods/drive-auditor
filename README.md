@@ -339,6 +339,9 @@ no tick.
 
 ## Acting on several files at once
 
+Tick files in any list of files, such as the ones in no folder, and choose **Remove people…** to see everyone who can open them. Tick who to take off, or lower to
+viewing. Only the files you ticked are covered, and you see a preview first.
+
 Tick rows on Files, on Links, or in the list under an open person or domain. Folders opened in place have ticks too, and ticking a folder includes
 everything inside it. **Select all** covers every page of the list, up to 5,000 rows. You can then make your own copies, stop link sharing or remove
 that person's access, add the items to a collection, or add them to your fix list. Anything that changes Drive shows one preview first.

@@ -186,6 +186,31 @@ def _selected(conn: sqlite3.Connection, request: Request, found: dict[str, dict[
             if file_id in inside or (row["source_file_id"], row["permission_id"]) in origins]
 
 
+def who_has_access(conn: sqlite3.Connection, file_ids: list[str]) -> dict[str, Any]:
+    """Everyone but the owner of this account with access to these items or anything inside them, as of the last sync. Only what this account owns counts."""
+    me, (_, children) = own.load(conn), _links(conn)
+    inside = _walk(file_ids, children, lambda item: True)
+    people: dict[tuple[str, str], dict[str, Any]] = {}
+    mine: set[str] = set()
+    for row in conn.execute("SELECT f.id, f.owned_by_me, f.can_share, p.permission_id, p.type, p.email_address, p.domain, p.role, p.deleted, p.source_file_id,"
+                            " COALESCE(n.name, p.display_name) AS name FROM files f LEFT JOIN permissions p ON p.file_id = f.id AND p.role != 'owner'"
+                            " LEFT JOIN person_names n ON n.email = p.email_address WHERE f.id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(inside)),)):
+        if not (row["owned_by_me"] and row["can_share"]):
+            continue
+        mine.add(row["id"])
+        value = {"domain": row["domain"], "anyone": "anyone"}.get(row["type"], row["email_address"])
+        if not value or me.is_mine(row["permission_id"], row["email_address"]):
+            continue
+        entry = people.setdefault((row["type"], value), {"type": row["type"], "value": value, "name": None, "items": set(), "can_lower": False, "above": False, "closed": True})
+        entry["items"].add(row["id"])
+        entry["name"] = entry["name"] or row["name"]
+        entry["closed"] = entry["closed"] and bool(row["deleted"])
+        entry["can_lower"] = entry["can_lower"] or not row["deleted"] and row["role"] != "reader"
+        entry["above"] = entry["above"] or row["source_file_id"] not in (None, *inside)
+    found = sorted(({**entry, "items": len(entry["items"])} for entry in people.values()), key=lambda entry: (-entry["items"], entry["value"]))
+    return {"people": found, "not_yours": sum(1 for item in set(file_ids) if item not in mine), "inside": len(inside) > len(set(file_ids))}
+
+
 def _starts_on_own(found: dict[str, dict[str, sqlite3.Row]], row: sqlite3.Row) -> bool:
     origin = found.get(row["source_file_id"], {}).get(row["permission_id"])
     return origin is not None and bool(origin["owned_by_me"])

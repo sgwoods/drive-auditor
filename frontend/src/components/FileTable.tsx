@@ -1,5 +1,5 @@
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type RowSelectionState } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, FileLock2, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, FileLock2, UserMinus, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { DriveFile, Page, Params } from "../api/client";
 import { useData, useShared } from "../lib/data";
@@ -9,9 +9,10 @@ import { FinishedTag, Flag } from "./Flag";
 import { FileIcon } from "./FileIcon";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
-import { Picking, useSelectAll, type Picked } from "../lib/picks";
+import { MOST, Picking, useSelectAll, type Picked } from "../lib/picks";
 import { ActionButton } from "./Actions";
 import { BulkActions } from "./BulkActions";
+import { PeopleDialog } from "./PeopleDialog";
 import { Button, Card, Loaded, Message, PAGE_SIZE, Pager, RiskBadge } from "./ui";
 
 export interface Sort { by: string; descending: boolean }
@@ -24,6 +25,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   const { openFile, ask, hoverPreview, setHoverPreview } = useShared();
   const [expanded, setExpanded] = useState<string>();
   const [selected, setSelected] = useState<RowSelectionState>({});
+  const [removing, setRemoving] = useState(false);
   const chosen = Object.keys(selected).filter((id) => selected[id]);
   const state = useData<Page<DriveFile>>("/files",
     { ...query, sort: sort.by, descending: sort.descending, limit: PAGE_SIZE, offset });
@@ -84,10 +86,12 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
   const sortable = new Set(["name", "risk", "people", "owner", "modified"]);
 
   return <Card className="overflow-hidden">
+    {removing && <PeopleDialog ids={chosen} onClose={() => setRemoving(false)} />}
     <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2">
       {chosen.length ? <>
         <span className="font-medium">{count(chosen.length)} selected</span>
         <span className="flex flex-wrap justify-end gap-2">
+          {chosen.length <= MOST && <Button onClick={() => setRemoving(true)}><UserMinus size={14} />Remove people…</Button>}
           <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><ActionButton action="move" request={{ action: "move", file_ids: chosen }} />{chosen.length <= 500 && <Button onClick={() => ask(chosen)}><FileLock2 size={14} />Request a fix…</Button>}</BulkActions>
           {everything.offered && <Button disabled={everything.busy} onClick={everything.all}>{everything.label}</Button>}
         </span>

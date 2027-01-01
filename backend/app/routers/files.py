@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
-from .. import collections, marks, queries, sync, todo
+from .. import collections, marks, queries, remediation, sync, todo
 from ..auth import now_utc
 from ..drive_client import DriveError, ReauthRequired
 from ..deps import Reader, Slug, prepare, writer
@@ -163,6 +163,16 @@ class Items(BaseModel):
 def item_marks(body: Items, conn: Reader) -> dict[str, dict[str, Any]]:
     """What to warn about on each row. Only reads, but the list of rows is too long for an address."""
     return marks.describe(conn, body.ids)
+
+
+class Ticked(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/files/people")
+def files_people(body: Ticked, conn: Reader) -> dict[str, Any]:
+    """Who can open these, to choose from before a change is previewed. Only reads, but the list of files is too long for an address."""
+    return remediation.who_has_access(conn, body.ids)
 
 
 @router.get("/shares")

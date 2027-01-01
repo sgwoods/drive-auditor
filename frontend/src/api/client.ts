@@ -96,6 +96,11 @@ export interface Ask {
 }
 export type OthersReason = "personal" | "family" | "direct";
 /** Whose access to change, and where. No files means everywhere. */
+/** Who can open the ticked items, or anything inside them. */
+export interface TickedPeople {
+  people: { type: "user" | "group" | "domain" | "anyone"; value: string; name: string | null; items: number; can_lower: boolean; /** Some of it starts on a folder above. */ above: boolean; closed: boolean }[];
+  not_yours: number; inside: boolean;
+}
 export interface ChangeRequest {
   /** `copy` makes own copies of files that other people own, chosen by owner, by group or by file. */
   action: JobAction;

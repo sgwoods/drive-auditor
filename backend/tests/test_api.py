@@ -211,7 +211,7 @@ def test_only_a_confirmed_or_resumed_job_can_change_drive(api):
     changing = {(route.path, method) for module in (main.ask_files, main.collections, main.dates, main.dropbox, main.files, main.folder_names, main.jobs, main.login, main.loose, main.old_accounts, main.people, main.plans, main.private_words, main.profiles, main.todo)
                 for route in module.router.routes for method in route.methods - {"GET", "HEAD"}}
     assert {path for path, _ in changing} == {
-        "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/trusted", "/api/trusted/{identity_id}",
+        "/api/profiles/auth", "/api/sync/{mode}", "/api/files/{file_id}/refresh", "/api/files/people", "/api/trusted", "/api/trusted/{identity_id}",
         "/api/people/links", "/api/people/combine", "/api/people/many", "/api/people/not-same", "/api/people/mine", "/api/groups", "/api/groups/{group_id}", "/api/groups/{group_id}/members", "/api/groups/{group_id}/merge", "/api/groups/{group_id}/family",
         "/api/fix-list", "/api/fix-list/{item_id}",
         "/api/asks", "/api/asks/options", "/api/asks/open", "/api/asks/{ask_id}", "/api/asks/{ask_id}/file", "/api/asks/{ask_id}/declined",
@@ -232,6 +232,18 @@ def test_dashboard(api):
     expected = {"total_files": 8, "anyone_count": 3, "anyone_writer_count": 1, "external_writers": 1,
                 "external_people": 2, "non_owned_files": 1, "unknown_files": 1, "high_risk_files": 1}
     assert {key: data[key] for key in expected} == expected
+
+
+def test_people_are_listed_for_just_the_ticked_files(api):
+    ids = {row["name"]: row["id"] for row in api.get("/api/files", params={"limit": 50}).json()["items"]}
+
+    def who(*names):
+        found = api.post("/api/files/people", json={"ids": [ids[name] for name in names]}).json()
+        return [(row["value"], row["items"], row["can_lower"], row["above"]) for row in found["people"]], found["not_yours"], found["inside"]
+    assert who("Diary") == ([], 0, False)
+    assert who("Budget été.xlsx", "Diary", "Theirs") == ([("kim@friend.example", 1, False, False), ("sam@partner.example", 1, True, True)], 1, False)
+    assert who("Team") == ([("sam@partner.example", 3, True, False), ("kim@friend.example", 1, False, False)], 0, True)
+    assert who("Flyer.pdf") == ([("anyone", 1, False, True)], 0, False)
 
 
 def test_folder_tree_rolls_up_everything_below(api):
