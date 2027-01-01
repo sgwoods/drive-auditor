@@ -174,7 +174,7 @@ doesn't work, so the preview offers to move it to a folder of yours, up to 200 f
 access. Afterwards it asks again and tells you whether they're really gone. People added to the file itself stay, and the file can't be put back in that folder.
 
 **A shared file that's in no folder.** Tick it and choose **Move**. If Drive confirms that everyone on it was added to the file itself, it moves like any other, and they keep their access.
-The preview names them, and who would get in through the new folder. Drive is asked again afterwards, and you're told if anyone lost it. If Drive can't confirm it, the file stays until you choose to see who would keep or lose access.
+The preview names them, who would get in through the new folder, and anyone who could do more or less there than now. Drive is asked again afterwards, and you're told if anyone lost it. If Drive can't confirm it, the file stays until you choose to see who would keep or lose access.
 
 **Dates.** Closing a link, removing someone or moving a file can change its modified date in Drive. Drive Auditor reads the date before each change, compares it afterwards and puts the old one
 back, if Google's clock shows that the change altered it. A later date is left alone, because it may be a real edit. An edit in the same few seconds as the change can't be told

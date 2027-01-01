@@ -350,7 +350,7 @@ def look_at_people(conn: sqlite3.Connection, client: Any, file_ids: list[str]) -
             for (permission_id,) in conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND role != 'owner'", (file_id,)).fetchall():
                 _save_live(conn, file_id, permission_id, _find(permissions, permission_id))
             listed = {row[0] for row in conn.execute("SELECT permission_id FROM permissions WHERE file_id = ?", (file_id,))}
-        where = moves.where_from(permissions)
+        where, looked.roles[file_id] = moves.where_from(permissions), moves.on_the_file(permissions)
         # Someone the local list doesn't have couldn't be shown, so that isn't an answer.
         if where == "direct" and all(entry["id"] in listed for entry in permissions if not entry.get("deleted")):
             looked.direct.add(file_id)
@@ -496,7 +496,7 @@ def _plan_moving(conn: sqlite3.Connection, request: Request, looked: moves.Looke
         target = {"new": moves.LOOSE, "tag": "loose", "group": group}
         for move in chosen:
             if request.end_hidden:
-                moves.leave_hidden(conn, move)
+                moves.leave_hidden(conn, move, looked)
             move.trail = [(job_id, group)]  # Its own folder each time, so two groups with one name stay apart.
             move.about["kept"] = filing.details(move.row, group)
     elif request.action == "move_back":
@@ -988,7 +988,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}

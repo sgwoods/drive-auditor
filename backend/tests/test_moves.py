@@ -366,7 +366,70 @@ def test_when_drive_does_not_say_the_owner_is_warned_and_told_afterwards(hidden,
     run(hidden, drive, job)
     done = items(hidden, job)
     assert "sam@partner.example" in done["minutes"]["error_message"].lower() and "can't open this any more" in done["minutes"]["error_message"]
-    assert done["letter"]["error_message"] == "Checked in Drive: everyone you meant to keep can still open it."
+    assert "same people as before the move" in done["letter"]["error_message"]
+
+
+def roles(place):
+    return {one["email"]: (one.get("was"), one["role"]) for one in place["move"]["keeps"]}
+
+
+@pytest.mark.parametrize("file_id", ["letter", "draft"])
+def test_someone_who_can_do_more_in_the_new_folder_is_shown_so(hidden, drive, file_id):
+    drive.add("draft", KIM, name="Draft")
+    drive.direct["home"] = {KIM["id"]: {**KIM, "role": "writer"}}
+    full(hidden, client=drive)
+    _, shown = filing(hidden, drive, file_id)
+    assert roles(shown["places"][0]) == {KIM["emailAddress"]: ("reader", "writer")}
+
+
+def test_someone_who_keeps_less_than_the_unseen_folder_gave_is_shown_so(hidden, drive):
+    drive.direct["minutes"][SAM["id"]] = {**SAM, "role": "reader"}  # The folder lets Sam edit.
+    job, shown = ending(hidden, drive, "minutes")
+    assert roles(shown["places"][0])[SAM["emailAddress"]] == ("writer", "reader")
+    run(hidden, drive, job)
+    assert items(hidden, job)["minutes"]["error_message"] == "Checked in Drive: the access you wanted to end is gone."
+
+
+def without_details(drive):
+    real = drive.access
+    drive.access = lambda file_id: [{key: value for key, value in entry.items() if key != "permissionDetails"} for entry in real(file_id)]
+
+
+def test_a_slow_drive_is_never_taken_for_everyone_keeping_access(hidden, drive):
+    without_details(drive)
+    job, _ = filing(hidden, drive, "minutes", end_hidden=True)
+    move = drive.move_item
+
+    def slow(file_id, to, old):
+        drive.freeze(file_id, 99)
+        return move(file_id, to, old)
+    drive.move_item = slow
+    run(hidden, drive, job)
+    assert "Google may need a moment" in items(hidden, job)["minutes"]["error_message"]
+
+
+def test_drive_is_asked_again_when_the_run_ends(hidden, drive):
+    without_details(drive)
+    job, _ = filing(hidden, drive, "minutes", end_hidden=True)
+    move = drive.move_item
+
+    def slow(file_id, to, old):
+        drive.freeze(file_id, 99)
+        return move(file_id, to, old)
+    drive.move_item = slow
+    remediation.execute(hidden, drive, job, Settings(), lambda: None, sleep=lambda seconds: drive.lag.clear())
+    message = items(hidden, job)["minutes"]["error_message"]
+    assert SAM["emailAddress"] in message and "can't open this any more" in message
+    assert hidden.execute("SELECT error_message FROM audit_log WHERE job_id = ? AND file_id = 'minutes' ORDER BY id DESC", (job,)).fetchone()[0] == message
+
+
+def test_someone_taken_off_since_the_preview_is_not_blamed_on_the_folder(hidden, drive):
+    drive.direct["letter"][SAM["id"]] = SAM
+    full(hidden, client=drive)
+    job, _ = filing(hidden, drive, "letter")
+    del drive.direct["letter"][SAM["id"]]
+    run(hidden, drive, job)
+    assert items(hidden, job)["letter"]["error_message"] == "Checked in Drive: everyone you meant to keep can still open it."
 
 
 # The changed date

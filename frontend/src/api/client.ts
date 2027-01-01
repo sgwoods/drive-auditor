@@ -159,7 +159,7 @@ export interface JobSummary {
   completed_at: string | null;
 }
 /** Someone, or a link, that this change leaves as they are. `items` counts items inside a folder that they can open. */
-export interface JobPerson { id: string; type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null; me: boolean; items: number }
+export interface JobPerson { id: string; type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null; me: boolean; items: number; /** For moves: what they could do before, if that changes. */ was?: Role }
 export interface JobPlace {
   id: number;
   file_id: string;

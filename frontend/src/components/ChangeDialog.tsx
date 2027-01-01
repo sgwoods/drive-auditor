@@ -99,6 +99,7 @@ const REASONS: [OthersReason, string][] = [["personal", "It has something person
 const RESULT: Record<string, string> = { succeeded: "Done", failed: "Not changed", skipped: "Left alone", started: "Not confirmed", unconfirmed: "Not confirmed",
   removed_via_parent: "Done", changed_via_parent: "Done" };
 
+const STEP = { reader: 0, commenter: 1, writer: 2, fileOrganizer: 3, organizer: 4, owner: 5 };
 const called = (person: JobPerson) => person.me ? "You" : person.name ?? who(person);
 
 /** One line of names, which opens to show each address and what they can do. */
@@ -109,11 +110,13 @@ function People({ label, people, few }: { label: string; people: JobPerson[]; fe
     <span className="text-soft">{label}:</span> {open ? plural(people.length, people.some((person) => person.type !== "user") ? "entry" : "person", people.some((person) => person.type !== "user") ? "entries" : "people") : `${names}${people.length > 3 ? ` and ${count(people.length - 3)} more` : ""}`}{" "}
     <span className="text-accent">{open ? "Hide" : "Show"}</span></button>
     {open && <ul className="mt-0.5 space-y-0.5 border-l border-line pl-2">{people.map((person) => <li key={person.id}>{called(person)}
-      <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {roleText[person.role]}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
+      <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {person.was ? `${roleText[person.was]} → ${roleText[person.role]}` : roleText[person.role]}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
 }
 
 function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: boolean; few: boolean; /** They all go to one folder, named above the list. */ grouped: boolean }) {
   const { move } = place;
+  const keeps = move?.keeps.filter((person) => !person.was) ?? [], more = move?.keeps.filter((person) => person.was && STEP[person.role] > STEP[person.was]) ?? [];
+  const less = move?.keeps.filter((person) => person.was && STEP[person.role] < STEP[person.was]) ?? [];
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
     <div className="min-w-0 flex-1"><p className="[overflow-wrap:anywhere]"><DriveName id={place.file_id} name={place.name} /></p>
@@ -121,8 +124,10 @@ function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: bo
       {move && <>
         {move.loses.length > 0 && <People label={preview ? "Loses access" : "Expected to lose access"} people={move.loses} few={few} />}
         {move.gains.length > 0 && <People label={preview ? "Gains access" : "Gained access"} people={move.gains} few={few} />}
-        {preview && move.ending && move.keeps.length > 0 && <p className="text-xs text-mid">{move.unclear ? "Drive doesn't say where the access of those below comes from. If it's from a folder you can't see, they lose it. Drive is asked again afterwards, and you'll be told." : "Those below were added to the file itself, so moving it doesn't end their access. Remove them separately."}</p>}
-        {move.keeps.length > 0 && <People label={preview ? "Keeps access" : "Kept access"} people={move.keeps} few={few} />}
+        {more.length > 0 && <People label={preview ? "Can do more in the new folder" : "Can do more now"} people={more} few={few} />}
+        {less.length > 0 && <People label={preview ? "Can do less afterwards" : "Can do less now"} people={less} few={few} />}
+        {preview && move.ending && keeps.length > 0 && <p className="text-xs text-mid">{move.unclear ? "Drive doesn't say where the access of those below comes from. If it's from a folder you can't see, they lose it. Drive is asked again afterwards, and you'll be told." : "Those below were added to the file itself, so moving it doesn't end their access. Remove them separately."}</p>}
+        {keeps.length > 0 && <People label={preview ? "Keeps access" : "Kept access"} people={keeps} few={few} />}
         {!move.known ? <p className="text-xs text-mid">Google doesn't show everyone who can open this.</p>
           : move.loses.length + move.gains.length + move.keeps.length === 0 && <p className="text-xs text-soft">Only you can open it, before and after.</p>}
         {preview && move.twin && <p className="text-xs text-mid [overflow-wrap:anywhere]">You have a file with the same name and size at {folderOf(`${move.twin}/`)}. One of them may be a spare.</p>}</>}

@@ -20,6 +20,7 @@ from .sync import FOLDER
 STILL = "Check this one."
 LOOSE = "Orphaned"  # The owner's own name for the folder that gathers files which are in none.
 STOPS = dates.STOPS
+LATER = f"{STILL} It moved, but Drive hadn't been asked again who can open it. Refresh it to check."
 
 
 @dataclass
@@ -31,6 +32,7 @@ class Move:
     trail: list[tuple[str, str]] = field(default_factory=list)
     reason: str | None = None  # Why it stays, if it does.
     about: dict[str, Any] = field(default_factory=dict)
+    roles: dict[str, str] = field(default_factory=dict)  # See Looked.roles.
 
 
 @dataclass
@@ -38,12 +40,23 @@ class Looked:
     """What Drive just said about everyone on some files that are in no known folder."""
     direct: set[str] = field(default_factory=set)  # Everyone was added to the file itself, so it isn't in a folder that isn't shown.
     unclear: set[str] = field(default_factory=set)  # Drive doesn't say where some of the access comes from.
+    roles: dict[str, dict[str, str]] = field(default_factory=dict)  # For each file, what people added to the file itself can do without its folder.
 
 
 def _from_folder(entry: dict[str, Any]) -> bool | None:
     """Whether any of this access comes from a folder. None if Drive doesn't say."""
     details = entry.get("permissionDetails") or []
     return any(detail.get("inherited") for detail in details) if details else None
+
+
+def on_the_file(permissions: list[dict[str, Any]]) -> dict[str, str]:
+    """What each person added to the file itself was given there, which may be less than what a folder gives them."""
+    found = {}
+    for entry in permissions:
+        given = [detail["role"] for detail in entry.get("permissionDetails") or [] if not detail.get("inherited") and detail.get("role")]
+        if given:
+            found[entry["id"]] = max(given, key=lambda role: own.RANK.get(role, 0))
+    return found
 
 
 def where_from(permissions: list[dict[str, Any]]) -> str:
@@ -155,6 +168,7 @@ def choose(conn: sqlite3.Connection, file_ids: list[str], end_hidden: bool = Fal
                 move.reason, move.about["direct"] = None, True
             elif move.reason and end_hidden and not row["is_folder"]:
                 move.reason, move.about["ending"], move.about["unclear"] = None, True, row["id"] in looked.unclear
+                move.roles = looked.roles.get(row["id"], {})
             if move.old is None:
                 move.about["loose"] = True
             move.reason = move.reason or ("holds_others" if _holds_others(conn, row) else None)
@@ -193,11 +207,12 @@ def loose(conn: sqlite3.Connection) -> list[Move]:
     return found
 
 
-def leave_hidden(conn: sqlite3.Connection, move: Move) -> None:
+def leave_hidden(conn: sqlite3.Connection, move: Move, looked: Looked | None = None) -> None:
     """Let a loose file move although it may be in a folder this account can't see, if that ends the access the folder gives."""
     if move.reason == "maybe_hidden":
         move.reason = _ends(conn, move.row)
         move.about["ending"] = True
+        move.roles = looked.roles.get(move.row["id"], {}) if looked else {}
 
 
 def maybe_hidden(conn: sqlite3.Connection, file_ids: list[str]) -> list[str]:
@@ -286,8 +301,9 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
             if above and new is None:
                 loses.append(person(entry, row["role"]))
             else:
-                role = new["role"] if new and (above or own.RANK.get(new["role"], 0) > own.RANK.get(row["role"], 0)) else row["role"]
-                keeps.append(person(entry, role))
+                stays = None if above else move.roles.get(key, row["role"])
+                role = max((one for one in (stays, new["role"] if new else None) if one), key=lambda one: own.RANK.get(one, 0))
+                keeps.append({**person(entry, role), **({"was": row["role"]} if role != row["role"] else {})})
         gains = [person(entry, entry["role"]) for key, entry in given.items() if key not in on]
         gains, keeps, loses = ([one for one in people if not one["me"]] for people in (gains, keeps, loses))
         lists += [gains, keeps, loses]
@@ -298,6 +314,17 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
         for one in people:
             one["name"] = called.get(one["email"]) or one["name"]
         people.sort(key=lambda one: (one["type"] == "user", -own.RANK.get(one["role"], 0), (one["name"] or one["email"] or "").lower()))
+
+
+def _called(people: list[dict[str, Any]]) -> str:
+    names = [one["email"] or one["domain"] or "anyone with the link" for one in people]
+    text = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return text[0].upper() + text[1:] if text.startswith("anyone") else text
+
+
+def _less(keeps: list[dict[str, Any]], now: dict[str, str], before: dict[str, str]) -> list[dict[str, Any]]:
+    """Who can do less now than just before the move, and than the preview said."""
+    return [one for one in keeps if one["id"] in now and own.RANK.get(now[one["id"]], 0) < min(own.RANK.get(one["role"], 0), own.RANK.get(before[one["id"]], 0))]
 
 
 class Mover:
@@ -312,21 +339,30 @@ class Mover:
         self._copier = copies.Copier(conn, client)  # It finds or makes folders, and adds what is new to the local list.
 
     def _ended(self, file_id: str, about: dict[str, Any]) -> str:
-        """Ask Drive whether the access that should have ended really did, and whether the rest is still there."""
+        """Ask Drive who can open this now, and say where that differs from the preview. Only those who could open it just before the move count."""
         try:
-            on = {entry["id"] for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
+            now = {entry["id"]: entry["role"] for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
         except DriveError:
             return f"{STILL} It moved, but Drive couldn't be asked who can open it now. Refresh it to check."
-        still, gone = ([one["email"] or one["domain"] or "anyone with the link" for one in about[part] if (one["id"] in on) == wrong] for part, wrong in (("loses", True), ("keeps", False)))
-        lost = (f"{', '.join(gone[:3])}{f' and {len(gone) - 3} more' if len(gone) > 3 else ''} can't open this any more, because that came from the folder it was in."
-                " Share it with them again in Drive if they should.") if gone else ""
-        if gone and not still:
-            return f"{STILL} {lost[0].upper()}{lost[1:]}"
+        before = about.get("before") or {one["id"]: one.get("was") or one["role"] for one in (*about["keeps"], *about["loses"])}
+        keeps, loses = ([one for one in about[part] if one["id"] in before] for part in ("keeps", "loses"))
+        still, gone = [one for one in loses if one["id"] in now], [one for one in keeps if one["id"] not in now]
+        less = _less(keeps, now, before)
+        said = []
+        if gone:
+            said.append(f"{_called(gone)} can't open this any more, because that came from the folder it was in. Share it with them again in Drive if they should.")
+        if less:
+            said.append(f"{_called(less)} can do less with this now, because the rest came from the folder it was in.")
         if still:
-            return f"{STILL} {lost[:1].upper()}{lost[1:]}{' ' if lost else ''}{', '.join(still[:3])}{f' and {len(still) - 3} more' if len(still) > 3 else ''} can still open this. Google may need a moment, so refresh it, then remove them there."
-        if not about["loses"]:
-            return "Checked in Drive: everyone you meant to keep can still open it." if about["keeps"] else ""
-        return "Checked in Drive: the access you wanted to end is gone."
+            said.append(f"{_called(still)} can still open this. Google may need a moment, so refresh it, then remove them there.")
+        if said:
+            return " ".join((STILL, *said))
+        if about.get("unclear") and keeps and all(now.get(key) == role for key, role in before.items()):
+            # Either everyone was added to the file itself, or Drive hasn't caught up. Nothing in the answer tells which.
+            return "Drive still shows the same people as before the move. Google may need a moment, so refresh this later to be sure."
+        if loses:
+            return "Checked in Drive: the access you wanted to end is gone."
+        return "Checked in Drive: everyone you meant to keep can still open it." if keeps else ""
 
     def _place(self, planned: sqlite3.Row) -> str:
         """The folder this goes in, made now if needed."""
@@ -401,6 +437,7 @@ class Mover:
                 return "Google doesn't show who can open this, so it was left where it is."
             raise
         shown = {one["id"] for one in (*about["loses"], *about["keeps"])}
+        about["before"] = {entry["id"]: entry["role"] for entry in permissions if entry["role"] != "owner" and not entry.get("deleted")}
         new = [entry for entry in permissions if entry["role"] != "owner" and not entry.get("deleted") and entry["id"] not in shown
                and not own.load(self._conn).is_this_account(entry["id"], entry.get("emailAddress"))]
         if not permissions or new:
@@ -503,6 +540,8 @@ class Mover:
         else:
             about["modified"] = found.get("modifiedTime")
         self._conn.execute("UPDATE job_moves SET new_parent = ?, about = ? WHERE id = ?", (place, json.dumps(about), planned["id"]))
+        about["check"] = bool(about.get("ending") or about.get("direct"))
+        self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         before_change()
         about["window"] = self._client.move_item(file_id, place, planned["old_parent"])
         about["look"] = found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER
@@ -522,14 +561,21 @@ class Mover:
         return "skipped", "This hadn't moved when you stopped, so it's where it was.", {}
 
     def finish(self, job_id: str, sleep: Callable[[float], None]) -> None:
-        """Look once more at Docs, Sheets and Slides. A move can change their date, perhaps a moment later. A paused run does this when it ends."""
+        """Look once more when everything has moved, because Google may need a moment: at who can open what left a folder nobody can see, and at the date of
+        Docs, Sheets and Slides, which a move can change. A paused run does this when it ends."""
         waiting = [(row["id"], row["file_id"], json.loads(row["about"])) for row in self._conn.execute(
-            "SELECT id, file_id, about FROM job_moves WHERE job_id = ? AND json_extract(about, '$.look')", (job_id,))]
+            "SELECT id, file_id, about FROM job_moves WHERE job_id = ? AND json_extract(about, '$.look') OR json_extract(about, '$.check')"
+            " AND file_id IN (SELECT file_id FROM job_items WHERE job_id = ? AND status = 'succeeded')", (job_id, job_id))]
         if waiting:
             sleep(5)
         for move_id, file_id, about in waiting:
-            note = self._same_date(file_id, about)
-            self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps({**about, "look": False}), move_id))
+            if about.get("check"):
+                found = self._ended(file_id, about)
+                for table in ("job_items", "audit_log"):
+                    self._conn.execute(f"UPDATE {table} SET error_message = NULLIF(TRIM(REPLACE(error_message, ?, ?)), '') WHERE job_id = ? AND file_id = ? AND error_message IS NOT NULL",
+                                       (LATER, found, job_id, file_id))
+            note = self._same_date(file_id, about) if about.get("look") else ""
+            self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps({**about, "look": False, "check": False}), move_id))
             if note and note.strip() not in (self._conn.execute("SELECT error_message FROM job_items WHERE job_id = ? AND file_id = ?", (job_id, file_id)).fetchone()[0] or ""):
                 self._conn.execute("UPDATE job_items SET error_message = TRIM(COALESCE(error_message, '') || ' ' || ?) WHERE job_id = ? AND file_id = ?",
                                    (note.strip(), job_id, file_id))
@@ -550,10 +596,14 @@ class Mover:
         if row is None or row[0]:  # Not listed here means it couldn't be read just now, so the next sync has to.
             self._conn.execute("UPDATE sync_state SET needs_full_sync = 1")  # Everything inside has new sharing too.
         if about.get("ending") or about.get("direct"):
-            return "succeeded", (note + self._ended(file_id, about)).strip() or None, {}
+            return "succeeded", (note + (self._ended(file_id, about) if reading else LATER)).strip() or None, {}
         on = {row[0] for row in self._conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))}
         still = [one["email"] or one["domain"] or "anyone with the link" for one in about["loses"] if one["id"] in on]
         if still:
             note += (f"Still open to {', '.join(still[:3])}{f' and {len(still) - 3} more' if len(still) > 3 else ''}. They may have been added to this directly,"
                      " or Google may need a moment. Refresh it, and remove them there if you want them out.")
+        now = {row[0]: row[1] for row in self._conn.execute("SELECT permission_id, role FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))}
+        less = _less(about.get("keeps", []), now, {one["id"]: one.get("was") or one["role"] for one in about.get("keeps", [])})
+        if less:
+            note += f"{' ' if still else ''}{_called(less)} can do less with this now, because the rest came from the folder it was in."
         return "succeeded", note.strip() or None, {}
