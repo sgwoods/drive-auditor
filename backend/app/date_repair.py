@@ -19,11 +19,12 @@ from typing import Any
 from . import copies, sync
 from .drive_client import FOLDER, DriveError
 
+CLEARLY = timedelta(minutes=1)  # Google's history and the modified date can differ by some seconds for the same edit.
 NEAR = timedelta(seconds=15)  # The history has this Mac's clock, in whole seconds.
 SAVED = "old-dates.json"  # In the account's own folder: {file id: {"modified": date, "source": where it was found}}
 GOOGLE = "application/vnd.google-apps."
 # Changes to the item itself, a failed repair, and changes to the folder that gave the access.
-CHANGES = """SELECT file_id, timestamp FROM audit_log WHERE status = 'succeeded' AND action IN ('delete_permission', 'update_permission', 'add_me', 'move_file', 'rename_folder')
+CHANGES = """SELECT file_id, timestamp FROM audit_log WHERE status = 'succeeded' AND action IN ('delete_permission', 'update_permission', 'check', 'add_me', 'move_file', 'rename_folder')
  OR status = 'failed' AND action = 'restore_date'
  UNION ALL SELECT i.file_id, o.executed_at FROM job_items i JOIN job_items o ON o.job_id = i.job_id AND o.file_id = i.origin_id AND o.permission_id = i.permission_id
  WHERE i.action = 'check' AND i.status IN ('removed_via_parent', 'changed_via_parent') AND o.status = 'succeeded' AND o.action != 'check' AND o.executed_at IS NOT NULL"""
@@ -49,10 +50,16 @@ def altered(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """Everything of this account's own that still shows the time of a change, with the best old date there is."""
     changes = _changes(conn)
     known: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for file_id, modified in conn.execute("SELECT file_id, modified FROM kept_dates"):
+    for file_id, modified in conn.execute("SELECT file_id, modified FROM kept_dates WHERE state != 'unsure'"):
         known[file_id].append((modified, "run"))
+    history: dict[str, str] = {}
     for file_id, modified, source in conn.execute("SELECT file_id, modified, source FROM old_dates"):
-        known[file_id].append((modified, source))
+        if source == "history":
+            history[file_id] = modified
+        else:
+            known[file_id].append((modified, source))
+    # Two dates were seen around an interrupted change, and only the owner can tell which is right. Both are in History.
+    unsure = {row[0] for row in conn.execute("SELECT file_id FROM kept_dates WHERE state = 'unsure'")}
     found = []
     for row in conn.execute("SELECT id, name, full_path, depth, mime_type, modified_time, created_time FROM files WHERE owned_by_me = 1 AND trashed = 0 AND modified_time IS NOT NULL"
                             " AND id IN (SELECT value FROM json_each(?)) ORDER BY depth, fold(full_path)", (json.dumps(list(changes)),)):
@@ -61,8 +68,11 @@ def altered(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             continue
 
         def real(date: str | None) -> bool:
-            return bool(date) and copies._moment(date) < now and not _near(done, copies._moment(date))  # type: ignore[arg-type]
+            return row["id"] not in unsure and bool(date) and copies._moment(date) < now and not _near(done, copies._moment(date))  # type: ignore[arg-type]
         old, source = max((one for one in known[row["id"]] if real(one[0])), key=lambda one: copies._moment(one[0]), default=(None, None))
+        edited = history.get(row["id"])
+        if edited and real(edited) and (not old or copies._moment(edited) > copies._moment(old) + CLEARLY):  # An edit between the last backup and the change.
+            old, source = edited, "history"
         if not old and real(row["created_time"]):
             old, source = row["created_time"], "created"
         found.append({"id": row["id"], "name": row["name"], "path": row["full_path"], "depth": row["depth"], "kind": kind(row["mime_type"]),
@@ -95,14 +105,14 @@ def _from_file(path: Path) -> list[tuple[str, str, str]]:
 
 
 def look(conn: sqlite3.Connection, client: Any, folder: Path, progress: Callable[[int, int], None] = lambda done, total: None) -> None:
-    """Collect old dates, and ask Google's version history about Docs, Sheets and the like that have none. Changes nothing in Drive."""
+    """Collect old dates, and ask Google's version history about Docs, Sheets and the like, which may know of a later edit. Changes nothing in Drive."""
     def save(rows: list[tuple[str, str, str]]) -> None:
         with sync.exclusive(conn):
             conn.executemany("INSERT INTO old_dates (file_id, modified, source) VALUES (?, ?, ?)"
-                             " ON CONFLICT (file_id) DO UPDATE SET modified = excluded.modified, source = excluded.source", rows)
+                             " ON CONFLICT (file_id, source) DO UPDATE SET modified = excluded.modified", rows)
     save(_from_file(folder / SAVED))
     # Google's history of an uploaded file often shows a date of Google's own, and folders have none.
-    asking = [item for item in altered(conn) if item["kind"] == "google" and item["source"] in (None, "created")]
+    asking = [item for item in altered(conn) if item["kind"] == "google"]
     found = []
     try:
         for done, item in enumerate(asking):

@@ -190,7 +190,7 @@ class SharingDrive(FakeDrive):
     def move_details(self, file_id):
         self._fail(("move_details", file_id))
         if file_id in self.made:
-            return {"mimeType": FOLDER, "ownedByMe": True, "trashed": bool(self.made[file_id].get("trashed")), "parents": []}
+            return {"mimeType": FOLDER, "ownedByMe": True, "trashed": bool(self.made[file_id].get("trashed")), "parents": [self.made[file_id]["parent"] or "root"]}
         if file_id not in self.items:
             raise DriveError("gone", 404)
         entry, trashed, place = self.items[file_id], False, file_id

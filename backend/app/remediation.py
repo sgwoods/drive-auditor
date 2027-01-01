@@ -527,7 +527,11 @@ def set_status(conn: sqlite3.Connection, job_id: str, status: str, message: str 
 def note_unconfirmed(conn: sqlite3.Connection, job_id: str) -> None:
     """A stopped run can leave one item that Drive never answered about. It goes in the history, even if nobody can say yet how it ended."""
     for item in conn.execute("SELECT * FROM job_items WHERE job_id = ? AND status = 'started'", (job_id,)).fetchall():
-        _log(conn, item, "unconfirmed", "Drive didn't answer before this was stopped, so it may have changed.", sync._now())
+        old = conn.execute("SELECT modified FROM kept_dates WHERE item_id = :id UNION ALL SELECT json_extract(about, '$.modified') FROM job_moves WHERE job_id = :job AND file_id = :file",
+                           {"id": item["id"], "job": item["job_id"], "file": item["file_id"]}).fetchone()
+        message = "Drive didn't answer before this was stopped, so it may have changed." + (f" Its modified date was {old[0][:10]} before." if old and old[0] else "")
+        conn.execute("UPDATE job_items SET error_message = ? WHERE id = ?", (message, item["id"]))
+        _log(conn, item, "unconfirmed", message, sync._now())
 
 
 def settle(conn: sqlite3.Connection, client: Any, settings: Settings) -> None:
@@ -950,7 +954,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}

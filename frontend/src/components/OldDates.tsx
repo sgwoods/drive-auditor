@@ -48,7 +48,7 @@ export function OldDates({ onClose }: { onClose: () => void }) {
       listed. Nothing changes until you confirm a preview.</Heading>
     <div className="mb-3 flex flex-wrap items-center gap-2"><Button onClick={onClose}>Back to History</Button>
       <Button disabled={Boolean(task)} onClick={() => void look()}>{task ? task.total ? `Asked about ${count(task.count)} of ${count(task.total)}…` : "Looking…" : state.data?.looked ? "Look again for old dates" : "Look for old dates"}</Button>
-      <span className="text-xs text-soft">This only reads: dates saved from your backups, then Google's version history for documents.</span></div>
+      <span className="text-xs text-soft">This only reads: dates saved from your backups, and Google's version history for documents. Press Update first, so the list is complete.</span></div>
     {Boolean(state.data?.unsynced) && <p className="mb-3 rounded-md bg-mid-bg p-3 text-mid">{plural(state.data!.unsynced, "item")} changed after your last sync. Press Update to see whether {state.data!.unsynced === 1 ? "its date" : "their dates"} changed too.</p>}
     <div className="mb-3 flex flex-wrap gap-3">
       <Tabs label="Which dates" value={group} options={[["known", `Old date found (${number("known")})`], ["guess", `Only a guess (${number("guess")})`], ["none", `No old date (${number("none")})`]]} onChange={(value) => show(() => setGroup(value as Group))} />
@@ -57,7 +57,7 @@ export function OldDates({ onClose }: { onClose: () => void }) {
     {group !== "none" && items.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button onClick={() => setTicked(chosen.length ? new Set() : new Set(items.slice(0, 5000).map((item) => item.id)))}>{chosen.length ? "Clear ticks" : `Tick all ${count(Math.min(items.length, 5000))}`}</Button>
       <Button kind="main" disabled={!chosen.length} onClick={() => propose({ action: "restore_dates", file_ids: chosen.map((item) => item.id), ...(group === "guess" ? { guesses: true } : {}) })}>Put {plural(chosen.length, "date")} back…</Button>
-      <span className="text-soft">Try one that doesn't matter first, then check it in Drive.</span></div>}
+      <span className="text-soft">Try one that doesn't matter first, in each of the three kinds, then check it in Drive.</span></div>}
     <Card className="overflow-hidden"><Loaded state={state}>
       {!items.length ? <Message title="Nothing here" />
         : <ul>{items.slice(offset, offset + PAGE_SIZE).map((item) => <li key={item.id} className="flex items-start gap-3 border-b border-line px-4 py-2 last:border-0">

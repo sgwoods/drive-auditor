@@ -453,3 +453,40 @@ def test_an_older_preview_cant_move_a_computers_folder(computer, drive, monkeypa
     run(computer, drive, job)
     assert drive.items["mac"]["parent"] is None and "outside My Drive" in items(computer, job)["mac"]["error_message"]
     assert items(computer, job)["lost"]["status"] == "succeeded"
+
+
+def test_a_move_tried_again_keeps_the_first_date_in_history(synced, drive):
+    job = remediation.plan(synced, Request("move", file_ids=["photo"], to_folder="home"))
+    real, old = drive.move_item, drive.move_details("photo")["modifiedTime"]
+
+    def lost(*args):
+        drive.move_item = real
+        raise DriveError("Drive could not be reached.")
+    drive.move_item = lost
+    assert run(synced, drive, job) == "paused"
+    drive.items["photo"]["modified"] = "2026-12-19T10:00:00.000Z"
+    assert run(synced, drive, job) == "completed"
+    message = items(synced, job)["photo"]["error_message"]
+    assert old[:10] in message and "2026-12-19" in message and drive.items["photo"]["modified"] == "2026-12-19T10:00:00.000Z"
+
+
+@pytest.mark.parametrize("request_", [Request("rename", names={"album": "Trip"}), Request("move", file_ids=["photo"], to_folder="home"), Request("move", file_ids=["twin"], to_folder="album")])
+def test_a_folder_that_went_into_a_computers_folder_after_the_preview_stays(computer, drive, request_):
+    job = remediation.plan(computer, request_)
+    drive.items["album"]["parent"] = "photos"
+    run(computer, drive, job)
+    assert not drive.changed and "outside My Drive" in next(iter(items(computer, job).values()))["error_message"]
+
+
+def test_nothing_goes_back_inside_a_computers_folder(computer, drive):
+    renamed = remediation.plan(computer, Request("rename", names={"album": "Trip"}))
+    run(computer, drive, renamed)
+    moved = remediation.plan(computer, Request("move", file_ids=["photo"], to_folder="home"))
+    run(computer, drive, moved)
+    drive.items["album"]["parent"] = "mac"  # Both its name and what was in it are now part of the backup.
+    full(computer, client=drive)
+    before = len(drive.changed)
+    for action, job in (("rename_back", renamed), ("move_back", moved)):
+        back = remediation.plan(computer, Request(action, undo_job=job))
+        assert [one["reason"] for one in shown(computer, back)["skipped"]] == ["outside_my_drive"]
+    assert len(drive.changed) == before

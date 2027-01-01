@@ -362,7 +362,8 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
               older one. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             {request?.guesses && <p className="rounded-md bg-mid-bg p-3 text-mid">These dates are guesses. Each one is the day the item was created or uploaded, which may not be when it was last edited.</p>}
             <p className="text-soft">Contents and sharing stay the same. Each item is looked at in Drive first, and one that has been edited since keeps its date. If Google doesn't accept the first
-              folder, document or file, the others like it aren't tried.</p></div>
+              folder, document or file, the others like it aren't tried.</p>
+            <p className="text-soft">An old date is the latest one seen before the change. Google's version history shows later edits to Docs, Sheets and Slides, but for other files and folders an edit made between a backup and the change can be missed.</p></div>
           : preview && moving ? <p className="mt-3">There's nothing here to move. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : preview && adding && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would add your own account by name to{" "}
               <strong>{plural(job.total, "item")}</strong> you can already edit. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>

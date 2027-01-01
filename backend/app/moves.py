@@ -55,6 +55,40 @@ def outside(row: sqlite3.Row) -> bool:
     return not row["drive_id"] and (row["full_path"] or "").startswith("[Orphaned]/") and (bool(row["is_folder"]) or row["depth"] > 1)
 
 
+class Outside:
+    """Whether something is outside My Drive right now, as Drive sees it. An old preview or sync can't tell."""
+
+    def __init__(self, conn: sqlite3.Connection, client: Any):
+        self._root, self._client = _root(conn), client
+        self._known: dict[str, bool] = {}  # For each folder, for the length of one run.
+
+    def holds(self, folder_id: str) -> bool:
+        """Whether this folder is one of the owner's that's in no folder, or is inside one."""
+        seen: list[str] = []
+        place, answer = folder_id, False
+        while place != self._root and place not in seen:
+            if place in self._known:
+                answer = self._known[place]
+                break
+            seen.append(place)
+            try:
+                found = self._client.move_details(place)
+            except DriveError as exc:
+                if exc.status in (403, 404) and not exc.reasons & STOPS:
+                    break  # Somebody else's folder, which this account can't see.
+                raise
+            above = found.get("parents") or []
+            if found.get("driveId") or not above:
+                answer = bool(found.get("ownedByMe")) and not found.get("driveId")
+                break
+            place = above[0]
+        self._known.update(dict.fromkeys(seen, answer))
+        return answer
+
+
+OUTSIDE = "This is in a folder outside My Drive, which may be a backup of a computer, so it was left "
+
+
 def _holds_others(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
     return bool(row["is_folder"]) and any(not inside["owned_by_me"] for inside in copies.contents(conn, [row["id"]]))
 
@@ -158,7 +192,7 @@ def undo(conn: sqlite3.Connection, job_id: str) -> list[Move]:
         old = _parent(conn, row["id"])
         folder = _row(conn, past["old_parent"]) if past["old_parent"] else None
         at_root = past["old_parent"] == _root(conn)
-        reason = ("unconfirmed" if past["status"] == "started" else "no_old_folder" if not past["old_parent"] else "moved_since" if old != past["new_parent"]
+        reason = ("unconfirmed" if past["status"] == "started" else "outside_my_drive" if outside(row) or folder is not None and outside(folder) else "no_old_folder" if not past["old_parent"] else "moved_since" if old != past["new_parent"]
                   else None if at_root else "old_folder_gone" if folder is None else "old_folder_hidden" if not folder["permissions_known"]
                   else "not_yours" if not row["owned_by_me"] else "holds_others" if _holds_others(conn, row) else None)
         found.append(Move(row, old, to=past["old_parent"], reason=reason))
@@ -247,6 +281,7 @@ class Mover:
 
     def __init__(self, conn: sqlite3.Connection, client: Any, target: dict[str, Any]):
         self._conn, self._client, self._target = conn, client, target
+        self._outside = Outside(conn, client)
         self._placed = False  # Whether this run has its folder yet.
         self._unsure = False  # Drive never said how adding a description ended.
         self._people: set[str] | None = None
@@ -411,11 +446,12 @@ class Mover:
             return "skipped", "You don't own this any more, so it was left where it is.", {}
         if found.get("trashed"):
             return "skipped", "This is in Drive's trash now.", {}
-        row = _row(self._conn, file_id)
-        if row is not None and outside(row):  # A preview made by an earlier version could still hold one.
-            return "skipped", "This is in a folder outside My Drive, which may be a backup of a computer, so it was left where it is.", {}
         if parents != ([planned["old_parent"]] if planned["old_parent"] else []):
             return "skipped", "This has been moved since your last sync. Press Update, then try again.", {}
+        if self._outside.holds(file_id if found["mimeType"] == FOLDER else parents[0] if parents else _root(self._conn)):
+            return "skipped", f"{OUTSIDE}where it is.", {}
+        if planned["to_id"] and self._outside.holds(planned["to_id"]):
+            return "skipped", "The folder to move this into is outside My Drive now, and may be a backup of a computer, so nothing was moved into it.", {}
         if not (found.get("capabilities") or {}).get("canMoveItemWithinDrive"):
             return "skipped", "Google doesn't let you move this.", {}
         if found["mimeType"] == FOLDER and self._holds_others(file_id):
@@ -430,7 +466,10 @@ class Mover:
         if problem:
             return "skipped", problem, {}
         # Saved before Drive is asked, so an interrupted move can be recognised, and any move can be undone.
-        about["modified"] = found.get("modifiedTime")
+        if item["status"] == "started" and about.get("modified") and found.get("modifiedTime") and copies._moment(about["modified"]) != copies._moment(found["modifiedTime"]):
+            about["unsure"] = found["modifiedTime"]  # An earlier try got no answer. That or an edit altered the date, and nothing here can tell which.
+        else:
+            about["modified"] = found.get("modifiedTime")
         self._conn.execute("UPDATE job_moves SET new_parent = ?, about = ? WHERE id = ?", (place, json.dumps(about), planned["id"]))
         before_change()
         about["window"] = self._client.move_item(file_id, place, planned["old_parent"])
@@ -467,7 +506,9 @@ class Mover:
     def _same_date(self, file_id: str, about: dict[str, Any], reading: bool = False) -> str:
         """Put the changed date back, but only if the move itself altered it. A later date is somebody's edit, and stays."""
         old = about.get("modified")
-        return dates.put_back(self._client, file_id, old, about.get("window"), reading)[1] if old else ""
+        if about.get("unsure"):
+            return dates.unsure(old, about["unsure"])
+        return dates.put_back(self._client, file_id, old, [about.get("window")], reading)[1] if old else ""
 
     def _moved(self, file_id: str, about: dict[str, Any], note: str = "", reading: bool = False) -> tuple[str, str | None, dict[str, Any]]:
         """Read it again, so the lists show where it is and who can open it now. With `reading`, nothing in Drive is changed."""

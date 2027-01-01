@@ -85,6 +85,14 @@ def test_dates_go_back_and_nothing_else_is_touched(looked, drive):
         remediation.plan(looked, Request("restore_dates", file_ids=KNOWN))
 
 
+@pytest.mark.parametrize(("seen", "expected"), [("2016-04-02T09:30:20.000Z", (OLD, "backup")), ("2026-12-19T08:00:00.000Z", ("2026-12-19T08:00:00.000Z", "history"))])
+def test_a_later_edit_in_googles_history_wins_over_a_backup(harmed, drive, tmp_path, seen, expected):
+    saved(tmp_path, doc={"modified": OLD, "source": "x"})
+    drive.items["doc"]["revision"] = seen
+    date_repair.look(harmed, drive, tmp_path)
+    assert found(harmed)["doc"] == expected
+
+
 def test_guesses_are_a_separate_choice(looked, drive):
     with pytest.raises(JobError):
         remediation.plan(looked, Request("restore_dates", file_ids=["guess"]))

@@ -145,7 +145,7 @@ def choose(conn: sqlite3.Connection, wanted: dict[str, str]) -> list[Choice]:
 
 def undo(conn: sqlite3.Connection, job_id: str) -> list[Choice]:
     """Every folder an earlier run renamed, with the name it had."""
-    return [(row, row["old_name"], "renamed_since" if row["name"] != row["new_name"] else "not_yours_name" if not row["owned_by_me"] else None) for row in conn.execute(
+    return [(row, row["old_name"], "outside_my_drive" if moves.outside(row) else "renamed_since" if row["name"] != row["new_name"] else "not_yours_name" if not row["owned_by_me"] else None) for row in conn.execute(
         "SELECT f.*, r.old_name, r.new_name FROM job_renames r JOIN job_items i ON i.job_id = r.job_id AND i.file_id = r.file_id AND i.status IN ('succeeded', 'started')"
         " JOIN files f ON f.id = r.file_id AND f.trashed = 0 WHERE r.job_id = ? ORDER BY f.depth, f.full_path", (job_id,)).fetchall()]
 
@@ -156,6 +156,7 @@ class Renamer:
     def __init__(self, conn: sqlite3.Connection, client: Any):
         self._conn, self._client = conn, client
         self._copier = copies.Copier(conn, client)
+        self._outside = moves.Outside(conn, client)
 
     def apply(self, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:
         folder_id = item["file_id"]
@@ -174,6 +175,8 @@ class Renamer:
             return "skipped", "This has been renamed since your last sync, so it was left alone.", {}
         if not (found.get("capabilities") or {}).get("canRename"):
             return "skipped", "Google doesn't let you rename this.", {}
+        if self._outside.holds(folder_id):  # Also when the preview was made before it was moved there.
+            return "skipped", f"{moves.OUTSIDE}as it is.", {}
         before_change()
         self._client.rename(folder_id, planned["new_name"])
         return self._renamed(folder_id, None)

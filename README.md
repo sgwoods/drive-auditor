@@ -178,7 +178,7 @@ back, if Google's clock shows that the change altered it. A later date is left a
 apart, and would lose its date, but not its contents. When the old date isn't put back, **History** gives it.
 A problem with the date never undoes a sharing change. If the date can't be read first, that change isn't made, **History** says so, and you can make it there without keeping the date.
 Versions before 0.9.016 didn't do this for sharing changes, so items they changed may show the day of the change. **History** then offers **Put old dates back**. It finds old dates in a file
-made from copies of your backups, in earlier runs, and in Google's version history for Docs, Sheets and Slides. Where none is left, the day an item was created is offered separately, as a guess.
+made from copies of your backups, in earlier runs, and in Google's version history for Docs, Sheets and Slides. For other files and folders, an edit made between a backup and the change can be missed. Where none is left, the day an item was created is offered separately, as a guess.
 Items edited since aren't listed, and each one is looked at in Drive again before its date changes. Whether Google always accepts an old date hasn't been tried on real Drive yet, so start with one
 item that doesn't matter. Every change also removes the oldest backups, so copy those somewhere else before you start.
 
