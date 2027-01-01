@@ -49,7 +49,25 @@ export interface Profile {
   daily_sync: boolean;
   daily_problem: string | null;
 }
-export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "move_back";
+export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back";
+export interface Filed {
+  name: string; created: string | null; taken: string | null; camera: string | null; folder: string; filed_at: string;
+  /** Also saved in the file's description in Drive. */
+  in_drive: boolean;
+  /** Access this tool took off it, oldest first. */
+  removed: { type: AccessType; who: string | null; role: Role; at: string }[];
+}
+export interface LooseFile {
+  id: string; name: string; mime_type: string; size: number | null; owned_by_me: boolean; owner_email: string | null; created: string | null; taken: string | null;
+  /** Where a file with the same name and size is. */
+  twin: string | null;
+  /** Someone else can open it, or Google doesn't say, so it can't be moved yet. */
+  stays: boolean;
+  people: { type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null }[];
+}
+/** Files in no folder that seem to belong together. */
+export interface LooseGroup { id: string; day: string; dated_by: "taken" | "arrived"; why: "together" | "day"; words: string; size: number; pictures: number; files: LooseFile[] }
+export interface LooseGroups { groups: LooseGroup[]; alone: number; skipped: number; dates_missing: boolean }
 export type Wish = "close" | "view" | "remove";
 export type AskState = "open" | "done" | "declined" | "missing" | "not_yours" | "hidden";
 /** Something another person owns, and what they could be asked to fix on it. */
@@ -96,7 +114,7 @@ export interface ChangeRequest {
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "move_back";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
   action: JobAction;
@@ -105,7 +123,7 @@ export interface JobSummary {
   link: boolean;
   who: string[];
   /** For moves: the new folder's name, or the name of the one that was chosen. */
-  target: { new?: string; name?: string; back?: boolean };
+  target: { new?: string; name?: string; back?: boolean; /** The folder inside it, for a suggested group. */ group?: string };
   everywhere: boolean;
   owned_only: boolean;
   total: number;
@@ -329,6 +347,8 @@ export interface DriveFile {
 export interface Difference { extra: Permission[]; missing: Permission[] }
 export interface FileDetail extends DriveFile {
   original: Original | null;
+  /** What was kept about it when it was filed with a suggested group. */
+  filed: Filed | null;
   copy_path: string | null;
   copy_folder_id: string | null;
   my_access: MyAccess;

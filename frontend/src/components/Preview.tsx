@@ -1,12 +1,11 @@
 import { ExternalLink, Eye, Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { DriveFile } from "../api/client";
 import { useShared } from "../lib/data";
-import { opensQuietly, previewUrl } from "../lib/preview";
+import { opensQuietly, previewUrl, type Shown } from "../lib/preview";
 import { Button } from "./ui";
 
 /** `grows` lets a click fill the window with the same frame, so Google's page keeps its place and isn't loaded twice. */
-export function Preview({ file, className, grows = false }: { file: DriveFile; className: string; grows?: boolean }) {
+export function Preview({ file, className, grows = false }: { file: Shown; className: string; grows?: boolean }) {
   const { account } = useShared();
   const [asked, setAsked] = useState(false), [large, setLarge] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null), over = useRef(false), close = useRef<HTMLButtonElement>(null);

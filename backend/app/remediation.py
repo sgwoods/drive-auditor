@@ -15,12 +15,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, held, moves, names, own, score, search, sync
+from . import copies, filing, held, moves, names, own, score, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
 RANK = {"reader": 0, "commenter": 1, "writer": 2}
 ACTIVE = ("delete_permission", "update_permission", "check")
+MOVING = ("move", "gather", "file_group", "move_back")
 DONE = ("succeeded", "removed_via_parent", "changed_via_parent")
 RECHECK_AFTER = (2, 5, 15, 30)
 STOPS_THE_JOB = {"rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded"}
@@ -46,7 +47,7 @@ REASONS = ("personal", "family", "direct")
 @dataclass
 class Request:
     """Whose access to change, and where. One of link, emails, domain or permission_id says whose."""
-    action: str  # remove | change_role | copy | leave | copy_leave | abandon | add_me | move | gather | move_back
+    action: str  # remove | change_role | copy | leave | copy_leave | abandon | add_me | move | gather | file_group | move_back
     new_role: str | None = None
     link: bool = False
     emails: list[str] = field(default_factory=list)
@@ -60,7 +61,7 @@ class Request:
     others_reason: str | None = None  # Why sharing on other people's things may change: one of REASONS, confirmed by the owner for these items.
 
     to_folder: str | None = None  # Only for moves: a folder of this account's own.
-    to_new: str | None = None  # Only for moves: the name of a new private folder.
+    to_new: str | None = None  # Only for moves and file_group: the name of a new private folder.
     undo_job: str | None = None  # Only for move_back: the run to put back.
 
     def job_type(self) -> str:
@@ -68,7 +69,7 @@ class Request:
             return "copy_files"
         if self.action == "leave":
             return "leave_files"
-        if self.action in ("add_me", "copy_leave", "abandon", "move", "gather", "move_back"):
+        if self.action in ("add_me", "copy_leave", "abandon", "move", "gather", "file_group", "move_back"):
             return self.action
         if self.action == "change_role":
             return "change_role"
@@ -76,10 +77,12 @@ class Request:
 
 
 def _check(request: Request) -> None:
-    if request.action in ("move", "gather", "move_back"):
+    if request.action in MOVING:
         wanted = {"move": Request("move", file_ids=request.file_ids, to_folder=request.to_folder, to_new=request.to_new), "gather": Request("gather"),
+                  "file_group": Request("file_group", file_ids=request.file_ids, to_new=request.to_new),
                   "move_back": Request("move_back", undo_job=request.undo_job)}[request.action]
         if request != wanted or request.action == "move" and (not request.file_ids or bool(request.to_folder) == bool((request.to_new or "").strip())) \
+                or request.action == "file_group" and not (request.file_ids and (request.to_new or "").strip()) \
                 or request.action == "move_back" and not request.undo_job:
             raise JobError("Choose what to move, and where to.")
         return
@@ -203,7 +206,7 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         return _plan_abandoning(conn, request)
     if request.action == "add_me":
         return _plan_adding_me(conn, request)
-    if request.action in ("move", "gather", "move_back"):
+    if request.action in MOVING:
         return _plan_moving(conn, request)
     found = _matching(conn, request)
     rows = _selected(conn, request, found)
@@ -345,6 +348,15 @@ def _plan_moving(conn: sqlite3.Connection, request: Request) -> str:
         chosen, target = moves.loose(conn), {"new": moves.LOOSE, "tag": "loose"}
         if not chosen:
             raise JobError("Every file you own is in a folder.")
+    elif request.action == "file_group":
+        group, ticked = (request.to_new or "").strip(), set(request.file_ids or [])
+        chosen = [move for move in moves.loose(conn) if move.row["id"] in ticked]
+        if not chosen:
+            raise JobError("These files are in a folder now, so there's nothing to move.")
+        target = {"new": moves.LOOSE, "tag": "loose", "group": group}
+        for move in chosen:
+            move.trail = [(job_id, group)]  # Its own folder each time, so two groups with one name stay apart.
+            move.about["kept"] = filing.details(move.row, group)
     elif request.action == "move_back":
         if get_job(conn, request.undo_job or "")["status"] not in ("completed", "cancelled", "paused"):
             raise JobError("Only a finished move can be put back.")
@@ -670,7 +682,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             set_status(conn, job_id, status, message)
             if status == "cancelled":
                 note_unconfirmed(conn, job_id)
-            if job["job_type"] in ("copy_files", "copy_leave", "move", "gather", "move_back"):
+            if job["job_type"] in ("copy_files", "copy_leave", *MOVING):
                 sync.rebuild_paths(conn, conn.execute("SELECT root_folder_id FROM sync_state").fetchone()[0])
             _tidy(conn, settings)
     if status == "cancelled":
@@ -773,7 +785,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key != "allowed"}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept")}}
     if job["status"] == "dry_run" and not planned:  # Later, the lists would show today's sharing rather than what was confirmed.
         _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(

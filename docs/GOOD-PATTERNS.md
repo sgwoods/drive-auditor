@@ -173,6 +173,13 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 **In the tool:** **Mark finished with** in any list, then **Finished with** in the left menu.  
 **Watch out:** the mark changes nothing in Drive, so an open link on the folder stays open until you close it.
 
+### P25. File loose things by when they arrived
+
+**Do:** put files that arrived together in one folder, named with the date first and a few words after it. Leave the file names alone.  
+**Why:** a date sorts by itself, and unchanged names make it easy to find the same file somewhere else later.  
+**In the tool:** **Suggested groups**, under **Folders**, **Not in any folder Drive Auditor can see**.  
+**Watch out:** try one small group first. A file can't go back to being in no folder, though you can move it on.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

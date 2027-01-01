@@ -15,6 +15,7 @@ class SharingDrive(FakeDrive):
         self.changed, self.errors, self.after = [], {}, None
         self.lag = {}  # How many more reads of an item still show its old access.
         self.stale = {}
+        self.modified_after = None  # The changed date after a description is written, if it moves.
         self.made, self.unsure = {}, 0  # Folders and copies this tool made, and how many copies end without an answer.
 
     def add(self, file_id, *grants, parent="root", owner=None, folder=False, **extra):
@@ -194,6 +195,16 @@ class SharingDrive(FakeDrive):
         assert self.items[file_id]["parent"] == old and self.items[file_id]["owner"] is None
         self.items[file_id]["parent"] = to
         self._done("move", file_id, to)
+
+    def described(self, file_id):
+        self._fail(("described", file_id))
+        entry = self.items[file_id]
+        return {"description": entry.get("description"), "modifiedTime": "2018-07-01T10:00:00.000Z", "ownedByMe": entry["owner"] is None, "capabilities": {"canEdit": True}}
+
+    def describe(self, file_id, text, modified):
+        self._fail(("describe", file_id))
+        self.items[file_id]["description"] = text
+        return self.modified_after or modified
 
     def where(self, made):
         """The names of a copy and the folders it is in, from the top."""

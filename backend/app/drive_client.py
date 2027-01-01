@@ -24,6 +24,7 @@ PERMISSION_FIELDS = (
 FILE_FIELDS = (
     "id,name,mimeType,driveId,parents,ownedByMe,owners(emailAddress,displayName),shared,trashed,"
     "capabilities(canShare),copyRequiresWriterPermission,size,createdTime,modifiedTime,webViewLink,"
+    "imageMediaMetadata(time,cameraMake,cameraModel),"  # Where a photo was taken is never asked for.
     f"permissions({PERMISSION_FIELDS})"
 )
 FOLDER = "application/vnd.google-apps.folder"
@@ -203,6 +204,15 @@ class DriveChanger(DriveClient):
         """Put an item in another folder. Asking twice is harmless."""
         self._change(self._service.files().update(
             fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {})))
+
+    def described(self, file_id: str) -> dict[str, Any]:
+        return self._execute(self._service.files().get(
+            fileId=file_id, supportsAllDrives=True, fields="description,modifiedTime,ownedByMe,capabilities(canEdit)"))
+
+    def describe(self, file_id: str, text: str, modified: str) -> str:
+        """Fill in an empty description, and return the changed date Google shows afterwards. The old date goes along, so it should stay."""
+        return str(self._change(self._service.files().update(
+            fileId=file_id, supportsAllDrives=True, body={"description": text, "modifiedTime": modified}, fields="id,modifiedTime"))["modifiedTime"])
 
     def copy_details(self, file_id: str) -> dict[str, Any]:
         return self._execute(self._service.files().get(

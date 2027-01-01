@@ -7,8 +7,10 @@ const EDITORS: Record<string, string> = {
 };
 const PERSONAL = new Set(["gmail.com", "googlemail.com"]);
 
+export type Shown = Pick<DriveFile, "id" | "name" | "mime_type" | "owned_by_me" | "owner_email">;
+
 /** Google's own preview page. The browser loads it with your Google sign-in; Drive Auditor never sees the contents. */
-export function previewUrl(file: DriveFile, account: string): string | null {
+export function previewUrl(file: Shown, account: string): string | null {
   const id = encodeURIComponent(file.id);
   const user = `authuser=${encodeURIComponent(account)}`;
   const editor = EDITORS[file.mime_type];
@@ -19,7 +21,7 @@ export function previewUrl(file: DriveFile, account: string): string | null {
 }
 
 /** Work and school owners may be able to see who viewed a file, so theirs are never opened unasked. */
-export function opensQuietly(file: DriveFile): boolean {
+export function opensQuietly(file: Shown): boolean {
   return file.owned_by_me || PERSONAL.has(file.owner_email?.split("@")[1] ?? "");
 }
 

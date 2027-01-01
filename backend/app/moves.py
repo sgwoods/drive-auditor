@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import copies, held, names, own, sync
+from . import copies, filing, held, names, own, sync
 from .drive_client import DriveError
 from .sync import FOLDER
 
@@ -258,6 +258,42 @@ class Mover:
         return False
 
     def apply(self, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:
+        status, message, live = self._move(item, before_change)
+        kept = self._kept(item) if status == "succeeded" else None
+        if kept:
+            message = " ".join(filter(None, (message, self._describe(item["file_id"], kept)))) or None
+        return status, message, live
+
+    def _kept(self, item: sqlite3.Row) -> dict[str, Any] | None:
+        """Save what is known about a file that was just filed with a suggested group."""
+        row = self._conn.execute("SELECT about FROM job_moves WHERE job_id = ? AND file_id = ?", (item["job_id"], item["file_id"])).fetchone()
+        kept: dict[str, Any] | None = json.loads(row[0]).get("kept")
+        if kept:
+            filing.record(self._conn, item["file_id"], kept, sync._now())
+        return kept
+
+    def _describe(self, file_id: str, kept: dict[str, Any]) -> str | None:
+        """Put the same details in Drive, if nobody wrote a description there. The file has moved either way, so a problem here is only a note."""
+        if self._conn.execute("SELECT no_descriptions FROM sync_state").fetchone()[0]:
+            return None
+        text = filing.description(kept)
+        try:
+            now = self._client.described(file_id)
+            if now.get("description") == text:
+                self._conn.execute("UPDATE filed SET in_drive = 1 WHERE file_id = ?", (file_id,))
+                return None
+            if (now.get("description") or "").strip() or not now.get("ownedByMe") or not (now.get("capabilities") or {}).get("canEdit"):
+                return None
+            after = self._client.describe(file_id, text, now["modifiedTime"])
+        except DriveError:
+            return "Its original details are saved on this Mac, but couldn't be added to its description in Drive."
+        self._conn.execute("UPDATE filed SET in_drive = 1 WHERE file_id = ?", (file_id,))
+        if copies._moment(after) == copies._moment(now["modifiedTime"]):
+            return None
+        self._conn.execute("UPDATE sync_state SET no_descriptions = 1")
+        return ("Adding a description changed this file's date in Drive, so Drive Auditor won't add any more. Original details are still saved on this Mac.")
+
+    def _move(self, item: sqlite3.Row, before_change: Callable[[], None]) -> tuple[str, str | None, dict[str, Any]]:
         file_id = item["file_id"]
         planned = self._conn.execute("SELECT * FROM job_moves WHERE job_id = ? AND file_id = ?", (item["job_id"], file_id)).fetchone()
         about = json.loads(planned["about"])
@@ -295,7 +331,9 @@ class Mover:
         planned = self._conn.execute("SELECT * FROM job_moves WHERE job_id = ? AND file_id = ?", (item["job_id"], item["file_id"])).fetchone()
         try:
             if planned["new_parent"] in (self._client.move_details(item["file_id"]).get("parents") or []):
-                return self._moved(item["file_id"], json.loads(planned["about"]), "This had already moved when you stopped. ")
+                ended = self._moved(item["file_id"], json.loads(planned["about"]), "This had already moved when you stopped. ")
+                self._kept(item)
+                return ended
         except DriveError as exc:
             return ("skipped", "This is gone, or you can no longer open it.", {}) if exc.status == 404 else None
         return "skipped", "This hadn't moved when you stopped, so it's where it was.", {}

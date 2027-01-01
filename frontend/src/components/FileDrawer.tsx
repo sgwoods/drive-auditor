@@ -2,7 +2,7 @@ import { ExternalLink, FileLock2, FolderOpen, Globe, PackageCheck, RefreshCw, Wr
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type FileDetail } from "../api/client";
 import { useChange, useData, useShared } from "../lib/data";
-import { ago, date, folderOf, pathTitle, kindOf, reasonText, yourAccess } from "../lib/format";
+import { ago, date, folderOf, pathTitle, kindOf, reasonText, roleText, yourAccess } from "../lib/format";
 import { newName } from "../lib/moves";
 import { useMark } from "../lib/marks";
 import { previewUrl, size } from "../lib/preview";
@@ -119,6 +119,16 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
           <dt className="text-soft">Sharing</dt><dd>{file.can_share ? "You can change it" : "You can't change it"}</dd>
           <dt className="text-soft">Changed</dt><dd>{date(file.modified)}</dd>
         </dl>
+        {file.filed && <><h3 className="mb-2 mt-6 font-semibold">Before it was filed</h3>
+          <dl className="grid grid-cols-[7rem_1fr] gap-y-1 [overflow-wrap:anywhere]">
+            <dt className="text-soft">Name</dt><dd>{file.filed.name}</dd>
+            <dt className="text-soft">Added to Drive</dt><dd>{date(file.filed.created)}</dd>
+            {file.filed.taken && <><dt className="text-soft">Photo taken</dt><dd>{date(`${file.filed.taken}T12:00`)}</dd></>}
+            {file.filed.camera && <><dt className="text-soft">Camera</dt><dd>{file.filed.camera}</dd></>}
+            <dt className="text-soft">Filed</dt><dd>{date(file.filed.filed_at)}, in {file.filed.folder}</dd>
+            {file.filed.removed.length > 0 && <><dt className="text-soft">Taken off</dt><dd>{file.filed.removed.map((one) =>
+              `${one.type === "anyone" ? "anyone with the link" : one.who ?? "someone"} (${roleText[one.role]})`).join(", ")}</dd></>}
+          </dl><p className="mt-1.5 text-xs text-soft">{file.filed.in_drive ? "Saved on this Mac. The name, dates and camera are also in its description in Drive." : "Saved on this Mac only."}</p></>}
       </>}</Loaded>
     </div>
   </dialog>;

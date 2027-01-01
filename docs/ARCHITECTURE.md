@@ -38,6 +38,8 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `names.py` | The best name for a person across their addresses |
 | `copies.py` | Own copies: which files, where they go in the archive folder, and finding a copy again after a crash. Also leaving an original, or a whole folder, once every copy is confirmed. Run by `remediation.py` |
 | `moves.py` | Moving your own files: which can go, who gains, keeps and loses access, the private folders made for them, and moving back. Run by `remediation.py` |
+| `batches.py` | Suggested groups for files in no folder, from when they were added and taken. Reads only the local database |
+| `filing.py` | The day a photo was taken, and what is kept about a file filed in a suggested group |
 | `asks.py` | Requests to an owner and their answers, as locked files people hand over themselves. It never changes Drive or plans a job |
 | `notices.py` | What changed between two syncs: other people's files you lost, new public links, and originals that changed after you copied them |
 | `dropbox_client.py` | The only code that talks to Dropbox: signing in, and the short list of reading requests it may make |
@@ -48,7 +50,7 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `login.py` | Starting when you log in to the Mac: writes or removes one file that macOS reads |
 | `restart.py`, `locks.py` | Switching to a new version or stopping. Work holds a lock that a restart needs alone, so neither can interrupt the other |
 | `deps.py` | Gives each request its account's database, for reading or for your notes |
-| `routers/` | The `/api/` addresses: `asks`, `profiles`, `files`, `people`, `collections`, `dropbox`, `jobs`, `login`, `old_accounts`, `plans`, `todo` and `private_words` |
+| `routers/` | The `/api/` addresses: `asks`, `profiles`, `files`, `people`, `collections`, `dropbox`, `jobs`, `login`, `loose`, `old_accounts`, `plans`, `todo` and `private_words` |
 
 ## Web page, `frontend/src/`
 
@@ -76,6 +78,8 @@ and progress of a change, and `Actions.tsx` holds every action button, including
 | `jobs`, `job_items`, `audit_log` | Every planned and completed change |
 | `asks`, `ask_items` | Requests you made or were given, and what was answered |
 | `job_moves` | Where each moved file was, and where it went |
+| `loose_skipped` | Files in suggested groups you skipped |
+| `filed` | The name, dates, camera and folder of each file filed in a suggested group |
 
 A Dropbox account has a separate database with `items`, `links`, `shares`, `people` and `state`. Each check replaces it in one step, so a failed check keeps the last list.
 

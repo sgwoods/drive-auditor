@@ -2,6 +2,7 @@ import type { FileDetail } from "../api/client";
 import { FileTable } from "../components/FileTable";
 import { FolderTree } from "../components/FolderTree";
 import { ActionButton, Planned } from "../components/Actions";
+import { LooseGroups } from "../components/LooseGroups";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { NO_FOLDER, NO_FOLDER_WHY } from "../lib/format";
@@ -39,7 +40,7 @@ export function Folders() {
               : <ActionButton action="moveOut" request={{ action: "move", file_ids: [folder.id], to_new: newName(folder.name) }} />}
             <Button onClick={() => openFile(folder.id)}>Folder sharing</Button></span>}
         </div>
-        {current === "~orphaned" && <div className="mb-3 space-y-2"><p className="max-w-prose text-soft">{NO_FOLDER_WHY}</p><ActionButton action="gather" request={{ action: "gather" }} /></div>}
+        {current === "~orphaned" && <div className="mb-3 space-y-2"><p className="max-w-prose text-soft">{NO_FOLDER_WHY}</p><LooseGroups /><ActionButton action="gather" request={{ action: "gather" }} /></div>}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"
             onSearch={(search) => update({ search, offset: undefined }, true)} />

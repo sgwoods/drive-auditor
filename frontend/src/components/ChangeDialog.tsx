@@ -20,6 +20,7 @@ export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | 
   if (job.action === "add_me") return "Add yourself by name";
   if (job.action === "move") return `Move your files to "${job.target.new ?? job.target.name}"`;
   if (job.action === "gather") return "Gather files that aren't in any folder";
+  if (job.action === "file_group") return `File a group as "${job.target.group}"`;
   if (job.action === "move_back") return "Move files back";
   if (job.action === "change_role") return `Limit ${who} to ${job.new_role === "reader" ? "viewing" : "commenting"}`;
   return job.link ? "Stop link sharing" : `Remove access for ${who}`;
@@ -101,12 +102,12 @@ function People({ label, people, few }: { label: string; people: JobPerson[]; fe
       <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {roleText[person.role]}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
 }
 
-function Moving({ place, preview, few }: { place: JobPlace; preview: boolean; few: boolean }) {
+function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: boolean; few: boolean; /** They all go to one folder, named above the list. */ grouped: boolean }) {
   const { move } = place;
   return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
     <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
     <div className="min-w-0 flex-1"><p className="font-medium [overflow-wrap:anywhere]">{place.name}</p>
-      <p className="text-xs text-soft [overflow-wrap:anywhere]">From: {folderOf(place.path)}{move?.to && `. To: ${folderOf(move.to === "/" ? "/" : `${move.to}/`)}`}{move?.inside && `. Keeps its folder, ${move.inside}`}</p>
+      <p className="text-xs text-soft [overflow-wrap:anywhere]">From: {folderOf(place.path)}{move?.to && `. To: ${folderOf(move.to === "/" ? "/" : `${move.to}/`)}`}{move?.inside && !grouped && `. Keeps its folder, ${move.inside}`}</p>
       {move && <>
         {move.loses.length > 0 && <People label={preview ? "Loses access" : "Expected to lose access"} people={move.loses} few={few} />}
         {move.gains.length > 0 && <People label={preview ? "Gains access" : "Gained access"} people={move.gains} few={few} />}
@@ -161,7 +162,7 @@ function Setup({ profile, onAllow }: { profile: Profile; onAllow: () => void }) 
       {!profile.can_change && <li><p className="font-medium">Allow changes</p>
         <p className="text-soft">Google has no permission just for sharing, so it will say Drive Auditor can see, edit, create and
           delete all your Drive files. Drive Auditor only uses it to lower or remove access, and to make copies in your archive
-          folder, after you confirm. It can also take you off things other people shared with you, or add you by name to files you can already edit, if you ask. It can also move files you own to another folder of yours. It doesn't open, edit or delete files. You can go back to read-only at any time from the left menu.</p>
+          folder, after you confirm. It can also take you off things other people shared with you, or add you by name to files you can already edit, if you ask. It can also move files you own to another folder of yours. When it files a suggested group, it also fills in empty descriptions. It doesn't open, edit or delete files. You can go back to read-only at any time from the left menu.</p>
         <Button className="mt-2" disabled={Boolean(profile.task)} onClick={onAllow}>
           {waiting ? "Finish in the browser tab that opened…" : "Allow changes with Google"}</Button></li>}
     </ol>
@@ -245,7 +246,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const adding = (job?.action ?? request?.action) === "add_me";
   const both = (job?.action ?? request?.action) === "copy_leave";
   const abandoning = (job?.action ?? request?.action) === "abandon";
-  const moving = ["move", "gather", "move_back"].includes(job?.action ?? request?.action ?? "");
+  const moving = ["move", "gather", "file_group", "move_back"].includes(job?.action ?? request?.action ?? "");
   const special = copying || leaving || adding || both || abandoning || moving;  // Not a change to someone else's access.
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
@@ -310,10 +311,11 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             {job.mine_inside > 0 && <p>{plural(job.mine_inside, "file")} of your own {job.mine_inside === 1 ? "is" : "are"} inside. You keep {job.mine_inside === 1 ? "it" : "them"}, but may only find {job.mine_inside === 1 ? "it" : "them"} by searching in Drive.</p>}
             <p className="text-soft">History keeps the name, owner and address of each one, so you can ask for it later. Anything with a public link still opens for anyone who has the link.</p></div>
           : preview && moving && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has moved yet. This would move <strong>{plural(job.total, "item")}</strong> you own{job.action === "move_back" ? " back to where they were"
-              : <> to <strong>{job.target.new ?? job.target.name}</strong>{job.target.new && (job.action === "gather" ? ", a private folder in My Drive" : ", a new private folder in My Drive")}</>}.{" "}
+              : job.target.group ? <> to a new folder, <strong>{job.target.group}</strong>, inside your private <strong>{job.target.new}</strong> folder</> : <> to <strong>{job.target.new ?? job.target.name}</strong>{job.target.new && (job.action === "gather" ? ", a private folder in My Drive" : ", a new private folder in My Drive")}</>}.{" "}
               <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">A file takes on the sharing of the folder it's in. People who were added to the file itself keep it. Google doesn't always show which of the two it is, so
-              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && " You can move everything back from History."}{job.action === "gather" && " A file can't go back to being in no folder, but you can move it on from here."}</p></div>
+              someone listed as losing access may keep it, and you'll be told.{job.action === "move" && " You can move everything back from History."}{(job.action === "gather" || job.action === "file_group") && " A file can't go back to being in no folder, but you can move it on from here."}</p>
+            {job.action === "file_group" && <p className="text-soft">File names stay as they are. Each file's name, dates and camera are saved on this Mac, and in its description in Drive if that's empty.</p>}</div>
           : preview && moving ? <p className="mt-3">There's nothing here to move. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : preview && adding && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would add your own account by name to{" "}
               <strong>{plural(job.total, "item")}</strong> you can already edit. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
@@ -339,7 +341,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
             : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
         {job.places.length > 0 && <ul className="mt-3 max-h-96 overflow-y-auto rounded-md border border-line">
-          {job.places.map((place) => moving ? <Moving key={place.id} place={place} preview={preview} few={job.places.length <= 3} /> : <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
+          {job.places.map((place) => moving ? <Moving key={place.id} grouped={job.action === "file_group"} place={place} preview={preview} few={job.places.length <= 3} /> : <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{[...problems].map(([why, files]) => <li key={why} className="[overflow-wrap:anywhere]">

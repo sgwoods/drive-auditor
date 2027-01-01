@@ -372,7 +372,27 @@ CREATE TABLE ask_items (
     PRIMARY KEY (ask_id, n)
 );
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19]
+# Photo dates come with the next full sync. They stay NULL until Google has been asked, and are empty when it has none.
+SCHEMA_V20 = """
+ALTER TABLE files ADD COLUMN taken_time TEXT;
+ALTER TABLE files ADD COLUMN camera TEXT;
+ALTER TABLE sync_state ADD COLUMN no_descriptions INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE loose_skipped (
+    file_id TEXT PRIMARY KEY,
+    skipped_at TEXT NOT NULL
+);
+CREATE TABLE filed (
+    file_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_time TEXT,
+    taken TEXT,
+    camera TEXT,
+    folder_name TEXT NOT NULL,
+    filed_at TEXT NOT NULL,
+    in_drive INTEGER NOT NULL DEFAULT 0
+);
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19, SCHEMA_V20]
 
 
 class DatabaseError(Exception):
