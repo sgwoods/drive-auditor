@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Iterator
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httplib2
@@ -204,10 +206,22 @@ class DriveChanger(DriveClient):
             fileId=file_id, supportsAllDrives=True, sendNotificationEmail=False, fields=PERMISSION_FIELDS,
             body={"type": "user", "role": "writer", "emailAddress": self.account_email()}))
 
-    def move_item(self, file_id: str, to: str, old: str | None) -> None:
-        """Put an item in another folder. Asking twice is harmless."""
-        self._change(self._service.files().update(
-            fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {})))
+    def move_item(self, file_id: str, to: str, old: str | None) -> tuple[str, str] | None:
+        """Put an item in another folder. Asking twice is harmless. Returns between which times it happened, by Google's clock, if that is clear."""
+        request = self._service.files().update(
+            fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {}))
+        answered: list[str | None] = []
+        request.add_response_callback(lambda response: answered.append(response.get("date")))
+        began = time.monotonic()
+        self._change(request)
+        took = time.monotonic() - began
+        if took > 15 or not answered or not answered[-1]:  # After a long wait, somebody may have edited it meanwhile.
+            return None
+        try:
+            ended = parsedate_to_datetime(answered[-1])
+        except ValueError:
+            return None
+        return (ended - timedelta(seconds=took + 2)).isoformat(), (ended + timedelta(seconds=3)).isoformat()
 
     def keep_date(self, file_id: str, modified: str) -> str:
         """Put back the changed date an item had, and return the one Google shows afterwards."""

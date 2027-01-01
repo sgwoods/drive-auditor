@@ -335,3 +335,62 @@ def test_a_move_keeps_the_changed_date(synced, drive, refused):
     found = items(synced, job)["lost"]
     assert found["status"] == "succeeded" and (drive.items["lost"]["modified"][:4] == "2026") == refused
     assert (found["error_message"] or "").count("It was 2018-07-01") == refused
+
+
+DOC = "application/vnd.google-apps.document"
+EDITED = "2026-12-20T10:07:00.000Z"
+
+
+def test_an_edit_during_the_run_keeps_its_date(synced, drive):
+    drive.add("second", parent=None, name="Second", mimeType=DOC)
+    full(synced, client=drive)
+    drive.items["lost"]["extra"]["mimeType"] = DOC
+    drive.redated = {"lost", "second"}
+    job = remediation.plan(synced, Request("gather"))
+
+    def sleep(seconds):  # Before the second look, somebody edits one. Google dates the other one late, but for the move.
+        drive.items["lost"]["modified"], drive.items["second"]["modified"] = EDITED, "2026-12-20T10:00:02.000Z"
+    remediation.execute(synced, drive, job, Settings(), lambda: None, sleep=sleep)
+    assert drive.items["lost"]["modified"] == EDITED and drive.items["second"]["modified"][:4] == "2018"
+    assert "left alone" in items(synced, job)["lost"]["error_message"] and not items(synced, job)["second"]["error_message"]
+
+
+def test_an_edit_while_paused_keeps_its_date(synced, drive):
+    drive.redated, real = {"lost"}, drive.move_item
+
+    def cut_off(*args):
+        real(*args)
+        drive.move_item = real
+        raise DriveError("Drive could not be reached.")
+    drive.move_item = cut_off
+    job = remediation.plan(synced, Request("gather"))
+    assert run(synced, drive, job) == "paused"
+    drive.items["lost"]["modified"] = EDITED
+    run(synced, drive, job)
+    assert drive.items["lost"]["modified"] == EDITED and "it was 2018-07-01" in items(synced, job)["lost"]["error_message"]
+
+
+def test_a_paused_run_looks_again_when_it_continues(synced, drive):
+    drive.add("second", parent=None, name="Second")
+    full(synced, client=drive)
+    drive.items["lost"]["extra"]["mimeType"] = DOC
+    drive.errors["move", "second"] = [DriveError("Drive could not be reached.")]
+    job = remediation.plan(synced, Request("gather"))
+    assert run(synced, drive, job) == "paused"
+    drive.items["lost"]["modified"] = "2026-12-20T10:00:01.000Z"  # Google changed it a moment after the move.
+    run(synced, drive, job)
+    assert drive.items["lost"]["modified"][:4] == "2018"
+
+
+@pytest.mark.parametrize("date", ["Sun, 20 Dec 2026 10:00:00 GMT", None])
+def test_the_time_of_a_move_is_googles(date):
+    class Asked:
+        def add_response_callback(self, callback):
+            self.callback = callback
+
+        def execute(self):
+            self.callback({"date": date} if date else {})
+            return {"id": "x"}
+    service = SimpleNamespace(files=lambda: SimpleNamespace(update=lambda **about: Asked()))
+    window = DriveChanger(None, service=service).move_item("x", "to", None)
+    assert window is None if date is None else window[0] < "2026-12-20T10:00:00" < window[1] < "2026-12-20T10:00:05"

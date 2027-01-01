@@ -201,6 +201,7 @@ class SharingDrive(FakeDrive):
         if file_id in self.redated:
             self.items[file_id]["modified"] = "2026-12-20T10:00:00.000Z"
         self._done("move", file_id, to)
+        return "2026-12-20T09:59:58+00:00", "2026-12-20T10:00:03+00:00"
 
     def keep_date(self, file_id, modified):
         self._fail(("keep_date", file_id))

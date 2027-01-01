@@ -225,7 +225,6 @@ class Mover:
     def __init__(self, conn: sqlite3.Connection, client: Any, target: dict[str, Any]):
         self._conn, self._client, self._target = conn, client, target
         self._placed = False  # Whether this run has its folder yet.
-        self._docs: list[tuple[str, str, str]] = []  # Google's own formats moved in this run: job, file, the date each had.
         self._unsure = False  # Drive never said how adding a description ended.
         self._people: set[str] | None = None
         self._copier = copies.Copier(conn, client)  # It finds or makes folders, and adds what is new to the local list.
@@ -408,9 +407,9 @@ class Mover:
         about["modified"] = found.get("modifiedTime")
         self._conn.execute("UPDATE job_moves SET new_parent = ?, about = ? WHERE id = ?", (place, json.dumps(about), planned["id"]))
         before_change()
-        self._client.move_item(file_id, place, planned["old_parent"])
-        if about["modified"] and found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER:
-            self._docs.append((item["job_id"], file_id, about["modified"]))
+        about["window"] = self._client.move_item(file_id, place, planned["old_parent"])
+        about["look"] = found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER
+        self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         return self._moved(file_id, about)
 
     def settle(self, item: sqlite3.Row) -> tuple[str, str | None, dict[str, Any]] | None:
@@ -425,26 +424,32 @@ class Mover:
             return ("skipped", "This is gone, or you can no longer open it.", {}) if exc.status == 404 else None
         return "skipped", "This hadn't moved when you stopped, so it's where it was.", {}
 
-    def finish(self, sleep: Callable[[float], None]) -> None:
-        """Look once more at Docs, Sheets and Slides. A move can change their date, perhaps a moment later."""
-        if self._docs:
+    def finish(self, job_id: str, sleep: Callable[[float], None]) -> None:
+        """Look once more at Docs, Sheets and Slides. A move can change their date, perhaps a moment later. A paused run does this when it ends."""
+        waiting = [(row["id"], row["file_id"], json.loads(row["about"])) for row in self._conn.execute(
+            "SELECT id, file_id, about FROM job_moves WHERE job_id = ? AND json_extract(about, '$.look')", (job_id,))]
+        if waiting:
             sleep(5)
-        for job_id, file_id, old in self._docs:
-            note = self._same_date(file_id, old, False)
-            if note:
-                self._conn.execute("UPDATE job_items SET error_message = TRIM(REPLACE(COALESCE(error_message, ''), ?, '') || ' ' || ?) WHERE job_id = ? AND file_id = ?",
-                                   (note.strip(), note.strip(), job_id, file_id))
+        for move_id, file_id, about in waiting:
+            note = self._same_date(file_id, about)
+            self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps({**about, "look": False}), move_id))
+            if note and note.strip() not in (self._conn.execute("SELECT error_message FROM job_items WHERE job_id = ? AND file_id = ?", (job_id, file_id)).fetchone()[0] or ""):
+                self._conn.execute("UPDATE job_items SET error_message = TRIM(COALESCE(error_message, '') || ' ' || ?) WHERE job_id = ? AND file_id = ?",
+                                   (note.strip(), job_id, file_id))
             self._copier._show(file_id, again=True)
-        self._docs = []
 
-    def _same_date(self, file_id: str, old: str | None, reading: bool) -> str:
-        """Put the changed date back if the move altered it. Google doesn't say whether a move does."""
+    def _same_date(self, file_id: str, about: dict[str, Any], reading: bool = False) -> str:
+        """Put the changed date back, but only if the move itself altered it. A later date is somebody's edit, and stays."""
+        old, window = about.get("modified"), about.get("window")
         if not old:
             return ""
         try:
             now = self._client.move_details(file_id).get("modifiedTime")
             if not now or copies._moment(now) == copies._moment(old):
                 return ""
+            by_move = bool(window) and copies._moment(window[0]) <= copies._moment(now) <= copies._moment(window[1])
+            if not by_move:
+                return f"Its modified date is newer than before the move, and that may be a real edit, so it was left alone. Before the move it was {old[:10]}. "
             if not reading and copies._moment(self._client.keep_date(file_id, old)) == copies._moment(old):
                 return ""
         except DriveError:
@@ -453,7 +458,7 @@ class Mover:
 
     def _moved(self, file_id: str, about: dict[str, Any], note: str = "", reading: bool = False) -> tuple[str, str | None, dict[str, Any]]:
         """Read it again, so the lists show where it is and who can open it now. With `reading`, nothing in Drive is changed."""
-        note += self._same_date(file_id, about.get("modified"), reading)
+        note += self._same_date(file_id, about, reading)
         self._copier._show(file_id, again=True)
         row = self._conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
         if row is None or row[0]:  # Not listed here means it couldn't be read just now, so the next sync has to.

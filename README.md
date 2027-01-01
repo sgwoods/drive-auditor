@@ -174,7 +174,8 @@ doesn't work, so the preview offers to move it to a folder of yours, up to 50 fi
 access. Afterwards it asks again and tells you whether they're really gone. People added to the file itself stay, and the file can't be put back in that folder.
 
 **Dates.** Moving can change a file's modified date in Drive, mostly on Google Docs, Sheets and Slides. Drive Auditor compares the date after each move and puts the old one
-back. If Google won't allow that, **History** gives the old date.
+back, if Google's clock shows that the move changed it. A later date is left alone, because it may be a real edit. An edit in the same few seconds as the move can't be told
+apart, and would lose its date, but not its contents. When the old date isn't put back, **History** gives it.
 
 A file takes on the sharing of the folder it's in, so the preview lists who loses, gains and keeps access to each file before anything moves. People who were added to the
 file itself keep it. Google doesn't always show which of the two it is, so someone may keep access the preview says they lose. The result tells you when that happens.

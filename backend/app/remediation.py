@@ -784,10 +784,10 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
             for item in items:
                 done += one(item, last=attempt == len(RECHECK_AFTER))
                 progress(done, total)
-        mover.finish(sleep)
+        mover.finish(job_id, sleep)
     except Paused:
         status = stop() or "paused"
-        mover.finish(sleep)
+        mover.finish(job_id, sleep)
     except DriveError as exc:
         status = "paused"
         message = ("Your Google storage is full. Make some room, then continue." if FULL in exc.reasons else
@@ -913,7 +913,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}
