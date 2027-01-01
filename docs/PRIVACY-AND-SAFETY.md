@@ -6,7 +6,7 @@
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
   your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
-  folder, move files you own between folders, fill in an empty description on files it files in a suggested group, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
+  folder, move files you own between folders, rename folders you own, fill in an empty description on files it files in a suggested group, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
 - **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. That includes the large view and **New tab**. The tool never receives them.
 - **Dropbox, if you connect it:** names, folders, sizes, dates, fingerprints and sharing. It asks for `account_info.read`, `files.metadata.read` and `sharing.read`, and refuses a
   sign-in that allows more. Dropbox's sharing permission would also allow downloading a file through its link. Drive Auditor never does that: it can send only a fixed list of
@@ -42,6 +42,7 @@ link, which works once. Requests from other websites are refused.
   a folder you share gives it that folder's sharing, which the preview lists by name first.
 - Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back. Nothing goes
   into a folder that's in the trash, or that gives anyone more access than the preview showed.
+- A folder is only renamed if you own it and its name in Drive is still the one you saw. The old name is recorded, so you can change it back.
 - A description in Drive is only added where there is none. It holds the file's name, dates, camera and folder, never people or places. Your previous date for the file is sent with it, and if Drive
   still changes the date, no more descriptions are added.
 - The owner's access is never touched. Your own access is recognised by your Google account's id, under any of its addresses, and is never removed or lowered. On other people's files, the tool won't remove a link, group or domain that your own access

@@ -185,6 +185,14 @@ Each file's name, dates, camera and folder are kept on your Mac, shown under **B
 called **Orphaned** in My Drive, and checks each time that it is shared with nobody. A file other people can open may really be in a folder you can't see, so those are listed and left alone, here and when you tick one yourself. The
 preview points out a file that has the same name and size as one already in a folder.
 
+## Better folder names
+
+When some of your folders have general names, such as "Video" or "iPhone Photos", the top of **Folders** says so. **See suggested names** lists them, each with a better name and the reason for it:
+the dates of what's inside, a word most of the file names share, or a collection that holds most of the files. Folders without enough to go on are only counted.
+
+Change any name, tick the ones you want and choose **Rename…** for a preview, or **Skip** one to stop seeing it. Only folders you own are renamed. Sharing and links stay the same, and **Change names back…** in
+**History** restores the old names. If an app saves files into a folder, skip it or check the app afterwards. Dates marked as "added to Drive" may not be when something was made, because Google has no date for most videos.
+
 ## Removing someone, and looking back
 
 Open a person on **People** and choose **Remove from what I own**. It covers everything you own and anything inside your folders, for

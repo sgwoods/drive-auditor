@@ -2,6 +2,7 @@ import type { FileDetail } from "../api/client";
 import { FileTable } from "../components/FileTable";
 import { FolderTree } from "../components/FolderTree";
 import { ActionButton, Planned } from "../components/Actions";
+import { FolderNames, NamesLink } from "../components/FolderNames";
 import { LooseGroups } from "../components/LooseGroups";
 import { Button, Card, Heading, SearchBox, Toggle } from "../components/ui";
 import { useData, useShared } from "../lib/data";
@@ -24,6 +25,7 @@ export function Folders() {
   // A search looks through every subfolder, as in Drive.
   const everything = params.all === "1" || Boolean(params.search);
   const open = (id: string) => update({ folder: id, offset: undefined, search: undefined });
+  if (params.names) return <FolderNames onClose={() => update({ names: undefined })} />;
   return <>
     <Heading title="Folders">The number beside a folder is how many items inside it are open to anyone with the link.</Heading>
     <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
@@ -40,6 +42,7 @@ export function Folders() {
               : <ActionButton action="moveOut" request={{ action: "move", file_ids: [folder.id], to_new: newName(folder.name) }} />}
             <Button onClick={() => openFile(folder.id)}>Folder sharing</Button></span>}
         </div>
+        {current === "root" && !params.search && <NamesLink onOpen={() => update({ names: "1" })} />}
         {current === "~orphaned" && <div className="mb-3 space-y-2"><p className="max-w-prose text-soft">{NO_FOLDER_WHY}</p><LooseGroups /><ActionButton action="gather" request={{ action: "gather" }} /></div>}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={params.search ?? ""} placeholder="Search in this folder and its subfolders"

@@ -205,6 +205,13 @@ class DriveChanger(DriveClient):
         self._change(self._service.files().update(
             fileId=file_id, supportsAllDrives=True, body={}, addParents=to, fields="id,parents", **({"removeParents": old} if old else {})))
 
+    def name_details(self, file_id: str) -> dict[str, Any]:
+        return self._execute(self._service.files().get(fileId=file_id, supportsAllDrives=True, fields="name,ownedByMe,trashed,capabilities(canRename)"))
+
+    def rename(self, file_id: str, name: str) -> None:
+        """Asking twice is harmless. Links keep working, because they use the id."""
+        self._change(self._service.files().update(fileId=file_id, supportsAllDrives=True, body={"name": name}, fields="id,name"))
+
     def described(self, file_id: str) -> dict[str, Any]:
         return self._execute(self._service.files().get(
             fileId=file_id, supportsAllDrives=True, fields="description,modifiedTime,ownedByMe,capabilities(canEdit)"))

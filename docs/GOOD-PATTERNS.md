@@ -180,6 +180,13 @@ outside your family shared it with only you. Otherwise leave it alone or ask the
 **In the tool:** **Suggested groups**, under **Folders**, **Not in any folder Drive Auditor can see**.  
 **Watch out:** try one small group first. A file can't go back to being in no folder, though you can move it on.
 
+### P26. Name folders for what they're about
+
+**Do:** replace names like "Video" or "New folder" with a date and a few words.  
+**Why:** a general name tells you nothing in a search, a sharing list or a year's time, so it's easy to share the wrong one.  
+**In the tool:** **See suggested names**, at the top of **Folders**.  
+**Watch out:** an app that saves into a folder may look for it by name. Check the app, or leave that folder alone.
+
 ## Adding a pattern
 
 These come from real use, and there should be more. To add one, use the next number, keep the **Do / Why / In the tool / Watch out** shape, and

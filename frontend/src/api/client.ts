@@ -49,7 +49,7 @@ export interface Profile {
   daily_sync: boolean;
   daily_problem: string | null;
 }
-export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back";
+export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back" | "rename" | "rename_back";
 export interface Filed {
   name: string; created: string | null; taken: string | null; camera: string | null; folder: string; filed_at: string;
   /** Also saved in the file's description in Drive. */
@@ -57,6 +57,14 @@ export interface Filed {
   /** Access this tool took off it, oldest first. */
   removed: { type: AccessType; who: string | null; role: Role; at: string }[];
 }
+/** A folder whose name says little, with a better one worked out from what is inside. */
+export interface FolderName {
+  id: string; name: string; path: string; suggestion: string;
+  /** The dates in the suggestion, whether they say when photos were taken or when files were added, and whether a few files fall outside. */
+  span: string; dated_by: "taken" | "added" | ""; strays: boolean;
+  collection: string; shared_words: string; files: number; shared_with: number; samples: string[];
+}
+export interface FolderNames { items: FolderName[]; unclear: number; skipped: number }
 export interface LooseFile {
   id: string; name: string; mime_type: string; size: number | null; owned_by_me: boolean; owner_email: string | null; created: string | null; taken: string | null;
   /** Where a file with the same name and size is. */
@@ -107,14 +115,16 @@ export interface ChangeRequest {
   /** With `move`: a folder of this account's own, or the name for a new private one. */
   to_folder?: string;
   to_new?: string;
-  /** With `move_back`: the move to put back. */
+  /** With `rename`: the new name for each folder. */
+  names?: Record<string, string>;
+  /** With `move_back` and `rename_back`: the run to put back. */
   undo_job?: string;
   /** Only where the access starts on something this account owns. */
   owned_only?: boolean;
 }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back" | "rename" | "rename_back";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
   action: JobAction;
@@ -164,6 +174,7 @@ export interface JobPlace {
   owned_by_me: number;
   /** For moves: who gains, keeps and loses access, and a file with the same name and size elsewhere. */
   move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null };
+  rename?: { old: string; new: string };
   /** Only on a preview. */
   owner_name?: string | null;
   /** False when Google hides who is on it. */

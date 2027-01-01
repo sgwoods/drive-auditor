@@ -196,6 +196,18 @@ class SharingDrive(FakeDrive):
         self.items[file_id]["parent"] = to
         self._done("move", file_id, to)
 
+    def name_details(self, file_id):
+        self._fail(("name_details", file_id))
+        if file_id not in self.items:
+            raise DriveError("gone", 404)
+        entry = self.items[file_id]
+        return {"name": entry["extra"].get("name", file_id), "ownedByMe": entry["owner"] is None, "trashed": False, "capabilities": {"canRename": entry["extra"].get("canRename", True)}}
+
+    def rename(self, file_id, name):
+        self._fail(("rename", file_id))
+        self.items[file_id]["extra"]["name"] = name
+        self._done("rename", file_id, name)
+
     def described(self, file_id):
         self._fail(("described", file_id))
         entry = self.items[file_id]
