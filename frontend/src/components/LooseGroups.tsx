@@ -38,11 +38,14 @@ function Shared({ files, onFile }: { files: LooseFile[]; /** Nothing while the g
       {emails.length > 0 && <Button onClick={() => propose({ action: "remove", emails, file_ids: ids(named) })}>Remove {plural(emails.length, "person", "people")}…</Button>}</div>}</div>;
 }
 
-function GroupCard({ group, skipped }: { group: LooseGroup; skipped: boolean }) {
+/** The name and the unticked files of a group. Kept above the cards, so a search that hides one doesn't forget them. */
+interface Choice { name: string; left: Set<string> }
+const firstChoice = (group: LooseGroup): Choice => ({ name: `${group.day} ${group.words}`.trim(), left: new Set(group.files.filter((file) => file.stays).map((file) => file.id)) });
+
+function GroupCard({ group, skipped, choice: { name, left }, onChoose }: { group: LooseGroup; skipped: boolean; choice: Choice; onChoose: (next: Choice) => void }) {
   const { propose, openFile, account } = useShared();
   const change = useChange();
-  const [name, setName] = useState(`${group.day} ${group.words}`.trim());
-  const [left, setLeft] = useState(() => new Set(group.files.filter((file) => file.stays).map((file) => file.id)));
+  const setName = (next: string) => onChoose({ name: next, left }), setLeft = (next: Set<string>) => onChoose({ name, left: next });
   const [listed, setListed] = useState(false), [pictures, setPictures] = useState(false);
   const stays = group.files.filter((file) => file.stays);
   const chosen = group.files.filter((file) => !left.has(file.id));
@@ -65,7 +68,7 @@ function GroupCard({ group, skipped }: { group: LooseGroup; skipped: boolean }) 
     {pictures && <div className="mt-2 grid gap-2 sm:grid-cols-3">{shown.map((file) => <Preview key={file.id} file={file} className="h-40" />)}</div>}
     {listed && <ul className="mt-2 max-h-72 overflow-y-auto rounded-md border border-line">{group.files.map((file) => <li key={file.id} className="flex items-start gap-2 border-b border-line px-3 py-1.5 last:border-0">
       <input type="checkbox" className="mt-1" aria-label={`Include ${file.name}`} disabled={skipped || (file.stays && !file.people.length)} checked={!left.has(file.id)}
-        onChange={() => setLeft((now) => { const next = new Set(now); if (!next.delete(file.id)) next.add(file.id); return next; })} />
+        onChange={() => { const next = new Set(left); if (!next.delete(file.id)) next.add(file.id); setLeft(next); }} />
       <span className="mt-0.5"><FileIcon mime={file.mime_type} /></span>
       <div className="min-w-0 flex-1"><button type="button" className="text-left hover:underline [overflow-wrap:anywhere]" onClick={() => openFile(file.id)}>{file.name}</button>
         <p className="text-xs text-soft [overflow-wrap:anywhere]">{file.taken ? `Taken ${day(file.taken)}` : `Added ${date(file.created)}`}{file.twin && <span className="text-mid">. Likely twin in {folderOf(file.twin)}</span>}
@@ -87,6 +90,8 @@ function GroupCard({ group, skipped }: { group: LooseGroup; skipped: boolean }) 
 /** Suggested folders for files that are in none. Nothing moves until a preview is confirmed. */
 export function LooseGroups() {
   const [skipped, setSkipped] = useState(false), [many, setMany] = useState(AT_ONCE), [search, setSearch] = useState("");
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  const keyOf = (group: LooseGroup) => `${group.id} ${group.day}`;
   const { data, error } = useData<Found>("/loose", { skipped });
   if (error) return <p role="alert" className="rounded-md bg-mid-bg p-3 text-mid">{error}</p>;
   const groups = (data?.groups ?? []).filter((group) => !search.trim() || matches(search, group.day, group.words) || group.files.some((file) => matches(search, file.name)));
@@ -95,7 +100,8 @@ export function LooseGroups() {
     <p className="max-w-prose text-soft">{skipped ? "You skipped these. They stay where they are." : "Files that seem to belong together, because of when they were added or taken. Each group goes into its own private folder inside Orphaned. File names don't change."}</p>
     {data.dates_missing && <p className="mt-2 rounded-md bg-mid-bg p-3 text-mid">Photo dates haven't been read for all of these yet. Press Full sync in the left menu once, so groups can use the day photos were taken.</p>}
     {data.groups.length > AT_ONCE && <div className="mt-3 flex"><SearchBox value={search} placeholder="Search these groups by file name or date" onSearch={(text) => { setSearch(text); setMany(AT_ONCE); }} /></div>}
-    {groups.length > 0 ? <div className="mt-3"><ul className="space-y-4">{groups.slice(0, many).map((group) => <GroupCard key={`${group.id} ${group.day}`} group={group} skipped={skipped} />)}</ul>
+    {groups.length > 0 ? <div className="mt-3"><ul className="space-y-4">{groups.slice(0, many).map((group) => <GroupCard key={keyOf(group)} group={group} skipped={skipped} choice={choices[keyOf(group)] ?? firstChoice(group)}
+      onChoose={(next) => setChoices((now) => ({ ...now, [keyOf(group)]: next }))} />)}</ul>
       {groups.length > many && <div className="pt-3"><Button onClick={() => setMany(many + AT_ONCE)}>Show more ({count(groups.length - many)} left)</Button></div>}</div>
       : <p className="mt-2 text-soft">{search.trim() && data.groups.length > 0 ? "No group matches your search." : skipped ? "No skipped groups." : "No groups to suggest."}</p>}
     <p className="mt-2 flex flex-wrap items-center gap-2 text-soft">{data.alone > 0 && !skipped && `${plural(data.alone, "file")} didn't fit a group. ${data.alone === 1 ? "It's" : "They're"} in the list below.`}

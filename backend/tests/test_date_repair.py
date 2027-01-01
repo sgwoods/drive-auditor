@@ -161,6 +161,26 @@ def test_a_document_without_a_history_says_so(harmed, drive, tmp_path):
     assert {place["file_id"]: place["date"]["no_history"] for place in shown} == {"doc": True, "photo": False}
 
 
+def test_an_edit_just_before_an_interrupted_run_goes_on_is_never_taken_for_the_change(conn, drive):  # noqa: F811
+    drive.items["photo"]["modified"] = drive.items["photo"]["extra"]["modifiedTime"] = OLD
+    full(conn, client=drive)
+    real = drive.delete_permission
+
+    def lost(*args):
+        real(*args)
+        drive.delete_permission = real
+        raise DriveError("Drive could not be reached.")
+    drive.delete_permission = lost
+    job = remediation.plan(conn, Request("remove", emails=[SAM["emailAddress"]], file_ids=["photo"]))
+    run(conn, drive, job)
+    drive.items["photo"]["modified"] = drive.items["photo"]["extra"]["modifiedTime"] = sync._now()  # A real edit, seconds before the run goes on.
+    run(conn, drive, job)
+    full(conn, client=drive)
+    assert [(item["id"], item["source"]) for item in date_repair.altered(conn)] == [("photo", "unclear")]
+    with pytest.raises(JobError):
+        remediation.plan(conn, Request("restore_dates", file_ids=["photo"]))
+
+
 @pytest.mark.parametrize("ended", ["tried again", "confirmed", "stopped", "edited after"])
 def test_dates_from_an_interrupted_change_are_listed_for_the_owner(conn, drive, ended):  # noqa: F811
     """A lost answer leaves two dates and no way to tell which is right."""

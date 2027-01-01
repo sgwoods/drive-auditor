@@ -33,6 +33,7 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
   const items = search.trim() ? every.filter((item) => matches(search, item.name, item.path, item.suggestion, typed[item.id])) : every;
   const nameOf = (item: FolderName) => (typed[item.id] ?? item.suggestion).trim();
   const chosen = every.filter((item) => ticked.has(item.id) && nameOf(item));
+  const away = chosen.filter((item) => !items.includes(item)).length;
   const start = (from: FolderName[]) => propose({ action: "rename", names: Object.fromEntries(from.map((item) => [item.id, nameOf(item)])) });
   return <>
     <Heading title="Better folder names">Folders of yours with a general name, and a better one worked out from the dates and names of the files inside. Change any suggestion, or skip it. Nothing is renamed until you confirm a preview.</Heading>
@@ -41,7 +42,8 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
       {!skipped && (items.length > 0 || chosen.length > 0) && <span className="ml-auto flex flex-wrap gap-2">
         {items.some((item) => !ticked.has(item.id)) && <Button onClick={() => setTicked(new Set([...ticked, ...items.map((item) => item.id)]))}>Tick all {items.length}{search.trim() && " found"}</Button>}
         {chosen.length > 0 && <Button onClick={() => setTicked(new Set())}>Clear ticks</Button>}
-        <Button kind="main" disabled={!chosen.length} onClick={() => start(chosen)}>Rename {plural(chosen.length, "folder")}…</Button></span>}</div>
+        <Button kind="main" disabled={!chosen.length} onClick={() => start(chosen)}>Rename {plural(chosen.length, "folder")}…</Button></span>}
+      {!skipped && away > 0 && <p className="basis-full text-right text-mid">Includes {away} you ticked that {away === 1 ? "isn't" : "aren't"} shown in this search.</p>}</div>
     {every.length > 10 && <div className="mb-3 flex"><SearchBox value={search} placeholder="Search by folder name" onSearch={(text) => { setSearch(text); setOffset(0); }} /></div>}
     <Card className="overflow-hidden"><Loaded state={state}>
       {!items.length ? <Message title={search.trim() ? "No folder matches your search" : skipped ? "No skipped folders" : "No names to suggest"} />

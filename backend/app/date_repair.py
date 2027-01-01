@@ -81,7 +81,8 @@ def altered(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         if edited and real(edited) and (not old or copies._moment(edited) > copies._moment(old) + CLEARLY):  # An edit between the last backup and the change.
             old, source = edited, "history"
         first = unclear.get(row["id"])
-        if first and not (near and old) and copies._moment(first["modified"]) < now and first["ended"] and now <= copies._moment(first["ended"]) + NEAR:
+        # This wins over a change that matches, because a change is only logged once the run went on, perhaps just after an edit.
+        if first and copies._moment(first["modified"]) < now and first["ended"] and now <= copies._moment(first["ended"]) + NEAR:
             old, source, later = first["modified"], "unclear", first["later"]
         elif not near:
             continue
