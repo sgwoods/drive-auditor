@@ -157,6 +157,16 @@ class DriveClient:
             if not token:
                 return found
 
+    def last_revision(self, file_id: str) -> str | None:
+        """When the newest version in Google's history was made. Only asks for that, never for what is in it."""
+        newest, token = None, None
+        while True:
+            page = self._execute(self._service.revisions().list(fileId=file_id, pageSize=1000, pageToken=token, fields="nextPageToken,revisions(modifiedTime)"))
+            newest = max(filter(None, [newest, *(entry.get("modifiedTime") for entry in page.get("revisions", []))]), default=None)
+            token = page.get("nextPageToken")
+            if not token:
+                return newest
+
     def list_changes(self, start_token: str) -> tuple[list[dict[str, Any]], str]:
         """Return every change since the token, and the token for the next sync."""
         changes: list[dict[str, Any]] = []

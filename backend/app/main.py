@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import asks, auth, backup, config, db, dropbox_client, login as login_start, remediation, search, secret_store, sync, tasks
 from .access import COOKIE, Access
-from .routers import asks as ask_files, collections, dropbox, files, folder_names, jobs, login, loose, old_accounts, people, plans, private_words, profiles, todo
+from .routers import asks as ask_files, collections, dates, dropbox, files, folder_names, jobs, login, loose, old_accounts, people, plans, private_words, profiles, todo
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -102,7 +102,7 @@ def create_app(access: Access) -> FastAPI:
         response.set_cookie(COOKIE, access.session, httponly=True, samesite="strict")
         return response
 
-    for module in (profiles, dropbox, files, folder_names, people, collections, ask_files, jobs, login, loose, old_accounts, plans, private_words, todo):
+    for module in (profiles, dates, dropbox, files, folder_names, people, collections, ask_files, jobs, login, loose, old_accounts, plans, private_words, todo):
         app.include_router(module.router)
     if (STATIC / "index.html").exists():
         app.mount("/", StaticFiles(directory=STATIC, html=True))

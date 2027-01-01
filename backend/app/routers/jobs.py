@@ -24,7 +24,7 @@ LOG_COLUMNS = ("timestamp", "action", "status", "file_name", "file_path", "targe
 
 
 class Plan(BaseModel):
-    action: Literal["remove", "change_role", "copy", "leave", "copy_leave", "abandon", "add_me", "move", "gather", "file_group", "move_back", "rename", "rename_back"]
+    action: Literal["remove", "change_role", "copy", "leave", "copy_leave", "abandon", "add_me", "move", "gather", "file_group", "move_back", "rename", "rename_back", "restore_dates"]
     new_role: Literal["reader", "commenter"] | None = None
     link: bool = False
     emails: list[str] = Field(default=[], max_length=200)
@@ -39,6 +39,7 @@ class Plan(BaseModel):
     to_new: str | None = Field(default=None, max_length=100)
     end_hidden: bool = False
     any_date: bool = False
+    guesses: bool = False
     undo_job: str | None = Field(default=None, max_length=40)
     names: dict[str, Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=500)
     others_reason: Literal["personal", "family", "direct"] | None = None

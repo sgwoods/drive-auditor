@@ -17,7 +17,7 @@ from fake_drive import SharingDrive
 from test_sync import ME, OWNER, FakeDrive, conn, full, home, item  # noqa: F401
 
 APP = Path(sync.__file__).parent
-CHANGERS = {"remediation.py", "copies.py", "moves.py", "folder_names.py", "dates.py"}  # Run only by a confirmed job, which signs in with DriveChanger.
+CHANGERS = {"remediation.py", "copies.py", "moves.py", "folder_names.py", "dates.py", "date_repair.py"}  # Run only by a confirmed job, which signs in with DriveChanger.
 READERS = {"sync.py", "auth.py", "tasks.py", "own.py", "notices.py"}
 DROPBOX = {"dropbox_check.py"}  # Reads Dropbox, with a client that can do nothing else.
 NAMES = {"client", "_client"}

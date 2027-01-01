@@ -49,7 +49,7 @@ export interface Profile {
   daily_sync: boolean;
   daily_problem: string | null;
 }
-export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back" | "rename" | "rename_back";
+export type JobAction = "remove" | "change_role" | "copy" | "leave" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back" | "rename" | "rename_back" | "restore_dates";
 export interface Filed {
   name: string; created: string | null; taken: string | null; camera: string | null; folder: string; filed_at: string;
   /** Also saved in the file's description in Drive. */
@@ -118,6 +118,8 @@ export interface ChangeRequest {
   /** With `move`: also files that may be in a folder you can't see, to end the access that folder gives. */
   end_hidden?: boolean;
   any_date?: boolean;
+  /** With `restore_dates`: use the day an item was created, where no old date is known. */
+  guesses?: boolean;
   /** With `rename`: the new name for each folder. */
   names?: Record<string, string>;
   /** With `move_back` and `rename_back`: the run to put back. */
@@ -125,9 +127,13 @@ export interface ChangeRequest {
   /** Only where the access starts on something this account owns. */
   owned_only?: boolean;
 }
+export type DateSource = "backup" | "run" | "history" | "created";
+/** Something that still shows the time of one of Drive Auditor's own changes as its modified date. */
+export interface AlteredDate { id: string; name: string; path: string; kind: "folder" | "google" | "file"; altered: string; old: string | null; source: DateSource | null }
+export interface AlteredDates { items: AlteredDate[]; looked: boolean; /** Changed since the last sync. */ unsynced: number; /** Owned by someone else. */ others: number }
 export interface JobSummary {
   id: string;
-  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back" | "rename" | "rename_back";
+  type: "revoke_anyone" | "remove_user" | "remove_domain" | "change_role" | "copy_files" | "leave_files" | "copy_leave" | "abandon" | "add_me" | "move" | "gather" | "file_group" | "move_back" | "rename" | "rename_back" | "restore_dates";
   status: "dry_run" | "running" | "paused" | "completed" | "cancelled";
   message: string;
   action: JobAction;
@@ -180,6 +186,8 @@ export interface JobPlace {
   /** For moves: who gains, keeps and loses access, and a file with the same name and size elsewhere. */
   move?: { to: string | null; inside: string; folder: string | null; gains: JobPerson[]; keeps: JobPerson[]; loses: JobPerson[]; known: boolean; twin?: string | null; /** It leaves a folder this account can't see, so that the access from there ends. */ ending?: boolean };
   rename?: { old: string; new: string };
+  /** For `restore_dates`: what Drive shows now, and the date to put back. */
+  date?: { altered: string; old: string; source: DateSource };
   /** Only on a preview. */
   owner_name?: string | null;
   /** False when Google hides who is on it. */

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import auth, backup, config, db, dropbox_check, remediation, secret_store, sync
+from . import auth, backup, config, date_repair, db, dropbox_check, remediation, secret_store, sync
 from .locks import hold
 from .drive_client import DriveChanger, DriveClient, DriveError, ReauthRequired
 from .dropbox_client import DropboxError
@@ -49,6 +49,8 @@ def describe(task: Task | None) -> str:
         return "A sign-in is waiting for you in another browser tab."
     if task.kind == "job":
         return f"A change to Drive is running, with {task.count:,} of {task.total:,} done." if task.total else "A change to Drive is starting."
+    if task.kind == "dates":
+        return "Drive Auditor is looking for old modified dates."
     what = "The daily sync, which starts by itself, is running" if task.automatic else "A full sync is running" if task.kind == "sync_full" else "A sync is running"
     return f"{what}, with {task.count:,} {task.stage or 'files read'} so far." if task.count else f"{what}."
 
@@ -112,6 +114,20 @@ def refresh_file(slug: str, file_id: str) -> None:
     conn = db.connect(config.db_path(slug))
     try:
         sync.refresh_one(conn, DriveClient(credentials, settings.read_requests_per_second), settings, file_id)
+    finally:
+        conn.close()
+        if credentials.token != token_before:
+            auth.save_credentials(slug, credentials)
+
+
+def look_for_dates(slug: str, progress: Callable[[int, int], None]) -> None:
+    """Find the modified dates that items had before a change altered them. Reads only."""
+    settings = config.load_settings()
+    credentials = auth.load_credentials(slug)
+    token_before = credentials.token
+    conn = db.connect(config.db_path(slug))
+    try:
+        date_repair.look(conn, DriveClient(credentials, settings.read_requests_per_second), config.profile_dir(slug), progress)
     finally:
         conn.close()
         if credentials.token != token_before:
@@ -188,6 +204,14 @@ class TaskRunner:
 
     def start_sign_in(self, profile: str, label: str | None, changes: bool | None = None) -> Task:
         return self._start("sign_in", profile, lambda task: {"email": auth.sign_in(profile, label, changes)["email"]})
+
+    def start_dates(self, profile: str) -> Task:
+        def work(task: Task) -> dict[str, Any]:
+            def progress(done: int, total: int) -> None:
+                task.stage, task.count, task.total = "files asked about", done, total
+            look_for_dates(profile, progress)
+            return {}
+        return self._start("dates", profile, work)
 
     def start_dropbox(self, account: str, every_item: bool) -> Task:
         def work(task: Task) -> dict[str, Any]:

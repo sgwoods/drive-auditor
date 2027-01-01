@@ -213,6 +213,10 @@ class SharingDrive(FakeDrive):
         self.items[file_id]["modified"] = modified
         return modified
 
+    def last_revision(self, file_id):
+        self._fail(("last_revision", file_id))
+        return self.items[file_id].get("revision")
+
     def name_details(self, file_id):
         self._fail(("name_details", file_id))
         if file_id not in self.items:

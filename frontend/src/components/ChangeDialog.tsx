@@ -2,7 +2,7 @@ import { CornerDownRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type ChangeRequest, type Job, type OthersReason, type JobPerson, type JobPlace, type JobSummary, type Profile } from "../api/client";
 import { size } from "../lib/preview";
-import { ago, count, folderOf, plural, roleText, who } from "../lib/format";
+import { ago, count, date, DATE_FROM, folderOf, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
 import { MoveTo } from "./MoveTo";
@@ -24,6 +24,7 @@ export function jobTitle(job: Pick<JobSummary, "action" | "new_role" | "link" | 
   if (job.action === "rename") return "Rename folders";
   if (job.action === "rename_back") return "Change folder names back";
   if (job.action === "move_back") return "Move files back";
+  if (job.action === "restore_dates") return "Put old dates back";
   if (job.action === "change_role") return `Limit ${who} to ${job.new_role === "reader" ? "viewing" : "commenting"}`;
   return job.link ? "Stop link sharing" : `Remove access for ${who}`;
 }
@@ -137,6 +138,17 @@ function Renaming({ place, preview, few }: { place: JobPlace; preview: boolean; 
     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p><DriveName id={place.file_id} name={`${place.rename!.old} → ${place.rename!.new}`} /></p>
       <p className="text-xs text-soft">{folderOf(place.path)}</p>
       {place.people && place.people.length > 0 && <People label="They'll see the new name too" people={place.people} few={few} />}
+      {!preview && place.message && <p className="text-xs text-mid">{place.message}</p>}</div>
+    {!preview && <span className="text-xs text-soft">{RESULT[place.status]}</span>}</li>;
+}
+
+function Dated({ place, preview }: { place: JobPlace; preview: boolean }) {
+  const { altered, old, source } = place.date!;
+  return <li className="flex items-start gap-2 border-b border-line px-3 py-2 last:border-0">
+    <span className="mt-0.5"><FileIcon mime={place.mime_type ?? ""} /></span>
+    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><p><DriveName id={place.file_id} name={place.name} /></p>
+      <p className="text-xs text-soft">{folderOf(place.path)}</p>
+      <p className="text-xs">{date(altered)} → <strong>{date(old)}</strong> <span className={source === "created" ? "text-mid" : "text-soft"}>{DATE_FROM[source]}</span></p>
       {!preview && place.message && <p className="text-xs text-mid">{place.message}</p>}</div>
     {!preview && <span className="text-xs text-soft">{RESULT[place.status]}</span>}</li>;
 }
@@ -269,12 +281,13 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const abandoning = (job?.action ?? request?.action) === "abandon";
   const moving = ["move", "gather", "file_group", "move_back"].includes(job?.action ?? request?.action ?? "");
   const renaming = ["rename", "rename_back"].includes(job?.action ?? request?.action ?? "");
-  const special = copying || leaving || adding || both || abandoning || moving || renaming;  // Not a change to someone else's access.
+  const dating = (job?.action ?? request?.action) === "restore_dates";
+  const special = copying || leaving || adding || both || abandoning || moving || renaming || dating;  // Not a change to someone else's access.
   const ending = Boolean(job?.places.some((place) => place.move?.ending)), allEnding = Boolean(job?.places.every((place) => place.move?.ending));
   const choices: [string, string][] = [["remove", request?.link ? "Turn off the link" : "Remove access"],
     ...(request?.link ? [] : [["commenter", "Can comment"] as [string, string]]), ["reader", "Can only view"]];
   const ready = profile.can_change && profile.backup.ready;
-  const heading = renaming ? "Rename folders" : moving ? "Move files" : copying ? "Make copies" : leaving || both || abandoning ? "Remove yourself" : adding ? "Add yourself" : "Change sharing";
+  const heading = dating ? "Put old dates back" : renaming ? "Rename folders" : moving ? "Move files" : copying ? "Make copies" : leaving || both || abandoning ? "Remove yourself" : adding ? "Add yourself" : "Change sharing";
   // Taking a name off doesn't close other ways in.
   const stillOpen = job && job.action === "remove" && !job.link ? job.places.filter((place) => place.people?.some((person) => person.type !== "user")).length : 0;
   const held = job?.skipped.filter((item) => item.reason === "held_above") ?? [];
@@ -345,6 +358,11 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           : preview && renaming && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has been renamed yet. This would rename <strong>{plural(job.total, "folder")}</strong> you own.{" "}
               <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
             <p className="text-soft">Sharing, links and what's inside stay the same. People who can open a folder see its new name. You can change the names back from History.</p></div>
+          : preview && dating ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would set the modified date of <strong>{plural(job.total, "item")}</strong> you own back to an
+              older one. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
+            {request?.guesses && <p className="rounded-md bg-mid-bg p-3 text-mid">These dates are guesses. Each one is the day the item was created or uploaded, which may not be when it was last edited.</p>}
+            <p className="text-soft">Contents and sharing stay the same. Each item is looked at in Drive first, and one that has been edited since keeps its date. If Google doesn't accept the first
+              folder, document or file, the others like it aren't tried.</p></div>
           : preview && moving ? <p className="mt-3">There's nothing here to move. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
           : preview && adding && job.total > 0 ? <div className="mt-3 space-y-2"><p>Nothing has changed yet. This would add your own account by name to{" "}
               <strong>{plural(job.total, "item")}</strong> you can already edit. <span className="text-soft">Based on your sync {ago(job.last_sync_at)}.</span></p>
@@ -370,7 +388,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
             : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
         {job.places.length > 0 && <ul className="mt-3 max-h-96 overflow-y-auto rounded-md border border-line">
-          {job.places.map((place) => place.rename ? <Renaming key={place.id} place={place} preview={preview} few={job.places.length <= 3} /> : moving ? <Moving key={place.id} grouped={job.action === "file_group"} place={place} preview={preview} few={job.places.length <= 3} /> : <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
+          {job.places.map((place) => place.date ? <Dated key={place.id} place={place} preview={preview} /> : place.rename ? <Renaming key={place.id} place={place} preview={preview} few={job.places.length <= 3} /> : moving ? <Moving key={place.id} grouped={job.action === "file_group"} place={place} preview={preview} few={job.places.length <= 3} /> : <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
         {!preview && !task && job.problems.length > 0 && <div className="mt-3"><p className="font-medium">Worth checking</p>
           <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">{[...problems].map(([why, files]) => <li key={why} className="[overflow-wrap:anywhere]">
@@ -398,7 +416,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
             <Button kind="main" disabled={busy || !ready} onClick={() => send("resume")}>Continue</Button></>
           : preview && job.total > 0 ? <><Button onClick={onClose}>Cancel</Button>
             <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
-              {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : renaming ? `Rename ${plural(job.total, "folder")}` : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
+              {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : dating ? `Put ${plural(job.total, "date")} back` : renaming ? `Rename ${plural(job.total, "folder")}` : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
           : <>{job?.action === "move" && !preview && !ending && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
             {job?.undated && !preview && <Button onClick={() => setRequest(job.undated!)}>Change {plural(job.undated.file_ids?.length ?? 0, "item")} without keeping the date…</Button>}
             {job?.action === "rename" && !preview && job.succeeded > 0 && <Button onClick={() => setRequest({ action: "rename_back", undo_job: job.id })}>Change names back…</Button>}

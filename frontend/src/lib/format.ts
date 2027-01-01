@@ -1,4 +1,4 @@
-import type { AccessType, MyAccess, Role, Ways } from "../api/client";
+import type { AccessType, DateSource, MyAccess, Role, Ways } from "../api/client";
 
 export const count = (value: number) => value.toLocaleString();
 export const plural = (value: number, one: string, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
@@ -83,3 +83,6 @@ export function yourAccess({ role, via }: MyAccess): string {
   const how = via === "anyone" ? "only through the link, " : via === "domain" ? "only through a whole domain, " : via === "group" ? "only through a group, " : "";
   return `You: ${how}${roleText[role]}`;
 }
+
+/** Where an old modified date was found. */
+export const DATE_FROM: Record<DateSource, string> = { backup: "from a backup", run: "from before an earlier change", history: "from Google's version history", created: "a guess: the day it was created" };

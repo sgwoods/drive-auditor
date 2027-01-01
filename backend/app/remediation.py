@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, dates, filing, folder_names, held, moves, names, own, score, search, sync
+from . import copies, date_repair, dates, filing, folder_names, held, moves, names, own, score, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -50,7 +50,7 @@ REASONS = ("personal", "family", "direct")
 @dataclass
 class Request:
     """Whose access to change, and where. One of link, emails, domain or permission_id says whose."""
-    action: str  # remove | change_role | copy | leave | copy_leave | abandon | add_me | move | gather | file_group | move_back | rename | rename_back
+    action: str  # remove | change_role | copy | leave | copy_leave | abandon | add_me | move | gather | file_group | move_back | rename | rename_back | restore_dates
     new_role: str | None = None
     link: bool = False
     emails: list[str] = field(default_factory=list)
@@ -67,6 +67,7 @@ class Request:
     to_new: str | None = None  # Only for moves and file_group: the name of a new private folder.
     end_hidden: bool = False  # Only for move and file_group: also files that may be in a folder this account can't see, to end the access it gives.
     any_date: bool = False  # Only for sharing changes: go on where the modified date can't be read first, so it may be lost.
+    guesses: bool = False  # Only for restore_dates: use the day an item was created, where no old date is known.
     undo_job: str | None = None  # Only for move_back and rename_back: the run to put back.
     names: dict[str, str] | None = None  # Only for rename: the new name for each folder.
 
@@ -75,7 +76,7 @@ class Request:
             return "copy_files"
         if self.action == "leave":
             return "leave_files"
-        if self.action in ("add_me", "copy_leave", "abandon", "move", "gather", "file_group", "move_back", "rename", "rename_back"):
+        if self.action in ("add_me", "copy_leave", "abandon", "move", "gather", "file_group", "move_back", "rename", "rename_back", "restore_dates"):
             return self.action
         if self.action == "change_role":
             return "change_role"
@@ -97,7 +98,11 @@ def _check(request: Request) -> None:
                 or request.action == "move_back" and not request.undo_job:
             raise JobError("Choose what to move, and where to.")
         return
-    if request.to_folder or request.to_new or request.undo_job or request.names or request.end_hidden:
+    if request.action == "restore_dates":
+        if not request.file_ids or request != Request("restore_dates", file_ids=request.file_ids, guesses=request.guesses):
+            raise JobError("Choose which dates to put back.")
+        return
+    if request.to_folder or request.to_new or request.undo_job or request.names or request.end_hidden or request.guesses:
         raise JobError("Choose what to change.")
     if request.action == "copy":
         chosen = (request.emails, request.domain) if request.reach else (request.emails, request.group, request.file_ids)
@@ -221,6 +226,8 @@ def plan(conn: sqlite3.Connection, request: Request) -> str:
         return _plan_moving(conn, request)
     if request.action in ("rename", "rename_back"):
         return _plan_renaming(conn, request)
+    if request.action == "restore_dates":
+        return _plan_dates(conn, request)
     found = _matching(conn, request)
     rows = _selected(conn, request, found)
     if request.owned_only:
@@ -427,6 +434,17 @@ def _plan_renaming(conn: sqlite3.Connection, request: Request) -> str:
               "skipped" if reason else "pending", row["id"]) for row, _, reason in chosen]
     renames = [(job_id, row["id"], row["name"], name) for row, name, reason in chosen if not reason]
     return _save(conn, job_id, request, {"who": []}, items, len(renames), renames=renames)
+
+
+def _plan_dates(conn: sqlite3.Connection, request: Request) -> str:
+    """Put back old modified dates. A guess is only used when guesses were asked for, and then nothing else is."""
+    ticked, job_id = set(request.file_ids or []), str(uuid.uuid4())
+    rows = [row for row in date_repair.altered(conn) if row["id"] in ticked and row["old"] and (row["source"] == "created") == request.guesses]
+    if not rows:
+        raise JobError("There's nothing to put back here. These dates are already right, or no old date is known.")
+    items = [(job_id, row["id"], row["name"], row["path"], row["depth"], None, row["source"], None, row["altered"], row["old"], "restore_date", None, "pending", row["id"])
+             for row in rows]
+    return _save(conn, job_id, request, {"who": []}, items, len(items))
 
 
 def _plan_moving(conn: sqlite3.Connection, request: Request) -> str:
@@ -727,7 +745,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
     others_too = bool(json.loads(job["parameters_json"]).get("others_reason"))
     me: own.Own | None = None
     copier, leaver = copies.Copier(conn, client), copies.Leaver(conn, client)
-    renamer = folder_names.Renamer(conn, client)
+    renamer, repairer = folder_names.Renamer(conn, client), date_repair.Repairer(conn, client)
     keeper = dates.Keeper(conn, client, bool(json.loads(job["parameters_json"]).get("any_date")))
     mover = moves.Mover(conn, client, json.loads(job["parameters_json"]).get("target") or {})
 
@@ -751,12 +769,13 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
         def changed(window: dates.Window) -> None:
             keeper.changed(item, window)
 
-        if me is None and item["action"] not in ("copy_file", "leave_file", "abandon_file", "move_file", "rename_folder"):
+        if me is None and item["action"] not in ("copy_file", "leave_file", "abandon_file", "move_file", "rename_folder", "restore_date"):
             me = own.load(conn, client.my_permission_id())  # Asked now, so it never rests on an old sync.
         try:
             status, message, live = (copier.apply(item, started) if item["action"] == "copy_file"
                                      else mover.apply(item, started) if item["action"] == "move_file"
                                      else renamer.apply(item, started) if item["action"] == "rename_folder"
+                                     else repairer.apply(item, started) if item["action"] == "restore_date"
                                      else leaver.apply(item, started) if item["action"] in ("leave_file", "abandon_file")
                                      else _add_me(client, item, me or own.load(conn), sharing, changed) if item["action"] == "add_me"
                                      else _apply(client, item, me or own.load(conn), others_too, sharing, changed))
@@ -829,7 +848,7 @@ def execute(conn: sqlite3.Connection, client: Any, job_id: str, settings: Settin
 
 # Showing it
 
-PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file', 'leave_file', 'abandon_file', 'add_me', 'move_file', 'rename_folder')"
+PLACES = "action IN ('delete_permission', 'update_permission', 'copy_file', 'leave_file', 'abandon_file', 'add_me', 'move_file', 'rename_folder', 'restore_date')"
 
 
 def _reach(conn: sqlite3.Connection, file_id: str, chosen: set[str]) -> str:
@@ -935,7 +954,9 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}
-    if job["status"] == "dry_run" and not planned:  # Later, the lists would show today's sharing rather than what was confirmed.
+    for place in places if job["job_type"] == "restore_dates" else ():
+        place["date"] = {"altered": place["old_role"], "old": place["new_role"], "source": place["type"]}
+    if job["status"] == "dry_run" and not planned and job["job_type"] != "restore_dates":  # Later, the lists would show today's sharing rather than what was confirmed.
         _who_else(conn, job_id, places)
     skipped = [dict(row) for row in conn.execute(
         "SELECT i.skip_reason AS reason, f.owner_email AS owner, COALESCE(f.owned_by_me, 0) AS owned_by_me,"

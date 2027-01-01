@@ -1,7 +1,9 @@
 import { Download } from "lucide-react";
+import { useState } from "react";
 import type { JobSummary } from "../api/client";
 import { jobTitle } from "../components/ChangeDialog";
 import { Card, Heading, Loaded, Message } from "../components/ui";
+import { OldDates, OldDatesLink } from "../components/OldDates";
 import { useData, useShared } from "../lib/data";
 import { count, plural } from "../lib/format";
 
@@ -9,10 +11,13 @@ const STATUS: Record<string, string> = { running: "Running", paused: "Paused", c
 
 export function History() {
   const { profile, openJob } = useShared();
+  const [dates, setDates] = useState(false);
   const state = useData<JobSummary[]>("/jobs");
+  if (dates) return <OldDates onClose={() => setDates(false)} />;
   return <>
     <Heading title="History">Every change Drive Auditor has made to sharing, every copy it has made, and every file you left, item by item. The download lists who had what access
       before.</Heading>
+    <OldDatesLink onOpen={() => setDates(true)} />
     {Boolean(state.data?.length) && <a href={`/api/audit-log?format=csv&profile=${encodeURIComponent(profile)}`} download
       className="mb-3 inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-3 py-1.5 font-medium hover:bg-hover">
       <Download size={15} />Download everything as a spreadsheet</a>}
