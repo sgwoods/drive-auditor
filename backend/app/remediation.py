@@ -498,7 +498,7 @@ def _plan_moving(conn: sqlite3.Connection, request: Request, looked: moves.Looke
             raise JobError("These files are in a folder now, so there's nothing to move.")
         target = {"new": moves.LOOSE, "tag": "loose", "group": group}
         known = photo_details.photos(conn, [move.row["id"] for move in chosen])
-        towns = sorted({place.name for photo in known.values() if (place := photo.place)})
+        towns = sorted({part for photo in known.values() for part in photo.place or () if part})  # Town, region and country.
         for move in chosen:
             if request.end_hidden:
                 moves.leave_hidden(conn, move, looked)
@@ -1023,7 +1023,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before", "losing", "add", "spans", "moved")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before", "losing", "add", "spans", "moved", "unread")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}

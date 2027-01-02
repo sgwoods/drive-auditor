@@ -133,18 +133,26 @@ class Copier:
     def _show(self, copy_id: str, again: bool = False) -> None:
         """Add a copy and its folders to the local list now, instead of at the next sync. With `again`, something already listed is read again."""
         state = self._conn.execute("SELECT account_email, root_folder_id FROM sync_state").fetchone()
-        current, seen = copy_id, set[str]()
+        current, seen, found_here = copy_id, set[str](), list[str]()
         try:
             while current and current != state["root_folder_id"] and current not in seen:
                 if not (again and current == copy_id) and self._conn.execute("SELECT 1 FROM files WHERE id = ?", (current,)).fetchone():
                     break
                 seen.add(current)
+                found_here.append(current)
                 found = self._client.file_details(current)
                 with sync.exclusive(self._conn):
                     sync._store(self._conn, self._client, found, state["account_email"], sync._now())
                 current = (found.get("parents") or [None])[0]
         except DriveError:
             pass  # The copy is made and recorded. The next sync adds whatever is missing here.
+        # Where it is, so the lists can show it before the run ends and every path is worked out again.
+        with sync.exclusive(self._conn):
+            for file_id in reversed(found_here):
+                self._conn.execute("UPDATE files SET full_path = '/' || name, depth = 1 WHERE id = ? AND full_path IS NULL AND EXISTS (SELECT 1 FROM file_parents WHERE file_id = files.id AND parent_id = ?)",
+                                   (file_id, state["root_folder_id"]))
+                self._conn.execute("UPDATE files SET (full_path, depth) = (SELECT p.full_path || '/' || files.name, p.depth + 1 FROM file_parents c JOIN files p ON p.id = c.parent_id"
+                                   " WHERE c.file_id = files.id AND p.full_path IS NOT NULL ORDER BY p.depth LIMIT 1) WHERE id = ? AND full_path IS NULL", (file_id,))
 
     def _record(self, item: sqlite3.Row, owner: str, copy_id: str) -> str:
         self._conn.execute("INSERT INTO copies (original_id, copy_id, name, owner_email, copied_at, path) VALUES (?, ?, ?, ?, ?, ?)"

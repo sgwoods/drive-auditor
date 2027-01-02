@@ -11,7 +11,7 @@ from .photos import Photo, moment
 
 
 def details(photo: Photo, group: str, towns: list[str]) -> dict[str, Any]:
-    """What to keep about a file. `towns` is where the group's photos were taken, so a description in Drive can leave that out."""
+    """What to keep about a file. `towns` is the towns, regions and countries where the group's photos were taken, so a description in Drive can leave that out."""
     return {"name": photo.name, "created": photo.created, "taken": photo.day, "camera": photo.camera, "group": group, "towns": towns}
 
 

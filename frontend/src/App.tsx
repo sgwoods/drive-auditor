@@ -2,6 +2,7 @@ import { Archive, Box, Copy, Inbox, FileSearch, Library, Shapes, FolderTree as F
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChangeRequest, type Job, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
+import { PageGuard } from "./components/PageGuard";
 import { AskDialog } from "./components/AskDialog";
 import { BuildInfo } from "./components/BuildInfo";
 import { ChangeDialog } from "./components/ChangeDialog";
@@ -156,7 +157,7 @@ export function App() {
         </div>
         <div className="mt-4 space-y-3 md:mt-auto md:pt-6"><LoginStart notify={notify} /><BuildInfo /></div>
       </aside>
-      <main className="min-w-0 max-w-7xl p-4 md:p-6"><View key={`${profile.slug} ${current.title}`} /></main>
+      <main className="min-w-0 max-w-7xl p-4 md:p-6"><PageGuard key={`${profile.slug} ${current.title}`}><View /></PageGuard></main>
     </div>
     {params.file && <FileDrawer key={params.file} id={params.file} onClose={() => update({ file: undefined })} />}
     {changing && <ChangeDialog key={JSON.stringify(changing)} {...changing} profile={profile} onAllow={() => signIn(true)}

@@ -623,7 +623,7 @@ def test_someone_lowered_by_hand_during_a_pause_stays_lower(shared, drive):
     drive.add_back = real
     drive.direct["sheet"][SAM["id"]] = {**SAM, "role": "reader"}
     run(shared, drive, job)
-    assert given(drive, "sheet") == {SAM["emailAddress"]: "reader"} and len(adds(drive)) == 1 and "kept the lower access" in notes(shared, job)
+    assert given(drive, "sheet") == {SAM["emailAddress"]: "reader"} and len(adds(drive)) == 1 and "(can view) kept the lower access" in notes(shared, job)
 
 
 def test_a_slow_drive_does_not_leave_someone_out(shared, drive):
@@ -639,6 +639,94 @@ def test_a_slow_drive_does_not_leave_someone_out(shared, drive):
     run(shared, drive, job)
     assert given(drive, "sheet") == {KIM["emailAddress"]: "reader"} and len(adds(drive)) == 1
     assert notes(shared, job).endswith("Checked in Drive: the access you wanted to end is gone.")
+
+
+ROLES = (None, "reader", "commenter", "writer")
+
+
+@pytest.mark.parametrize("told", [True, False], ids=["told", "untold"])  # Whether Drive says where access comes from.
+@pytest.mark.parametrize("cut", ["whole", "unsent", "lost"])  # Every first request gets no answer, before or after it worked.
+def test_everyone_ends_up_as_the_preview_said(conn, drive, cut, told):  # noqa: F811
+    """Every mix of access on the file itself, from the old folder and from the new one, for both choices."""
+    rank = {role: number for number, role in enumerate(ROLES)}
+    grant = lambda role: [{**KIM, "role": role}] if role else []  # noqa: E731
+    for old in ROLES[1:]:
+        drive.add(f"from-{old}", *grant(old), folder=True)
+    for new in ROLES:
+        drive.add(f"to-{new}", *grant(new), folder=True)
+    mixes = [(own, old, new, keep) for own in ROLES for old in ROLES[1:] for new in ROLES for keep in (None, "reader", "writer")]
+    for own, old, new, keep in mixes:
+        drive.add(f"{own}-{old}-{new}-{keep}", *grant(own), parent=f"from-{old}")
+    if not told:
+        without_details(drive)
+    full(conn, client=drive)
+    real, tried = drive.add_back, set()
+
+    def add_back(file_id, *args):
+        if cut == "whole" or file_id in tried:
+            return real(file_id, *args)
+        tried.add(file_id)
+        if cut == "lost":
+            real(file_id, *args)
+        raise DriveError("Drive could not be reached.")
+    drive.add_back = add_back
+    for new in ROLES:
+        for keep in (None, "reader", "writer"):
+            here = [f"{own}-{old}-{new}-{keep}" for own in ROLES for old in ROLES[1:]]
+            job, shown = leaving(conn, drive, {KIM["id"]: keep} if keep else None, *here, to=f"to-{new}")
+            offered = {place["file_id"]: any(one.get("kept") for one in place["move"]["keeps"]) for place in shown["places"]}
+            for _ in range(len(here) + 1):
+                if run(conn, drive, job) == "completed":
+                    break
+            done = items(conn, job)
+            for name in here:
+                own, old, _, _ = name.split("-")
+                had = max(own if own != "None" else None, old, key=rank.get)
+                want = max(own if own != "None" else None, new, min(keep, had, key=rank.get) if offered[name] else None, key=rank.get)
+                assert given(drive, name).get(KIM["emailAddress"]) == want, name
+                assert done[name]["status"] == "succeeded" and "after this run began" not in (done[name]["error_message"] or ""), name
+
+
+@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize("always", [False, True])
+def test_people_are_named_if_drive_wont_say_who_can_open_it_after_the_move(shared, drive, status, always):
+    job, _ = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    move = drive.move_item
+
+    def moved(file_id, *args):
+        answer = move(file_id, *args)
+        drive.errors["read", file_id] = DriveError("No.", status) if always else [DriveError("No.", status)]
+        return answer
+    drive.move_item = moved
+    run(shared, drive, job)
+    assert items(shared, job)["sheet"]["status"] == "succeeded" and drive.items["sheet"]["parent"] == "album"
+    if always:
+        assert adds(drive) == [] and "It moved" in notes(shared, job) and f"{KIM['emailAddress']} couldn't be added back" in notes(shared, job)
+    else:
+        assert given(drive, "sheet") == {KIM["emailAddress"]: "reader"}
+
+
+def test_lower_access_nobody_can_explain_is_left_and_told(shared, drive):
+    """A slow Drive hides what the move left Sam with, and never says where access comes from."""
+    drive.direct["sheet"][SAM["id"]] = {**SAM, "role": "reader"}
+    without_details(drive)
+    full(shared, client=drive)
+    job, _ = leaving(shared, drive, {SAM["id"]: "writer"}, "sheet")
+    move = drive.move_item
+
+    def slow(file_id, *args):
+        drive.freeze(file_id, 1)
+        return move(file_id, *args)
+    drive.move_item = slow
+    run(shared, drive, job)
+    assert adds(drive) == [] and f"{SAM['emailAddress']} (can view) can do less now than you chose" in notes(shared, job)
+
+
+def test_a_moved_file_has_a_path_before_the_run_ends(shared, drive):
+    job, _ = leaving(shared, drive, None, "sheet", "plan")
+    seen = []
+    remediation.execute(shared, drive, job, Settings(), lambda: seen.append([row[0] for row in shared.execute("SELECT id FROM files WHERE full_path IS NULL")]), sleep=lambda seconds: None)
+    assert seen and not any(seen) and shared.execute("SELECT full_path FROM files WHERE id = 'sheet'").fetchone()[0].endswith("/Sheet")
 
 
 def test_people_from_an_unseen_folder_can_be_kept(hidden, drive):

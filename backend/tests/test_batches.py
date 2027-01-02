@@ -248,13 +248,14 @@ def test_people_and_addresses_stay_out_of_descriptions():
     assert filing.description(kept, {"kim example"}) == "Photo taken: 2018-06-02"
 
 
-def test_a_description_leaves_out_the_place(synced, drive):
+@pytest.mark.parametrize("name", ["2018-06-02 Paris", "ile-de-france 2018", "France trip"])
+def test_a_description_leaves_out_the_place(synced, drive, name):
     for number in (9, 10, 11):
         drive.items[f"p{number}"]["extra"]["imageMediaMetadata"]["location"] = PARIS
     full(synced, client=drive)
     group = batches.suggest(synced)["groups"][0]
     assert group["place"] == {"name": "Paris", "full": "Paris, Ile-de-France, France"} and group["placed"] == 3
-    job = remediation.plan(synced, Request("file_group", file_ids=["p9", "p10", "p11"], to_new="2018-06-02 Paris"))
+    job = remediation.plan(synced, Request("file_group", file_ids=["p9", "p10", "p11"], to_new=name))
     run(synced, drive, job)
     assert drive.items["p9"]["description"] == "Original name: IMG_9.jpg\nAdded to Drive: 2018-06-09\nPhoto taken: 2018-06-02\nCamera: Acme One"
 

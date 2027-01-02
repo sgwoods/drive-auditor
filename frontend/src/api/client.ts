@@ -361,7 +361,7 @@ export interface Permission {
 export interface DriveFile {
   id: string;
   name: string;
-  path: string;
+  /** Missing for a moment after a move. */ path: string | null;
   is_folder: boolean;
   mime_type: string;
   owned_by_me: boolean;

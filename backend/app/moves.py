@@ -17,6 +17,7 @@ from . import copies, dates, filing, held, names, own, sync
 from .drive_client import DriveError
 from .sync import FOLDER
 
+SHORT = {"reader": "can view", "commenter": "can comment", "writer": "can edit"}
 STILL = "Check this one."
 LOOSE = "Orphaned"  # The owner's own name for the folder that gathers files which are in none.
 STOPS = dates.STOPS
@@ -346,6 +347,8 @@ class Mover:
     def __init__(self, conn: sqlite3.Connection, client: Any, target: dict[str, Any]):
         self._conn, self._client, self._target = conn, client, target
         self._outside = Outside(conn, client)
+        self._fresh: set[str] = set()  # What this run moved without stopping since, so nobody had time to change its sharing by hand.
+        self._gives: dict[str, str] = {}  # What the new folder gave each person, just before the move.
         self._placed = False  # Whether this run has its folder yet.
         self._unsure = False  # Drive never said how adding a description ended.
         self._people: set[str] | None = None
@@ -353,10 +356,13 @@ class Mover:
 
     def _ended(self, file_id: str, about: dict[str, Any]) -> str:
         """Ask Drive who can open this now, and say where that differs from the preview. Only those who could open it just before the move count."""
+        added = about.get("add") or []
         try:
             now = {entry["id"]: entry["role"] for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
         except DriveError:
-            return f"{STILL} It moved, but Drive couldn't be asked who can open it now. Refresh it to check."
+            missing = [{"email": one["emailAddress"]} for one in added if one.get("problem") or not one.get("done")]
+            return (f"{STILL} It moved, but Drive couldn't be asked who can open it now. Refresh it to check."
+                    + (f" {_called(missing)} couldn't be added back, so share it with them in Drive if they should have it." if missing else ""))
         before = about.get("before")
         if before is None:
             before = {one["id"]: one.get("was") or one["role"] for one in (*about["keeps"], *about["loses"])}
@@ -364,14 +370,18 @@ class Mover:
         still, gone = [one for one in loses if one["id"] in now], [one for one in keeps if one["id"] not in now]
         less = _less(keeps, now, before)
         said = []
-        added = about.get("add") or []
         for one in added:
             if one.get("problem"):
                 said.append(f"{one['emailAddress']} couldn't be added back. {one['problem']}")
         stopped = [{"email": one["emailAddress"]} for one in added if not one.get("done")]
         if stopped:
             said.append(f"{_called(stopped)} can't open this unless the new folder lets them in, because this was stopped before they were added back.")
-        left = [{"email": one["emailAddress"]} for one in added if one.get("left")]
+        def with_role(one: dict[str, Any]) -> dict[str, str]:
+            return {"email": f"{one['emailAddress']} ({SHORT.get(now.get(one['id'], ''), 'no access')})"}
+        left = [with_role(one) for one in added if one.get("left") and one.get("why") != "unknown"]
+        lower = [with_role(one) for one in added if one.get("left") and one.get("why") == "unknown"]
+        if lower:
+            said.append(f"{_called(lower)} can do less now than you chose. Drive doesn't say whether someone changed that after the move, so it was left alone. Change it in Drive if they should have more.")
         if left:
             said.append(f"{_called(left)} kept the lower access they have now, because it was changed after this run began.")
         unsure = [{"email": one["emailAddress"]} for one in added if one.get("shown") and not one.get("sure") and one["id"] in now]
@@ -409,6 +419,7 @@ class Mover:
 
     def _why_not_here(self, place: str, allowed: dict[str, str]) -> str | None:
         """The new folder can't be in the trash, and can't give anyone more than the preview showed. A new folder must be shared with nobody."""
+        self._gives = {}
         if place == _root(self._conn):
             return None
         try:
@@ -426,6 +437,7 @@ class Mover:
             role = "writer" if entry["role"] == "owner" else entry["role"]  # What a folder's owner can do with other people's files in it.
             shown = allowed.get(entry["id"])
             return shown is None or own.RANK.get(role, 9) > own.RANK.get(shown, -1)
+        self._gives = {entry["id"]: entry["role"] for entry in permissions if not entry.get("deleted")}
         extra = [entry for entry in permissions if more(entry)]
         if not extra:
             return None
@@ -581,52 +593,73 @@ class Mover:
             about["before"] = {key: entry["role"] for key, entry in live.items() if entry["role"] != "owner"}
             # Someone taken off since the preview stays off.
             about["add"] = [{**{name: live[key][name] for name in ("id", "type", "role", "emailAddress")}, "give": _up_to(role, live[key]["role"]),
-                             "to": about["allowed"].get(key), "expires": live[key].get("expirationTime")}
+                             "to": self._gives.get(key), "own": on_the_file([live[key]]).get(key), "told": _from_folder(live[key]) is not None,
+                             "expires": live[key].get("expirationTime")}
                             for key, role in kept.items() if key in live and live[key]["type"] in ("user", "group") and live[key].get("emailAddress")]
         about["check"] = bool(about.get("ending") or about.get("direct") or kept)
         self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         before_change()
         about["window"] = self._client.move_item(file_id, place, planned["old_parent"])
         about["moved"] = True
+        self._fresh.add(file_id)
         about["look"] = bool(kept) or found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER
         self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         self._keep(item, planned["id"], about)
         return self._moved(file_id, about)
 
-    def _keep(self, item: sqlite3.Row, planned_id: int, about: dict[str, Any]) -> None:
+    def _keep(self, item: sqlite3.Row, planned_id: int, about: dict[str, Any], last: bool = False) -> None:
         """Give people back the access that the owner chose to keep, unless they have it, or it was changed since. Each answer is saved at once, so a run
         that stops here goes on with the next person."""
         waiting = [one for one in about.get("add") or [] if not one.get("done")]
         if not waiting:
             return
-        live = {entry["id"]: entry for entry in self._client.current_access(item["file_id"])[2] if not entry.get("deleted")}
+        def save() -> None:
+            self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
+        try:
+            live = {entry["id"]: entry for entry in self._client.current_access(item["file_id"])[2] if not entry.get("deleted")}
+        except DriveError as exc:
+            if exc.status not in (403, 404) or exc.reasons & STOPS:
+                raise
+            about["unread"] = not last  # `finish` tries once more.
+            for one in waiting if last else ():
+                one |= {"done": True, "problem": "Drive didn't show who could open this after it moved, so nobody was added."}
+                self._log_kept(item, one)
+            save()
+            return
+        about["unread"] = False
+        first = item["file_id"] in self._fresh and not any("seen" in one for one in waiting)
+        if first:
+            for one in waiting:  # What the move left them with. A later change is one that differs from this.
+                one["seen"] = live[one["id"]]["role"] if one["id"] in live else None
+            save()
         for one in waiting:
             problem, now = None, live.get(one["id"])
-            has = own.RANK.get(now["role"], 9) if now else -1
-            if now and has >= own.RANK[one["give"]]:
+            if now and own.RANK.get(now["role"], 9) >= own.RANK[one["give"]]:
                 # Added to the file itself, or Drive hasn't caught up with the move. Asking could lower them, so `finish` looks again instead.
                 one |= {"done": True, "shown": True, "sure": where_from([now]) == "direct"}
-            elif now and (one.get("asked") or now["role"] != one.get("to")):
-                one |= {"done": True, "left": now["role"]}  # Not what the new folder gives, so someone chose it after this run began.
+            elif now and not first and now["role"] not in (one.get("seen"), one.get("to"), one.get("own")):
+                # Neither what the move left them with, nor what the new folder or the file itself gave. Without those, nobody can tell.
+                one |= {"done": True, "left": now["role"], "why": "changed" if one.get("told") or own.RANK.get(one.get("seen"), -1) < own.RANK[one["give"]] and "seen" in one else "unknown"}
             if one.get("done"):
-                self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
+                save()
                 continue
             try:
                 if one.get("expires"):
                     raise DriveError("Their access had an end date, and adding them back would have made it permanent.", 400)
-                one["asked"] = True
-                self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
                 about.setdefault("spans", []).append(self._client.add_back(item["file_id"], {key: one[key] for key in ("id", "type", "role", "emailAddress")}, one["give"])[1])
             except DriveError as exc:
                 if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & STOPS:
                     raise  # The run pauses, and tries this person again when it goes on.
                 problem = ("Google won't add this address without sending an email, perhaps because it has no Google account." if "invalidSharingRequest" in exc.reasons else str(exc))
             one |= {"done": True, "problem": problem}
-            self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
-            self._conn.execute("INSERT INTO audit_log (job_id, timestamp, action, file_id, file_name, file_path, permission_id, target_type, target_email, old_role, new_role, status, error_message)"
-                               " VALUES (?, ?, 'keep_access', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                               (item["job_id"], sync._now(), item["file_id"], item["file_name"], item["file_path"], one["id"], one["type"], one["emailAddress"], one["role"], one["give"],
-                                "failed" if problem else "succeeded", problem))
+            save()
+            self._log_kept(item, one)
+
+    def _log_kept(self, item: sqlite3.Row, one: dict[str, Any]) -> None:
+        self._conn.execute("INSERT INTO audit_log (job_id, timestamp, action, file_id, file_name, file_path, permission_id, target_type, target_email, old_role, new_role, status, error_message)"
+                           " VALUES (?, ?, 'keep_access', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (item["job_id"], sync._now(), item["file_id"], item["file_name"], item["file_path"], one["id"], one["type"], one["emailAddress"], one["role"], one["give"],
+                            "failed" if one.get("problem") else "succeeded", one.get("problem")))
 
     def _left_out(self, item: sqlite3.Row, about: dict[str, Any]) -> str:
         """Who an interrupted run had still to add back, when the file is no longer where the run put it."""
@@ -637,16 +670,17 @@ class Mover:
                 " Share it with them in Drive if they should have it.")
 
     def _still_missing(self, item: sqlite3.Row, move_id: int, about: dict[str, Any]) -> None:
-        """Add back anyone who only seemed to have access because Drive hadn't caught up with the move."""
+        """Add back anyone who only seemed to have access because Drive hadn't caught up with the move, or whom it wouldn't show right after it."""
         seemed = [one for one in about.get("add") or [] if one.get("shown") and not one.get("sure")]
-        if not seemed:
+        if not seemed and not about.get("unread"):
             return
         try:
-            now = {entry["id"]: entry["role"] for entry in self._client.current_access(item["file_id"])[2] if not entry.get("deleted")}
-            for one in seemed:
-                if one["id"] not in now or now[one["id"]] == one.get("to") and own.RANK[now[one["id"]]] < own.RANK[one["give"]]:
-                    one |= {"done": False, "shown": False}
-            self._keep(item, move_id, about)
+            if seemed:
+                now = {entry["id"]: entry["role"] for entry in self._client.current_access(item["file_id"])[2] if not entry.get("deleted")}
+                for one in seemed:
+                    if own.RANK.get(now.get(one["id"]), -1) < own.RANK[one["give"]]:
+                        one |= {"done": False, "shown": False}
+            self._keep(item, move_id, about, last=True)
         except DriveError as exc:
             for one in about["add"]:
                 if not one.get("done"):

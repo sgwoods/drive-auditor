@@ -60,11 +60,14 @@ export const OUTSIDE_WHY = "Google Drive keeps what it backs up from your comput
 export const NO_FOLDER_WHY = "You own this, but it isn't in My Drive or any folder Drive Auditor can see. That can happen when the folder it was in was deleted, or belongs to someone who no longer shares it with you. You can still find it by searching in Drive.";
 
 /** What to show on hover: the whole path, or why there isn't one. */
-export function pathTitle(path: string): string {
+/** A path is missing for a moment after something moved, until the lists are worked out again. */
+export function pathTitle(path: string | null): string {
+  if (path === null) return "Being updated";
   return path.startsWith("[Orphaned]") && path.split("/").length > 2 ? `${OUTSIDE}${path.slice("[Orphaned]".length)}` : path.startsWith("[Orphaned]") ? `${path.slice("[Orphaned]/".length)}: ${NO_FOLDER_WHY}` : path;
 }
 
-export function folderOf(path: string): string {
+export function folderOf(path: string | null): string {
+  if (path === null) return "Being updated";
   const folder = path.slice(0, path.lastIndexOf("/"));
   if (folder.startsWith("[Orphaned]")) return (folder === "[Orphaned]" ? NO_FOLDER : OUTSIDE) + folder.slice("[Orphaned]".length);
   return folder.startsWith("[") ? folder.replace(/^\[(.*?)\]/, "$1") : `My Drive${folder}`;
