@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httplib2
 from google.auth.exceptions import RefreshError, TransportError
@@ -81,6 +82,7 @@ class DriveClient:
         self._next_at = max(now, self._next_at) + self._interval
 
     def _execute(self, request: Any, again_if: Callable[[BaseException], bool] = is_transient) -> dict[str, Any]:
+        check_quiet(request.method, request.uri)
         def call() -> dict[str, Any]:
             self._pace()
             return request.execute()
@@ -182,6 +184,17 @@ class DriveClient:
                 token = page["nextPageToken"]
             else:
                 return changes, page["newStartPageToken"]
+
+
+def check_quiet(method: str, uri: str) -> None:
+    """Stop a request that would have Google email somebody about a sharing change. The owner wants every change to be quiet.
+
+    Google emails people who are added unless it is told not to, and always emails about a change of ownership, so that is never asked for.
+    """
+    path, options = urlsplit(uri).path, parse_qs(urlsplit(uri).query)
+    adds = method == "POST" and path.endswith("/permissions")
+    if adds and options.get("sendNotificationEmail") != ["false"] or options.keys() & {"emailMessage", "transferOwnership", "sendNotificationEmails"}:
+        raise RuntimeError("This request could email someone about a sharing change, so it wasn't sent.")
 
 
 class DriveChanger(DriveClient):

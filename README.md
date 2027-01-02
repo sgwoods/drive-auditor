@@ -342,6 +342,8 @@ no tick.
 
 ## Acting on several files at once
 
+A run that ends takes the ticks off what it finished. Anything that failed or was left alone stays ticked. If something you ticked isn't in the rows on screen, the bar says so and lets you untick it.
+
 Tick files in any list of files, such as the ones in no folder, and choose **Remove people…** to see everyone who can open them. Tick who to take off, or lower to
 viewing. It covers the files you ticked. Where access comes from a folder above, it changes on that folder, so its other files change too. You see a preview first.
 

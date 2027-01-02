@@ -432,6 +432,47 @@ def test_someone_taken_off_since_the_preview_is_not_blamed_on_the_folder(hidden,
     assert items(hidden, job)["letter"]["error_message"] == "Checked in Drive: everyone you meant to keep can still open it."
 
 
+def test_the_only_person_taken_off_since_the_preview_is_not_mentioned(hidden, drive):
+    job, _ = filing(hidden, drive, "letter")
+    drive.direct["letter"].clear()
+    run(hidden, drive, job)
+    assert drive.items["letter"]["parent"] == "home" and not items(hidden, job)["letter"]["error_message"]
+
+
+def test_the_last_look_leaves_older_runs_alone(hidden, drive):
+    older, _ = filing(hidden, drive, "letter")
+    run(hidden, drive, older)
+    hidden.execute("UPDATE job_moves SET about = json_set(about, '$.check', json('true'), '$.look', json('true')) WHERE job_id = ?", (older,))  # As if it had been stopped before its end.
+    again = remediation.plan(hidden, Request("move", file_ids=["letter"], to_folder="album"))
+    run(hidden, drive, again)
+    assert drive.items["letter"]["parent"] == "album"
+    left = hidden.execute("SELECT json_extract(about, '$.check') FROM job_moves WHERE job_id = ?", (older,)).fetchone()[0]
+    assert left == 1
+
+
+def test_only_what_moved_loses_its_tick(hidden, drive):
+    job, shown = filing(hidden, drive, "letter", "report", "lost")
+    assert shown["done_with"] == []
+    drive.direct["lost"][KIM["id"]] = KIM  # Shared since, so it stays.
+    run(hidden, drive, job)
+    assert remediation.describe(hidden, remediation.get_job(hidden, job))["done_with"] == ["letter"]
+
+
+def test_a_ticked_folder_keeps_its_tick_while_something_in_it_is_left(conn, drive):  # noqa: F811
+    for name in ("one", "two"):
+        drive.add(name, folder=True)
+        drive.add(f"{name}-file", KIM, parent=name)
+    full(conn, client=drive)
+    job = remediation.plan(conn, Request("remove", emails=[KIM["emailAddress"]], file_ids=["one", "two"]))
+    drive.errors["delete", "two-file"] = DriveError("refused", 403, {"insufficientFilePermissions"})
+    run(conn, drive, job)
+    assert remediation.describe(conn, remediation.get_job(conn, job))["done_with"] == ["one"]
+    drive.errors.clear()
+    again = remediation.plan(conn, Request("remove", emails=[KIM["emailAddress"]], file_ids=["one", "two"]))
+    run(conn, drive, again)
+    assert remediation.describe(conn, remediation.get_job(conn, again))["done_with"] == ["one", "two"]
+
+
 # The changed date
 
 @pytest.mark.parametrize("refused", [False, True])
@@ -495,6 +536,8 @@ def test_a_paused_run_looks_again_when_it_continues(synced, drive):
 @pytest.mark.parametrize("date", ["Sun, 20 Dec 2026 10:00:00 GMT", None])
 def test_the_time_of_a_move_is_googles(date):
     class Asked:
+        method, uri = "PATCH", "https://drive.example/files/draft"
+
         def add_response_callback(self, callback):
             self.callback = callback
 

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, type Page, type Params } from "../api/client";
 import { count } from "./format";
-import { useShared } from "./data";
+import { useShared, useUntick } from "./data";
 
 /** The most that one selection can hold, and how many are asked for or sent at a time. */
 export const MOST = 5000, AT_ONCE = 200;
@@ -23,6 +23,10 @@ export function usePicked(query: Params, total?: number, search?: string): Picke
       seen.current = { key, totals: { [at]: total } };
     } else before.totals[at] = total;
   }, [key, total, search]);
+  useUntick((done) => {
+    set((now) => new Set([...now].filter((id) => !done.includes(id))));
+    seen.current = { key: seen.current.key, totals: {} };  // The list is about to change because of that run, which is no reason to drop the rest.
+  });
   return { ids, set, toggle: (id) => set((now) => {
     const next = new Set(now);
     if (!next.delete(id)) next.add(id);
@@ -56,6 +60,15 @@ export function useSelectAll<T>(path: string, query: Params, total: number, idOf
   }
   return { all, busy, label: total > MOST ? `Select the first ${count(MOST)}` : `Select all ${count(total)}`,
     offered: total > 0 && !(done && [...done].every((id) => picked.ids.has(id))) };
+}
+
+/** Says when something ticked isn't a row on screen, so nothing is changed that you can't see is ticked. */
+export function NotShown({ picked, shown }: { picked: Picked; shown: string[] }) {
+  const rows = new Set(shown), away = [...picked.ids].filter((id) => !rows.has(id)).length;
+  if (!away) return null;
+  return <p className="flex basis-full flex-wrap items-center justify-end gap-2 text-mid">{away === picked.ids.size ? "What you ticked isn't" : `${count(away)} of these ${away === 1 ? "isn't" : "aren't"}`} in
+    the rows listed here. {away === 1 ? "It" : "They"} may be on another page, in another search or inside an opened folder.
+    <button type="button" className="font-medium text-accent hover:underline" onClick={() => picked.set(new Set([...picked.ids].filter((id) => rows.has(id))))}>Untick {away === 1 ? "it" : "them"}</button></p>;
 }
 
 /** Lets rows inside a folder that is open in place be ticked along with the list around it. `within` means a folder above is ticked. */

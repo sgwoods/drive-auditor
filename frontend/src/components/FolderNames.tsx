@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FolderName, FolderNames as Found } from "../api/client";
-import { useChange, useData, useShared } from "../lib/data";
+import { useChange, useData, useShared, useUntick } from "../lib/data";
 import { folderOf, matches, pathTitle, plural } from "../lib/format";
 import { href } from "../lib/route";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox } from "./ui";
@@ -27,6 +27,7 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
   const [skipped, setSkipped] = useState(false), [offset, setOffset] = useState(0);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  useUntick((done) => setTicked((now) => new Set([...now].filter((id) => !done.includes(id)))));
   const state = useData<Found>("/folder-names", { skipped });
   const [search, setSearch] = useState("");
   const every = state.data?.items ?? [];

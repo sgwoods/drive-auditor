@@ -48,11 +48,11 @@ function Combine({ people, onClose, onDone }: { people: Person[]; onClose: () =>
         className="rounded-md border border-line bg-card px-2.5 py-1.5 font-normal placeholder:text-soft" /></label>
     {names.length > 1 && <div className="mt-2 flex flex-wrap gap-2">{names.map((each) => <button key={each} type="button" aria-pressed={name === each}
       onClick={() => setName(each)} className={`rounded-full border px-3 py-1 ${name === each ? "border-accent bg-tint text-accent" : "border-line hover:bg-hover"}`}>{each}</button>)}</div>}
-    {levels.length > 1 && <fieldset className="mt-4"><legend className="font-medium">Their trust levels differ. Which one should count?</legend>
+    {levels.length > 1 && <fieldset className="mt-4 min-w-0"><legend className="font-medium">Their trust levels differ. Which one should count?</legend>
       {levels.map((each) => <label key={each} className="mt-1 flex items-center gap-2"><input type="radio" name="level" checked={level === each}
         onChange={() => setLevel(each)} />{LEVELS[each] ?? "Not set"}<span className="truncate text-xs text-soft">{people.filter((person) => levelOf(person) === each)
           .map((person) => person.value).join(", ")}</span></label>)}</fieldset>}
-    {mixed.length > 0 && <fieldset className="mt-4"><legend className="font-medium">Only some of them are in these groups. Keep the person in:</legend>
+    {mixed.length > 0 && <fieldset className="mt-4 min-w-0"><legend className="font-medium">Only some of them are in these groups. Keep the person in:</legend>
       {mixed.map((group) => <label key={group.id} className="mt-1 flex items-center gap-2"><input type="checkbox" checked={joined.includes(group.id)}
         onChange={(event) => setJoined(event.target.checked ? [...joined, group.id] : joined.filter((id) => id !== group.id))} />{group.name}</label>)}</fieldset>}
     <div className="mt-5 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button>

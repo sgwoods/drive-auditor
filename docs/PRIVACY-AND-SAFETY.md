@@ -40,6 +40,7 @@ link, which works once. Requests from other websites are refused.
 - Access can be lowered or removed, never raised, with two exceptions. You can add your own account by name to something you can already edit
   through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added. And moving a file into
   a folder you share gives it that folder's sharing, which the preview lists by name first.
+- Nobody is emailed about your changes. Drive Auditor tells Google not to, and refuses to send a request that could. People can still notice by looking in Drive, for example in a file's sharing or activity.
 - Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back. Nothing goes
   into a folder that's in the trash, or that gives anyone more access than the preview showed.
 - A folder is only renamed if you own it and its name in Drive is still the one you saw. The old name is recorded, so you can change it back.

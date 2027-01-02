@@ -351,6 +351,8 @@ def test_the_changer_sends_only_the_change(monkeypatch):
     sent = []
 
     class Call:
+        method, uri = "PATCH", "https://drive.example/permissions/p"
+
         def __init__(self, name, **kwargs):
             sent.append((name, kwargs))
 

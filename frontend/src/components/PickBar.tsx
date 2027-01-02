@@ -2,13 +2,13 @@ import { Globe } from "lucide-react";
 import type { Params } from "../api/client";
 import { useChange } from "../lib/data";
 import { count, plural } from "../lib/format";
-import { useSelectAll, type Picked } from "../lib/picks";
+import { NotShown, useSelectAll, type Picked } from "../lib/picks";
 import { BulkActions, type Whose } from "./BulkActions";
 import { Button } from "./ui";
 
 /** What to do with every ticked row at once. */
-export function PickBar<T>({ path, query, total, idOf, noun, picked, kept = false, whose, skipOwners }: {
-  path: string; query: Params; total: number; idOf: (item: T) => string; noun: string; picked: Picked; kept?: boolean; whose?: Whose; skipOwners?: string[];
+export function PickBar<T>({ path, query, total, idOf, noun, picked, kept = false, whose, skipOwners, shown }: {
+  path: string; query: Params; total: number; idOf: (item: T) => string; noun: string; picked: Picked; kept?: boolean; whose?: Whose; skipOwners?: string[]; /** The rows on screen. */ shown: string[];
 }) {
   const change = useChange();
   const ids = [...picked.ids];
@@ -22,5 +22,6 @@ export function PickBar<T>({ path, query, total, idOf, noun, picked, kept = fals
         {!whose && <Button onClick={mark}><Globe size={14} />{kept ? "Not on purpose" : "Public on purpose"}</Button>}</BulkActions>}
       {everything.offered && <Button disabled={everything.busy} onClick={everything.all}>{everything.label}</Button>}
     </span>
+    <NotShown picked={picked} shown={shown} />
   </div>;
 }

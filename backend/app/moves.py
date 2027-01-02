@@ -344,7 +344,9 @@ class Mover:
             now = {entry["id"]: entry["role"] for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
         except DriveError:
             return f"{STILL} It moved, but Drive couldn't be asked who can open it now. Refresh it to check."
-        before = about.get("before") or {one["id"]: one.get("was") or one["role"] for one in (*about["keeps"], *about["loses"])}
+        before = about.get("before")
+        if before is None:
+            before = {one["id"]: one.get("was") or one["role"] for one in (*about["keeps"], *about["loses"])}
         keeps, loses = ([one for one in about[part] if one["id"] in before] for part in ("keeps", "loses"))
         still, gone = [one for one in loses if one["id"] in now], [one for one in keeps if one["id"] not in now]
         less = _less(keeps, now, before)
@@ -564,7 +566,7 @@ class Mover:
         """Look once more when everything has moved, because Google may need a moment: at who can open what left a folder nobody can see, and at the date of
         Docs, Sheets and Slides, which a move can change. A paused run does this when it ends."""
         waiting = [(row["id"], row["file_id"], json.loads(row["about"])) for row in self._conn.execute(
-            "SELECT id, file_id, about FROM job_moves WHERE job_id = ? AND json_extract(about, '$.look') OR json_extract(about, '$.check')"
+            "SELECT id, file_id, about FROM job_moves WHERE job_id = ? AND (json_extract(about, '$.look') OR json_extract(about, '$.check'))"
             " AND file_id IN (SELECT file_id FROM job_items WHERE job_id = ? AND status = 'succeeded')", (job_id, job_id))]
         if waiting:
             sleep(5)

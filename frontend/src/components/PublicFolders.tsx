@@ -16,7 +16,7 @@ export function PublicFolders({ query, offset, onPage }: { query: Params; offset
   const state = useData<Page<PublicFolder>>("/public-folders", { ...query, limit: PAGE_SIZE, offset });
   const picked = usePicked(query, state.data?.total, state.search ?? "");
   return <Card className="overflow-hidden"><Loaded state={state}>
-    {state.data && <PickBar<PublicFolder> path="/public-folders" query={query} total={state.data.total} idOf={(folder) => folder.id}
+    {state.data && <PickBar<PublicFolder> shown={state.data.items.map((folder) => folder.id)} path="/public-folders" query={query} total={state.data.total} idOf={(folder) => folder.id}
       noun="folder" picked={picked} />}
     {!state.data?.items.length ? <Message title={query.search ? "No folders match your search." : "No folders hold public files."} /> : <ul>{state.data.items.map((folder) =>
       <li key={folder.id} className="border-b border-line last:border-0"><div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">

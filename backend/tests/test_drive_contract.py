@@ -101,6 +101,22 @@ def test_only_the_signed_in_account_can_be_added():
     assert adds == ["add_me"] and list(inspect.signature(DriveChanger.add_me).parameters) == ["self", "file_id"]
 
 
+def test_no_change_can_make_google_email_anyone():
+    google = Google({})
+    service = build("drive", "v3", http=google, cache_discovery=False)
+    client, body = DriveChanger(None, 1000, 1000, service=service), {"type": "user", "role": "reader", "emailAddress": "kim@friend.example"}
+    loud = [service.permissions().create(fileId="draft", body=body), service.permissions().create(fileId="draft", body=body, sendNotificationEmail=True),
+            service.permissions().create(fileId="draft", body=body, sendNotificationEmail=False, emailMessage="Hello"),
+            service.permissions().update(fileId="draft", permissionId="p", body={"role": "owner"}, transferOwnership=True)]
+    for request in loud:
+        with pytest.raises(RuntimeError):
+            client._change(request)
+    assert google.asked == []
+    # Every request has to go through that check, so nothing may run one by itself.
+    source = "".join(path.read_text() for path in APP.rglob("*.py"))
+    assert source.count("request.execute()") == 1 and source.count(".execute(num_retries") == 0 and source.count("permissions().create(") == 1
+
+
 def test_the_contents_of_a_folder_are_read_page_by_page():
     pages = iter([{"files": [{"id": "a"}], "nextPageToken": "more"}, {"files": [{"id": "b"}]}])
 

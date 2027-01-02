@@ -426,6 +426,8 @@ def http_error(status, reason="other"):
 
 
 class Request:
+    method, uri = "GET", "https://drive.example/files"
+
     def __init__(self, *results):
         self.results, self.calls = list(results), 0
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FileDetail } from "../api/client";
-import { useChange, useShared } from "../lib/data";
+import { useChange, useShared, useUntick } from "../lib/data";
 import { count, date, plural, roleText, who } from "../lib/format";
 import { href } from "../lib/route";
 import { ActionButton } from "./Actions";
@@ -14,6 +14,7 @@ export function Sharing({ file }: { file: FileDetail }) {
   const { openFile } = useShared();
   const change = useChange();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  useUntick((done) => { if (done.includes(file.id)) setTicked(new Set()); });
   const tickable = file.permissions.filter((p) => p.email && p.role !== "owner" && !p.mine);
   const chosen = tickable.filter((p) => ticked.has(p.email!)), all = tickable.slice(0, MOST);
   const tick = (email: string, on: boolean) => setTicked((old) => { const next = new Set(old); if (on) next.add(email); else next.delete(email); return next; });

@@ -13,6 +13,7 @@ Read `docs/DESIGN.md` in full before planning or writing any code. `docs/ARCHITE
 7. **Ownership Guardrails:** Never attempt to revoke/modify permissions on files where `can_share = 0`, whoever owns them. Files other people own stay as they are unless the owner of this account confirms one of the `others_reason` values for chosen files, `can_share = 1`, and the preview names their owners. Leaving without a copy (`abandon`) needs its own explicit choice. Never remove access this account itself depends on. Separate these into `skipped` items with an explicit `skip_reason`.
 8. **Gemini Read-Only SQL:** Open SQLite via `file:<path>?mode=ro` URI mode, reject any query not starting with `SELECT` or `WITH`, enforce a 200-row cap and 5-second timeout, and never let Gemini execute Drive writes directly (only return a proposed remediation plan for user confirmation).
 9. **Mocked Tests Only for Writes:** All unit/integration tests for sync and remediation must mock `drive_client.py`. Never run automated write tests against a live Google account.
+10. **Quiet Changes:** Nobody is notified about a sharing change. Every request that adds someone sends `sendNotificationEmail=false`, and ownership is never transferred, because Google always emails about that. `check_quiet` in `drive_client.py` refuses anything else. If a step can't be made quiet, its preview must say so before the owner confirms.
 
 ## Workflow Rules
 - Work strictly **one phase at a time** as defined in `docs/DESIGN.md` Section 9.

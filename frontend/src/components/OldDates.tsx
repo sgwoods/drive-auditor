@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type AlteredDate, type AlteredDates } from "../api/client";
-import { useData, useShared } from "../lib/data";
+import { useData, useShared, useUntick } from "../lib/data";
 import { count, date, DATE_FROM, folderOf, matches, NO_HISTORY, pathTitle, plural } from "../lib/format";
 import { useTask } from "./Account";
 import { DriveName } from "./SavedCopy";
@@ -24,6 +24,7 @@ export function OldDates({ onClose }: { onClose: () => void }) {
   const state = useData<AlteredDates>("/dates");
   const [group, setGroup] = useState<Group>("known"), [picked, setKind] = useState<AlteredDate["kind"]>(), [offset, setOffset] = useState(0);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  useUntick((done) => setTicked((now) => new Set([...now].filter((id) => !done.includes(id)))));
   const { task, follow } = useTask((ended) => {
     notify(ended.status === "failed" ? ended.message : "Finished looking for old dates.", ended.status === "failed");
     refresh();

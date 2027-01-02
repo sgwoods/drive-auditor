@@ -229,6 +229,10 @@ CREATE INDEX idx_job_items_job_status ON job_items(job_id, status, depth);
   - Update local SQLite (`permissions` / `files`) and append to `audit_log` immediately after each item.
   - Support `pause`, `resume`, and `cancel` without double-executing completed items.
 
+**Quiet changes.** People are never notified about the owner's sharing changes. Adding an account sends `sendNotificationEmail=false`. Ownership is never transferred, because Google always emails about that. Google's API has no email setting for removing
+someone, changing what they can do, or moving, renaming and copying files. `check_quiet` in `drive_client.py` looks at every request and refuses one that could send an email. If a later feature can't be made quiet, its preview must say so before the owner confirms. Messages
+the owner writes and sends, such as asking someone for a fix, aren't covered.
+
 ## 7. FastAPI Endpoint Contract (`/api/...`)
 All profile-scoped endpoints accept `?profile=<slug>` (or header `X-Profile-Slug`).
 - **Profiles & Sync:**

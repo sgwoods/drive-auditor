@@ -958,6 +958,23 @@ def _refused_before(conn: sqlite3.Connection, place: dict[str, Any]) -> bool:
     return bool(last) and last[0] == "failed" and (last[1] or "").startswith((REFUSED, "Drive returned HTTP 403"))
 
 
+def done_with(conn: sqlite3.Connection, job: sqlite3.Row, chosen: list[str]) -> list[str]:
+    """What was ticked for a run and is done, so the page can untick it. Anything that failed, was left alone or still waits stays, and so does a folder that holds it."""
+    if job["status"] == "dry_run":
+        return []
+    ended: dict[str, bool] = {}
+    for file_id, status in conn.execute("SELECT file_id, status FROM job_items WHERE job_id = ?", (job["id"],)):
+        ended[file_id] = ended.get(file_id, True) and status in DONE
+    if all(ended.values()):
+        return chosen
+    _, children = _links(conn)
+
+    def done(item: str) -> bool:
+        found = [ended[one] for one in _walk([item], children, lambda one: True) if one in ended]
+        return bool(found) and all(found)
+    return [item for item in chosen if done(item)]
+
+
 def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     """A job as one row for each place it changes, with a count of everything below that follows."""
     job_id = job["id"]
@@ -1021,6 +1038,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         "place_count": conn.execute(f"SELECT COUNT(*) FROM job_items WHERE job_id = ? AND {PLACES}", (job_id,)).fetchone()[0],
         "size": conn.execute("SELECT COALESCE(SUM(f.size_bytes), 0) FROM job_items i JOIN files f ON f.id = i.file_id"
                              " WHERE i.job_id = ? AND i.action = 'copy_file'", (job_id,)).fetchone()[0],
+        "done_with": done_with(conn, job, extra["file_ids"] or list(extra.get("names") or {})),
         "already": extra.get("already", 0), "inside": extra.get("inside", 0),
         "undated": {**{key: value for key, value in extra.items() if key in Request.__dataclass_fields__ and value not in (None, [], False)}, "file_ids": undated, "any_date": True} if undated else None,
         "mine_inside": extra.get("mine_inside", 0), "archive": copies.ARCHIVE,

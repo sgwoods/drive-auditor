@@ -1,6 +1,6 @@
 import { Archive, Box, Copy, Inbox, FileSearch, Library, Shapes, FolderTree as FoldersIcon, Gauge, History as HistoryIcon, Link2, ListChecks, ListTodo, PackageCheck, Users, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type ChangeRequest, type Profile } from "./api/client";
+import { api, type ChangeRequest, type Job, type Profile } from "./api/client";
 import { AddAccount, ProfileSwitcher, SyncControl } from "./components/Account";
 import { AskDialog } from "./components/AskDialog";
 import { BuildInfo } from "./components/BuildInfo";
@@ -85,6 +85,7 @@ export function App() {
   const [changing, setChanging] = useState<{ request?: ChangeRequest; job?: string }>();
   const propose = useCallback((request: ChangeRequest) => setChanging({ request }), []);
   const openJob = useCallback((job: string) => setChanging({ job }), []);
+  const [doneWith, setDoneWith] = useState<string[]>();
   const [asking, setAsking] = useState<string[]>();
   const ask = useCallback((ids: string[]) => setAsking(ids), []);
   const choose = (next: string) => {
@@ -95,6 +96,14 @@ export function App() {
   };
 
   const profile = profiles?.find((item) => item.slug === slug) ?? profiles?.[0];
+  const ended = useCallback((job: string) => api<Job>(`/jobs/${job}`, { profile: profile?.slug }).then((found) => setDoneWith(found.done_with)).catch(() => undefined), [profile?.slug]);
+  const running = useRef<string>(undefined);
+  useEffect(() => {
+    // Also when its window was closed while it ran.
+    const now = profile?.task?.job_id ?? undefined;
+    if (running.current && running.current !== now) void ended(running.current);
+    running.current = now;
+  }, [profile?.task?.job_id, ended]);
   const synced = useRef<Record<string, string | null>>({});
   useEffect(() => {
     if (!profile) return;
@@ -103,7 +112,7 @@ export function App() {
     if (before !== undefined && before !== profile.last_sync_at) refresh();
   }, [profile?.slug, profile?.last_sync_at, refresh]);
   const shared = useMemo(() => ({ profile: profile?.slug ?? "", account: profile?.email ?? "", version, refresh, notify, openFile,
-    propose, openJob, ask, hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, propose, openJob, ask, hoverPreview, setHoverPreview]);
+    propose, openJob, doneWith, ask, hoverPreview, setHoverPreview }), [profile?.slug, profile?.email, version, refresh, notify, openFile, propose, openJob, doneWith, ask, hoverPreview, setHoverPreview]);
   const signIn = async (changes: boolean) => {
     try {
       await api("/profiles/auth", { method: "POST", body: { slug: profile!.slug, changes } });
@@ -151,7 +160,7 @@ export function App() {
     </div>
     {params.file && <FileDrawer key={params.file} id={params.file} onClose={() => update({ file: undefined })} />}
     {changing && <ChangeDialog key={JSON.stringify(changing)} {...changing} profile={profile} onAllow={() => signIn(true)}
-      onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} onBusy={() => void load()} />}
+      onClose={() => setChanging(undefined)} onChanged={() => { void load(); refresh(); }} onEnded={ended} onBusy={() => void load()} />}
     {asking && <AskDialog ids={asking} onClose={() => setAsking(undefined)} />}
     {toast}
   </MarksProvider></SharedContext.Provider>;

@@ -208,8 +208,8 @@ function Setup({ profile, onAllow }: { profile: Profile; onAllow: () => void }) 
   </section>;
 }
 
-export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onClose, onChanged, onBusy }: {
-  request?: ChangeRequest; job?: string; profile: Profile; onAllow: () => void; onClose: () => void; onChanged: () => void; onBusy: () => void;
+export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onClose, onChanged, onEnded, onBusy }: {
+  request?: ChangeRequest; job?: string; profile: Profile; onAllow: () => void; onClose: () => void; onChanged: () => void; /** Called first when a run ends, so ticks are right before the lists load again. */ onEnded: (job: string) => Promise<void>; onBusy: () => void;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [request, setRequest] = useState(first);
@@ -224,7 +224,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
     setBusy(false);
     setProblem(ended.status === "failed" ? ended.message : undefined);
     if (ended.job_id) void reload(ended.job_id);
-    onChanged();
+    void (ended.job_id ? onEnded(ended.job_id) : Promise.resolve()).then(onChanged);
   });
   useEffect(() => {
     const dialog = panel.current;
@@ -415,6 +415,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
         {!preview && !task && (copying || both && job.copy_count > 0) && job.succeeded > 0 && <p className="mt-3 rounded-md bg-tint p-3">Your copies are in My Drive, in the folder <strong>{job.archive}</strong>.
           You can find them again under <a className="text-accent hover:underline" href={href("copies")} onClick={onClose}>My copies</a> and in Files.</p>}
         {preview && request?.any_date && <p className="mt-3 rounded-md bg-mid-bg p-3 text-mid">The modified date of {job.total === 1 ? "this item" : "these items"} couldn't be read, so it may show the day of this change afterwards.</p>}
+        {preview && job.total > 0 && !renaming && !dating && !copying && <p className="mt-3 text-xs text-soft">Drive Auditor doesn't have Google email anyone about this. People can still notice it if they look in Drive.</p>}
         {preview && !special && job.total > 0 && ready && <p className="mt-3 text-xs text-soft">There's no undo button. History records who had what access, so
           you can share again in Drive if you need to. An encrypted backup is saved first.</p>}
       </>}

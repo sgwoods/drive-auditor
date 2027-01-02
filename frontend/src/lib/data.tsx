@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api, type ChangeRequest, type Params } from "../api/client";
 
 interface Shared {
@@ -14,6 +14,8 @@ interface Shared {
   /** Preview a change to sharing. Nothing happens in Drive until it is confirmed. */
   propose: (request: ChangeRequest) => void;
   openJob: (id: string) => void;
+  /** What the last run that ended is done with. See useUntick. */
+  doneWith: string[] | undefined;
   /** Make a request file about these things for whoever owns them. */
   ask: (ids: string[]) => void;
 }
@@ -23,6 +25,17 @@ export function useShared(): Shared {
   const value = useContext(SharedContext);
   if (!value) throw new Error("SharedContext is missing");
   return value;
+}
+
+/** Take the ticks off whatever a run that just ended is done with. What failed or was left alone keeps its tick. */
+export function useUntick(untick: (ids: string[]) => void) {
+  const { doneWith } = useShared();
+  const seen = useRef(doneWith), run = useRef(untick);
+  run.current = untick;
+  useEffect(() => {
+    if (doneWith && doneWith !== seen.current) run.current(doneWith);
+    seen.current = doneWith;
+  }, [doneWith]);
 }
 
 /** Load from the local service, keeping the previous result on screen while the next one arrives. */

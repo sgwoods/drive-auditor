@@ -204,6 +204,8 @@ export interface JobPlace {
   owners_inside?: { owner: string | null; mine: boolean; count: number }[];
 }
 export interface Job extends JobSummary {
+  /** What was ticked for it and is done, so it needs no tick any more. */
+  done_with: string[];
   places: JobPlace[];
   place_count: number;
   /** One for each place that can't be changed, with how many items it covers. */

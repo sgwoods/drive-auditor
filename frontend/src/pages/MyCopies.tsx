@@ -6,7 +6,7 @@ import { inDrive, SavedCopy } from "../components/SavedCopy";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox, Tabs } from "../components/ui";
 import { useData, useShared } from "../lib/data";
 import { count, date, folderOf, plural } from "../lib/format";
-import { usePicked } from "../lib/picks";
+import { NotShown, usePicked } from "../lib/picks";
 import { useRoute } from "../lib/route";
 
 function Original({ copy }: { copy: OwnCopy }) {
@@ -41,7 +41,8 @@ export function MyCopies() {
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
           <span className={ids.length ? "font-medium" : "text-soft"}>{ids.length ? `${count(ids.length)} selected` : plural(state.data.total, "copy", "copies")}</span>
           {ids.length > 0 && <span className="flex flex-wrap gap-2"><ActionButton action="leave" label="Leave the originals" request={{ action: "leave", file_ids: ids }} />
-            <Button kind="quiet" onClick={() => picked.set(new Set())}>Clear</Button></span>}</div>
+            <Button kind="quiet" onClick={() => picked.set(new Set())}>Clear</Button></span>}
+          <NotShown picked={{ ...picked, ids: new Set(ids) }} shown={state.data.items.map((copy) => copy.id)} /></div>
         <ul>{state.data.items.map((copy) => <li key={copy.id} className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-0">
           <input type="checkbox" className="mt-1" aria-label={`Select ${copy.name}`} disabled={!copy.can_leave} checked={copy.can_leave && picked.ids.has(copy.id)}
             onChange={() => picked.toggle(copy.id)} />

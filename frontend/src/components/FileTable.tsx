@@ -2,14 +2,14 @@ import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type Ro
 import { ArrowDown, ArrowUp, FileLock2, UserMinus, Wrench } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { DriveFile, Page, Params } from "../api/client";
-import { useData, useShared } from "../lib/data";
+import { useData, useShared, useUntick } from "../lib/data";
 import { count, date, folderOf, pathTitle, plural, severalDomain } from "../lib/format";
 import { AccessSummary } from "./AccessSummary";
 import { FinishedTag, Flag } from "./Flag";
 import { FileIcon } from "./FileIcon";
 import { FolderContents, ItemName } from "./FolderContents";
 import { HoverCard } from "./HoverCard";
-import { MOST, Picking, useSelectAll, type Picked } from "../lib/picks";
+import { MOST, NotShown, Picking, useSelectAll, type Picked } from "../lib/picks";
 import { ActionButton } from "./Actions";
 import { BulkActions } from "./BulkActions";
 import { PeopleDialog } from "./PeopleDialog";
@@ -31,6 +31,8 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
     { ...query, sort: sort.by, descending: sort.descending, limit: PAGE_SIZE, offset });
   const queryKey = JSON.stringify(query);
   useEffect(() => setSelected({}), [queryKey]);
+
+  useUntick((done) => setSelected((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !done.includes(id)))));
 
   // The same ticks, in the shape that opened folders and Select all use.
   const picked: Picked = { ids: new Set(chosen), set: (ids) => setSelected(Object.fromEntries([...ids].map((id) => [id, true]))),
@@ -95,6 +97,7 @@ export function FileTable({ query, sort, offset, onSort, onPage, onOpenFolder, s
           <BulkActions ids={chosen} collection={collection} onDone={() => setSelected({})}><ActionButton action="move" request={{ action: "move", file_ids: chosen }} />{chosen.length <= 500 && <Button onClick={() => ask(chosen)}><FileLock2 size={14} />Request a fix…</Button>}</BulkActions>
           {everything.offered && <Button disabled={everything.busy} onClick={everything.all}>{everything.label}</Button>}
         </span>
+        {state.data && <NotShown picked={picked} shown={state.data.items.map((file) => file.id)} />}
       </> : <>
         <span className="text-soft">{state.data ? plural(state.data.total, "item") : state.error ? "" : "Loading…"}</span>
         <label className="hidden items-center gap-2 text-soft md:flex"><input type="checkbox" checked={hoverPreview}

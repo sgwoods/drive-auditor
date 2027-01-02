@@ -2,7 +2,7 @@
 
 Start here, whether you are a person or an agent.
 
-1. Read [CLAUDE.md](CLAUDE.md). Its nine invariants apply to everyone, not only to Claude.
+1. Read [CLAUDE.md](CLAUDE.md). Its ten invariants apply to everyone, not only to Claude.
 2. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the parts fit together today.
 3. Read [docs/OPEN-CHANGES.md](docs/OPEN-CHANGES.md) before changing anything the design covers.
 

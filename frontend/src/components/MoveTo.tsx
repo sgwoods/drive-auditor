@@ -14,7 +14,7 @@ export function MoveTo({ request, name, onChoose }: { request: ChangeRequest; /*
   const found = useData<Page<DriveFile>>(own ? "/files" : null, { search: `type:folder is:mine ${search}`.trim(), under: "root", limit: 8 });
   const choose = (where: Pick<ChangeRequest, "to_folder" | "to_new">) => onChoose({ action: "move", file_ids: request.file_ids, ...(request.end_hidden ? { end_hidden: true } : {}), ...where });
   const box = "min-w-0 flex-1 rounded-md border border-line bg-card px-2.5 py-1.5 placeholder:text-soft";
-  return <fieldset className="mt-3 rounded-md border border-line bg-paper p-3"><legend className="px-1 font-medium">Where to</legend>
+  return <fieldset className="mt-3 min-w-0 rounded-md border border-line bg-paper p-3"><legend className="px-1 font-medium">Where to</legend>
     <label className="flex items-center gap-2"><input type="radio" name="where" checked={!own} onChange={() => setOwn(false)} />A new folder that only you can open</label>
     {!own && <form className="mt-2 flex gap-2 pl-6" onSubmit={(event) => { event.preventDefault(); if (called.trim()) choose({ to_new: called.trim() }); }}>
       <input aria-label="Name of the new folder" value={called} maxLength={100} onChange={(event) => setCalled(event.target.value)} className={box} />

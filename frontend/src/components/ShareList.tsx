@@ -22,7 +22,7 @@ export function ShareList({ path, query, offset = 0, onPage, limit = PAGE_SIZE, 
   const state = useData<Page<Share>>(path, { ...query, limit, offset });
   const picked = usePicked(query, state.data?.total, state.search ?? "");
   return <Card className="overflow-hidden">
-    {pick && state.data && <PickBar<Share> path={path} query={query} total={state.data.total} idOf={(share) => share.source_id}
+    {pick && state.data && <PickBar<Share> shown={state.data.items.map((share) => share.source_id)} path={path} query={query} total={state.data.total} idOf={(share) => share.source_id}
       noun={whose ? "place" : "link"} whose={whose} skipOwners={skipOwners} picked={picked} kept={query.kept === "true"} />}
     <Loaded state={state}>
       {!state.data?.items.length ? <Message title={empty} /> : <ul>
