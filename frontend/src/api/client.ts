@@ -206,8 +206,9 @@ export interface JobPlace {
   owners_inside?: { owner: string | null; mine: boolean; count: number }[];
 }
 export interface Job extends JobSummary {
-  /** For a move's preview: everyone by name whose access it would end or lower, before you keep anybody. `to` is what the new folder still gives them. */
-  losing: (JobPerson & { to: Role | null })[];
+  /** For a move's preview: everyone by name whose access it would end or lower, before you keep anybody. `to` is what the new folder still gives them.
+   * `temporary` is on how many of the items their access has an end date, which can't be kept. */
+  losing: (JobPerson & { to: Role | null; expires: string | null; temporary: number })[];
   /** What was ticked for it and is done, so it needs no tick any more. */
   done_with: string[];
   places: JobPlace[];

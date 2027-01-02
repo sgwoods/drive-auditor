@@ -190,7 +190,7 @@ A file takes on the sharing of the folder it's in, so the preview lists who lose
 file itself keep it. Google doesn't always show which of the two it is, so someone may keep access the preview says they lose. The result tells you when that happens.
 
 **Keep someone who would lose access.** The preview asks whether anyone should stay. Choose **Keep as viewer** or **Keep as editor** for each person, or for everyone at once, then **Update the preview**.
-They are added back by name right after the move, without an email, and never with more than they have now. It works for folders too. Links and whole domains can't be kept this way. If Google refuses to add someone, the result says who.
+They are added back by name right after the move, without an email, and never with more than they have now. It works for folders too. Links, whole domains and people whose access has an end date can't be kept this way. If Google refuses to add someone, the result says who.
 
 Drive Auditor records where each file was. To put a move back, open it in **History** and choose **Move back…**. That needs the old folder to
 be there and open to you still, and the file takes on that folder's sharing again.

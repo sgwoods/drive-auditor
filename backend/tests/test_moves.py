@@ -561,6 +561,86 @@ def test_stopping_before_people_are_added_back_says_so(shared, drive):
     assert given(drive, "sheet") == {} and "stopped before they were added back" in items(shared, job)["sheet"]["error_message"]
 
 
+def notes(conn, job, file_id="sheet"):  # noqa: F811
+    return items(conn, job)[file_id]["error_message"] or ""
+
+
+def adds(drive):
+    return [change for change in drive.changed if change[0] == "add_back"]
+
+
+def test_access_with_an_end_date_is_never_made_permanent(shared, drive):
+    drive.direct["club"][KIM["id"]] = {**KIM, "expirationTime": "2027-03-01T00:00:00.000Z"}
+    full(shared, client=drive)
+    job, shown = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    assert [(one["expires"], one["temporary"]) for one in shown["losing"] if one["id"] == KIM["id"]] == [("2027-03-01T00:00:00.000Z", 1)]
+    assert KIM["id"] in {one["id"] for one in shown["places"][0]["move"]["loses"]}
+    run(shared, drive, job)
+    assert adds(drive) == []
+
+
+def test_an_end_date_set_after_the_preview_counts(shared, drive):
+    job, _ = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    drive.direct["club"][KIM["id"]] = {**KIM, "expirationTime": "2027-03-01T00:00:00.000Z"}
+    run(shared, drive, job)
+    assert adds(drive) == [] and "had an end date" in notes(shared, job)
+
+
+@pytest.mark.parametrize("change", ["elsewhere", "gone", "trashed"])
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_run_cut_off_before_adding_back_names_who_was_left_out(shared, drive, change, stopped):
+    job, _ = leaving(shared, drive, {SAM["id"]: "writer", KIM["id"]: "reader"}, "sheet")
+    drive.errors["add_back", "sheet"] = DriveError("Drive could not be reached.")
+    assert run(shared, drive, job) == "paused"
+    drive.errors.clear()
+    if change == "elsewhere":
+        drive.items["sheet"]["parent"] = "trip"
+    elif change == "gone":
+        del drive.items["sheet"]
+    else:
+        drive.items["sheet"].update(parent="trip", trashed=True)
+    remediation.execute(shared, drive, job, Settings(), lambda: "cancelled" if stopped else None, sleep=lambda seconds: None)
+    said = notes(shared, job)
+    assert "moved it first" in said and SAM["emailAddress"] in said and KIM["emailAddress"] in said and adds(drive) == []
+
+
+def test_someone_added_to_the_file_itself_since_the_preview_is_not_lowered(shared, drive):
+    job, _ = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    drive.direct["sheet"][KIM["id"]] = {**KIM, "role": "writer"}
+    run(shared, drive, job)
+    assert given(drive, "sheet") == {KIM["emailAddress"]: "writer"} and adds(drive) == []
+
+
+def test_someone_lowered_by_hand_during_a_pause_stays_lower(shared, drive):
+    job, _ = leaving(shared, drive, {SAM["id"]: "writer"}, "sheet")
+    real = drive.add_back
+
+    def lost(*args):
+        real(*args)
+        raise DriveError("Drive could not be reached.")
+    drive.add_back = lost
+    assert run(shared, drive, job) == "paused" and given(drive, "sheet") == {SAM["emailAddress"]: "writer"}
+    drive.add_back = real
+    drive.direct["sheet"][SAM["id"]] = {**SAM, "role": "reader"}
+    run(shared, drive, job)
+    assert given(drive, "sheet") == {SAM["emailAddress"]: "reader"} and len(adds(drive)) == 1 and "kept the lower access" in notes(shared, job)
+
+
+def test_a_slow_drive_does_not_leave_someone_out(shared, drive):
+    job, _ = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    move = drive.move_item
+
+    def slow(file_id, *args):
+        stale = drive.access(file_id)
+        answer = move(file_id, *args)
+        drive.stale[file_id], drive.lag[file_id] = stale, 1
+        return answer
+    drive.move_item = slow
+    run(shared, drive, job)
+    assert given(drive, "sheet") == {KIM["emailAddress"]: "reader"} and len(adds(drive)) == 1
+    assert notes(shared, job).endswith("Checked in Drive: the access you wanted to end is gone.")
+
+
 def test_people_from_an_unseen_folder_can_be_kept(hidden, drive):
     looked = remediation.look_at_people(hidden, drive, ["report"])
     job = remediation.plan(hidden, Request("move", file_ids=["report"], to_new="Mine", end_hidden=True, keep={SAM["id"]: "reader"}), looked)

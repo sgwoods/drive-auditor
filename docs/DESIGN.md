@@ -234,7 +234,8 @@ someone, changing what they can do, or moving, renaming and copying files. `chec
 the owner writes and sends, such as asking someone for a fix, aren't covered.
 
 **Keeping people in a move.** A move can end access that came from the old folder. The owner can choose, per person or for everyone, to keep them as a viewer or an editor (`keep` on `move` and `file_group`). Nobody is kept by default.
-Right after the move, `add_back` adds them by name with the lower of that choice and the access Drive showed just before the move, so nobody gains anything and someone removed since the preview stays off. Links and domains can't be kept this way.
+Right after the move, `add_back` adds them by name with the lower of that choice and the access Drive showed just before the move, so nobody gains anything and someone removed since the preview stays off. Links, domains and access with an end date can't be kept this way, because adding someone back would make it permanent.
+Drive is read again first. Someone who still has that much access isn't added, and someone whose access was lowered after the run began stays lower.
 Each answer is saved before the next, the modified date is put back, and the result names anyone Google refused.
 
 ## 7. FastAPI Endpoint Contract (`/api/...`)

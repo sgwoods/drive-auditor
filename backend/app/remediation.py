@@ -983,8 +983,9 @@ def _losing(planned: Iterable[sqlite3.Row]) -> list[dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for row in planned:
         for one in json.loads(row["about"]).get("losing", []):
-            entry = found.setdefault(one["id"], {**one, "items": 0})
+            entry = found.setdefault(one["id"], {**one, "items": 0, "temporary": 0})
             entry["items"] += 1
+            entry["temporary"] += bool(one["expires"])
             entry["role"] = max(entry["role"], one["role"], key=lambda role: RANK.get(role, 0))
             entry["to"] = entry["to"] and one["to"]  # None if anything would be out of reach.
     return sorted(found.values(), key=lambda one: (-one["items"], (one["name"] or one["email"]).lower()))
@@ -1020,7 +1021,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before", "losing", "add", "spans")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before", "losing", "add", "spans", "moved")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}

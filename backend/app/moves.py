@@ -300,8 +300,9 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move], keep: dict[str, str]
             new = given.get(key)
             less = above and (new is None or own.RANK.get(new["role"], 0) < own.RANK.get(row["role"], 0))
             if less and row["type"] in ("user", "group") and row["email_address"]:
-                losing.append({**person(entry, row["role"]), "to": new["role"] if new else None})
-                role = _up_to(keep[key], row["role"]) if keep and key in keep else None
+                losing.append({**person(entry, row["role"]), "to": new["role"] if new else None, "expires": row["expiration_time"]})
+                # Adding someone back can't keep an end date, and would make their access permanent.
+                role = _up_to(keep[key], row["role"]) if keep and key in keep and not row["expiration_time"] else None
                 if role and (new is None or own.RANK[role] > own.RANK.get(new["role"], 0)):
                     keeps.append({**person(entry, role), "kept": True, **({"was": row["role"]} if role != row["role"] else {})})
                     continue
@@ -370,7 +371,13 @@ class Mover:
         stopped = [{"email": one["emailAddress"]} for one in added if not one.get("done")]
         if stopped:
             said.append(f"{_called(stopped)} can't open this unless the new folder lets them in, because this was stopped before they were added back.")
-        explained = {one["id"] for one in added if one.get("problem") or not one.get("done")}
+        left = [{"email": one["emailAddress"]} for one in added if one.get("left")]
+        if left:
+            said.append(f"{_called(left)} kept the lower access they have now, because it was changed after this run began.")
+        unsure = [{"email": one["emailAddress"]} for one in added if one.get("shown") and not one.get("sure") and one["id"] in now]
+        if unsure:
+            said.append(f"Drive still shows {_called(unsure)} with the access they had, so nothing was added. Google may need a moment, so refresh this later to be sure.")
+        explained = {one["id"] for one in added if one.get("problem") or not one.get("done") or one.get("left")}
         gone, less = ([one for one in people if one["id"] not in explained] for people in (gone, less))
         late = [one for one in gone if one.get("kept")]
         gone = [one for one in gone if not one.get("kept")]
@@ -533,18 +540,18 @@ class Mover:
             found = self._client.move_details(file_id)
         except DriveError as exc:
             if exc.status == 404:
-                return "skipped", "This is gone, or you can no longer open it.", {}
+                return "skipped", "This is gone, or you can no longer open it." + self._left_out(item, about), {}
             raise
         parents = found.get("parents") or []
         if item["status"] == "started" and planned["new_parent"] and planned["new_parent"] in parents:
             self._keep(item, planned["id"], about)
             return self._moved(file_id, about, "Confirmed after an interruption. ")
         if not found.get("ownedByMe") or found.get("driveId"):
-            return "skipped", "You don't own this any more, so it was left where it is.", {}
+            return "skipped", "You don't own this any more, so it was left where it is." + self._left_out(item, about), {}
         if found.get("trashed"):
-            return "skipped", "This is in Drive's trash now.", {}
+            return "skipped", "This is in Drive's trash now." + self._left_out(item, about), {}
         if parents != ([planned["old_parent"]] if planned["old_parent"] else []):
-            return "skipped", "This has been moved since your last sync. Press Update, then try again.", {}
+            return "skipped", "This has been moved since your last sync. Press Update, then try again." + self._left_out(item, about), {}
         if self._outside.holds(file_id if found["mimeType"] == FOLDER else parents[0] if parents else _root(self._conn)):
             return "skipped", f"{OUTSIDE}where it is.", {}
         if planned["to_id"] and self._outside.holds(planned["to_id"]):
@@ -573,24 +580,42 @@ class Mover:
             live = {entry["id"]: entry for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
             about["before"] = {key: entry["role"] for key, entry in live.items() if entry["role"] != "owner"}
             # Someone taken off since the preview stays off.
-            about["add"] = [{**{name: live[key][name] for name in ("id", "type", "role", "emailAddress")}, "give": _up_to(role, live[key]["role"])}
+            about["add"] = [{**{name: live[key][name] for name in ("id", "type", "role", "emailAddress")}, "give": _up_to(role, live[key]["role"]),
+                             "to": about["allowed"].get(key), "expires": live[key].get("expirationTime")}
                             for key, role in kept.items() if key in live and live[key]["type"] in ("user", "group") and live[key].get("emailAddress")]
         about["check"] = bool(about.get("ending") or about.get("direct") or kept)
         self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         before_change()
         about["window"] = self._client.move_item(file_id, place, planned["old_parent"])
+        about["moved"] = True
         about["look"] = bool(kept) or found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER
         self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         self._keep(item, planned["id"], about)
         return self._moved(file_id, about)
 
     def _keep(self, item: sqlite3.Row, planned_id: int, about: dict[str, Any]) -> None:
-        """Give people back the access that the owner chose to keep. Each answer is saved at once, so a run that stops here goes on with the next person."""
-        for one in about.get("add") or []:
+        """Give people back the access that the owner chose to keep, unless they have it, or it was changed since. Each answer is saved at once, so a run
+        that stops here goes on with the next person."""
+        waiting = [one for one in about.get("add") or [] if not one.get("done")]
+        if not waiting:
+            return
+        live = {entry["id"]: entry for entry in self._client.current_access(item["file_id"])[2] if not entry.get("deleted")}
+        for one in waiting:
+            problem, now = None, live.get(one["id"])
+            has = own.RANK.get(now["role"], 9) if now else -1
+            if now and has >= own.RANK[one["give"]]:
+                # Added to the file itself, or Drive hasn't caught up with the move. Asking could lower them, so `finish` looks again instead.
+                one |= {"done": True, "shown": True, "sure": where_from([now]) == "direct"}
+            elif now and (one.get("asked") or now["role"] != one.get("to")):
+                one |= {"done": True, "left": now["role"]}  # Not what the new folder gives, so someone chose it after this run began.
             if one.get("done"):
+                self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
                 continue
-            problem = None
             try:
+                if one.get("expires"):
+                    raise DriveError("Their access had an end date, and adding them back would have made it permanent.", 400)
+                one["asked"] = True
+                self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
                 about.setdefault("spans", []).append(self._client.add_back(item["file_id"], {key: one[key] for key in ("id", "type", "role", "emailAddress")}, one["give"])[1])
             except DriveError as exc:
                 if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & STOPS:
@@ -603,16 +628,44 @@ class Mover:
                                (item["job_id"], sync._now(), item["file_id"], item["file_name"], item["file_path"], one["id"], one["type"], one["emailAddress"], one["role"], one["give"],
                                 "failed" if problem else "succeeded", problem))
 
+    def _left_out(self, item: sqlite3.Row, about: dict[str, Any]) -> str:
+        """Who an interrupted run had still to add back, when the file is no longer where the run put it."""
+        waiting = [{"email": one["emailAddress"]} for one in about.get("add") or [] if not one.get("done")]
+        if item["status"] != "started" or not waiting:
+            return ""
+        return (f" This run {'moved it' if about.get('moved') else 'may have moved it'} first, and then stopped before {_called(waiting)} could be added back, so they may have lost access."
+                " Share it with them in Drive if they should have it.")
+
+    def _still_missing(self, item: sqlite3.Row, move_id: int, about: dict[str, Any]) -> None:
+        """Add back anyone who only seemed to have access because Drive hadn't caught up with the move."""
+        seemed = [one for one in about.get("add") or [] if one.get("shown") and not one.get("sure")]
+        if not seemed:
+            return
+        try:
+            now = {entry["id"]: entry["role"] for entry in self._client.current_access(item["file_id"])[2] if not entry.get("deleted")}
+            for one in seemed:
+                if one["id"] not in now or now[one["id"]] == one.get("to") and own.RANK[now[one["id"]]] < own.RANK[one["give"]]:
+                    one |= {"done": False, "shown": False}
+            self._keep(item, move_id, about)
+        except DriveError as exc:
+            for one in about["add"]:
+                if not one.get("done"):
+                    one |= {"done": True, "problem": str(exc)}
+
     def settle(self, item: sqlite3.Row) -> tuple[str, str | None, dict[str, Any]] | None:
         """How a move that was interrupted and then stopped really ended. Only reads. Nothing while Drive can't say."""
         planned = self._conn.execute("SELECT * FROM job_moves WHERE job_id = ? AND file_id = ?", (item["job_id"], item["file_id"])).fetchone()
+        about = json.loads(planned["about"])
         try:
-            if planned["new_parent"] in (self._client.move_details(item["file_id"]).get("parents") or []):
-                ended = self._moved(item["file_id"], json.loads(planned["about"]), "This had already moved when you stopped. ", reading=True)
+            parents = self._client.move_details(item["file_id"]).get("parents") or []
+            if planned["new_parent"] in parents:
+                ended = self._moved(item["file_id"], about, "This had already moved when you stopped. ", reading=True)
                 self._kept(item)
                 return ended
         except DriveError as exc:
-            return ("skipped", "This is gone, or you can no longer open it.", {}) if exc.status == 404 else None
+            return ("skipped", "This is gone, or you can no longer open it." + self._left_out(item, about), {}) if exc.status == 404 else None
+        if parents != ([planned["old_parent"]] if planned["old_parent"] else []):
+            return "skipped", "This is in another folder now." + self._left_out(item, about), {}
         return "skipped", "This hadn't moved when you stopped, so it's where it was.", {}
 
     def finish(self, job_id: str, sleep: Callable[[float], None]) -> None:
@@ -625,6 +678,7 @@ class Mover:
             sleep(5)
         for move_id, file_id, about in waiting:
             if about.get("check"):
+                self._still_missing(self._conn.execute("SELECT * FROM job_items WHERE job_id = ? AND file_id = ?", (job_id, file_id)).fetchone(), move_id, about)
                 found = self._ended(file_id, about)
                 for table in ("job_items", "audit_log"):
                     self._conn.execute(f"UPDATE {table} SET error_message = NULLIF(TRIM(REPLACE(error_message, ?, ?)), '') WHERE job_id = ? AND file_id = ? AND error_message IS NOT NULL",
