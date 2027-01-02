@@ -117,6 +117,8 @@ export interface ChangeRequest {
   domain?: string;
   permission_id?: string;
   file_ids?: string[];
+  /** With `move`: who gets back the access it ends, by permission id, and up to what. */
+  keep?: Record<string, "reader" | "writer">;
   /** With `move`: a folder of this account's own, or the name for a new private one. */
   to_folder?: string;
   to_new?: string;
@@ -159,7 +161,7 @@ export interface JobSummary {
   completed_at: string | null;
 }
 /** Someone, or a link, that this change leaves as they are. `items` counts items inside a folder that they can open. */
-export interface JobPerson { id: string; type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null; me: boolean; items: number; /** For moves: what they could do before, if that changes. */ was?: Role }
+export interface JobPerson { id: string; type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null; me: boolean; items: number; /** For moves: what they could do before, if that changes. */ was?: Role; /** The move ends it, and then it is given back. */ kept?: boolean }
 export interface JobPlace {
   id: number;
   file_id: string;
@@ -204,6 +206,8 @@ export interface JobPlace {
   owners_inside?: { owner: string | null; mine: boolean; count: number }[];
 }
 export interface Job extends JobSummary {
+  /** For a move's preview: everyone by name whose access it would end or lower, before you keep anybody. `to` is what the new folder still gives them. */
+  losing: (JobPerson & { to: Role | null })[];
   /** What was ticked for it and is done, so it needs no tick any more. */
   done_with: string[];
   places: JobPlace[];

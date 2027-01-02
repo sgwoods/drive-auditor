@@ -6,7 +6,7 @@
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
   your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
-  folder, move files you own between folders, rename folders you own, fill in an empty description on files it files in a suggested group, take you off other people's files when you ask, and add your own account by name, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
+  folder, move files you own between folders, rename folders you own, fill in an empty description on files it files in a suggested group, take you off other people's files when you ask, add your own account by name, and give people back access that a move ends if you choose to, for a change you have confirmed. **Go back to read-only** in the left menu gives you a read-only sign-in again.
 - **Previews** are Google's own pages, loaded by your browser with your browser's sign-in. That includes the large view and **New tab**. The tool never receives them.
 - **Dropbox, if you connect it:** names, folders, sizes, dates, fingerprints and sharing. It asks for `account_info.read`, `files.metadata.read` and `sharing.read`, and refuses a
   sign-in that allows more. Dropbox's sharing permission would also allow downloading a file through its link. Drive Auditor never does that: it can send only a fixed list of
@@ -37,8 +37,8 @@ link, which works once. Requests from other websites are refused.
 - Every change starts with a preview, and nothing runs until you confirm it.
 - An encrypted backup must succeed first.
 - Each item is read from Drive again just before it changes.
-- Access can be lowered or removed, never raised, with two exceptions. You can add your own account by name to something you can already edit
-  through a link or a group. The address comes from Google's sign-in, not from the page, so nobody else can be added. And moving a file into
+- Access can be lowered or removed, never raised, with three exceptions. You can add your own account by name to something you can already edit
+  through a link or a group. The address comes from Google's sign-in, not from the page, so you can't add anyone else this way. In a move, you can choose people to keep who would otherwise lose access. Each one is added back by name right after it, with no more than they had just before. And moving a file into
   a folder you share gives it that folder's sharing, which the preview lists by name first.
 - Nobody is emailed about your changes. Drive Auditor tells Google not to, and refuses to send a request that could. People can still notice by looking in Drive, for example in a file's sharing or activity.
 - Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back. Nothing goes

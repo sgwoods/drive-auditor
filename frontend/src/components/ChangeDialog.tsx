@@ -5,6 +5,7 @@ import { size } from "../lib/preview";
 import { ago, count, date, DATE_FROM, folderOf, NO_HISTORY, plural, roleText, who } from "../lib/format";
 import { useTask } from "./Account";
 import { FileIcon } from "./FileIcon";
+import { KeepPeople } from "./KeepPeople";
 import { MoveTo } from "./MoveTo";
 import { DriveName, SavedCopy } from "./SavedCopy";
 import { newName } from "../lib/moves";
@@ -110,7 +111,7 @@ function People({ label, people, few }: { label: string; people: JobPerson[]; fe
     <span className="text-soft">{label}:</span> {open ? plural(people.length, people.some((person) => person.type !== "user") ? "entry" : "person", people.some((person) => person.type !== "user") ? "entries" : "people") : `${names}${people.length > 3 ? ` and ${count(people.length - 3)} more` : ""}`}{" "}
     <span className="text-accent">{open ? "Hide" : "Show"}</span></button>
     {open && <ul className="mt-0.5 space-y-0.5 border-l border-line pl-2">{people.map((person) => <li key={person.id}>{called(person)}
-      <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {person.was ? `${roleText[person.was]} → ${roleText[person.role]}` : roleText[person.role]}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
+      <span className="text-soft">{(person.me || person.name) && person.email ? ` (${person.email})` : ""}{person.type === "group" ? ", a group," : ""} {person.was ? `${roleText[person.was]} → ${roleText[person.role]}` : roleText[person.role]}{person.kept && ", added back by name"}{person.items > 0 && `, on ${plural(person.items, "item")}`}</span></li>)}</ul>}</div>;
 }
 
 function Moving({ place, preview, few, grouped }: { place: JobPlace; preview: boolean; few: boolean; /** They all go to one folder, named above the list. */ grouped: boolean }) {
@@ -217,6 +218,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
+  const [choosing, setChoosing] = useState(false);  // There are choices that the preview doesn't show yet.
   const [waiting, setWaiting] = useState<string>();
   const slug = profile.slug;
   const reload = (id: string) => api<Job>(`/jobs/${id}`, { profile: slug }).then(setJob);
@@ -238,6 +240,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
     let again: ReturnType<typeof setTimeout>;
     setProblem(undefined);
     setJob(undefined);
+    setChoosing(false);
     // While a sync runs, ask again until it ends. Then the preview uses what the sync found.
     const load = () => (request ? api<Job>("/jobs/plan", { method: "POST", profile: slug, body: request }) : api<Job>(`/jobs/${jobId}`, { profile: slug }))
       .then((found) => {
@@ -395,6 +398,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           their own access. {!job.others_reason ? `These files are inside your folders. ${job.link ? "The public link on your folders" : "The people you're changing"} would ${job.new_role
             ? "have less access to them through those folders" : job.link ? "stop opening them" : "no longer be able to open them through those folders"}. Anything shared directly on a file stays the same.`
             : "Google lets you change their sharing, and the owners can turn it back on."}</p>}
+        {preview && job.losing.length > 0 && <KeepPeople key={job.id} losing={job.losing} keep={request?.keep} onEdit={setChoosing} onKeep={(keep) => setRequest({ ...request!, keep })} />}
         {job.places.length > 0 && <ul className="mt-3 max-h-96 overflow-y-auto rounded-md border border-line">
           {job.places.map((place) => place.date ? <Dated key={place.id} place={place} preview={preview} /> : place.rename ? <Renaming key={place.id} place={place} preview={preview} few={job.places.length <= 3} /> : moving ? <Moving key={place.id} grouped={job.action === "file_group"} place={place} preview={preview} few={job.places.length <= 3} /> : <Place key={place.id} place={place} preview={preview} few={job.places.length <= 3} copying={copying || both && !place.leaving} leaving={leaving || Boolean(place.leaving)} adding={adding} />)}
           {job.place_count > job.places.length && <li className="px-3 py-2 text-soft">and {plural(job.place_count - job.places.length, special ? "more item" : "more place")}</li>}</ul>}
@@ -424,7 +428,7 @@ export function ChangeDialog({ request: first, job: jobId, profile, onAllow, onC
           : job?.status === "paused" ? <><Button disabled={busy} onClick={() => send("cancel")}>Stop for good</Button>
             <Button kind="main" disabled={busy || !ready} onClick={() => send("resume")}>Continue</Button></>
           : preview && job.total > 0 ? <><Button onClick={onClose}>Cancel</Button>
-            <Button kind="main" disabled={busy || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
+            <Button kind="main" disabled={busy || choosing || !ready || Boolean(profile.task) || abandoning && !sure} onClick={() => send("execute")}>
               {copying ? `Make ${plural(job.total, "copy", "copies")}` : leaving ? `Leave ${plural(job.total, "file")}` : abandoning ? `Remove me from ${plural(job.total, "item")}` : both ? [job.copy_count && `Make ${plural(job.copy_count, "copy", "copies")}`, leaves && `${job.copy_count ? "then remove" : "Remove"} me from ${plural(leaves, "item")}`].filter(Boolean).join(", ") : dating ? `Put ${plural(job.total, "date")} back` : renaming ? `Rename ${plural(job.total, "folder")}` : moving ? `Move ${plural(job.total, "item")}` : adding ? `Add me to ${plural(job.total, "item")}` : `${job.new_role ? "Change" : "Remove"} access on ${plural(job.total, "item")}`}</Button></>
           : <>{job?.action === "move" && !preview && !ending && job.succeeded > 0 && !job.places.every((place) => place.move?.loose) && <Button onClick={() => setRequest({ action: "move_back", undo_job: job.id })}>Move back…</Button>}
             {job?.undated && !preview && <Button onClick={() => setRequest(job.undated!)}>Change {plural(job.undated.file_ids?.length ?? 0, "item")} without keeping the date…</Button>}

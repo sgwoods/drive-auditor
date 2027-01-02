@@ -38,6 +38,7 @@ class Plan(BaseModel):
     to_folder: str | None = Field(default=None, max_length=200)
     to_new: str | None = Field(default=None, max_length=100)
     end_hidden: bool = False
+    keep: dict[Annotated[str, Field(max_length=200)], Literal["reader", "writer"]] | None = Field(default=None, max_length=1000)
     any_date: bool = False
     guesses: bool = False
     undo_job: str | None = Field(default=None, max_length=40)

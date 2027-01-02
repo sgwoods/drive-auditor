@@ -112,6 +112,13 @@ class SharingDrive(FakeDrive):
         self.direct[file_id][added["id"]] = added
         return added, self._shared(file_id, "add_me", file_id)
 
+    def add_back(self, file_id, entry, role):
+        self._fail(("add_back", file_id))
+        assert set(entry) >= {"id", "type", "role", "emailAddress"} and RANK[role] <= RANK[entry["role"]]
+        added = {"id": entry["id"], "type": entry["type"], "role": role, "emailAddress": entry["emailAddress"]}
+        self.direct[file_id][added["id"]] = added
+        return added, self._shared(file_id, "add_back", file_id, entry["id"], role)
+
     def _shared(self, file_id, *change):
         if file_id in self.redated:
             self.items[file_id]["modified"] = "2026-12-20T10:00:00.000Z"

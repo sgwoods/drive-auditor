@@ -98,7 +98,19 @@ def test_only_the_signed_in_account_can_be_added():
     method, uri = google.asked[-1]
     assert method == "POST" and "/files/draft/permissions?" in uri and "sendNotificationEmail=false" in uri
     adds = [name for name, method in inspect.getmembers(DriveChanger, inspect.isfunction) if "permissions().create" in inspect.getsource(method)]
-    assert adds == ["add_me"] and list(inspect.signature(DriveChanger.add_me).parameters) == ["self", "file_id"]
+    assert adds == ["add_back", "add_me"] and list(inspect.signature(DriveChanger.add_me).parameters) == ["self", "file_id"]
+
+
+def test_people_only_get_back_what_they_had_and_quietly():
+    google = Google({})
+    client = DriveChanger(None, 1000, 1000, service=build("drive", "v3", http=google, cache_discovery=False))
+    kim = {"id": "p-kim", "type": "user", "role": "commenter", "emailAddress": "kim@friend.example"}
+    client.add_back("draft", kim, "reader")
+    assert google.sent == [{"type": "user", "role": "reader", "emailAddress": "kim@friend.example"}] and "sendNotificationEmail=false" in google.asked[-1][1]
+    for entry, role in ((kim, "writer"), ({**kim, "type": "anyone"}, "reader"), (kim, "owner")):
+        with pytest.raises(ValueError):
+            client.add_back("draft", entry, role)
+    assert len(google.sent) == 1
 
 
 def test_no_change_can_make_google_email_anyone():
@@ -114,7 +126,7 @@ def test_no_change_can_make_google_email_anyone():
     assert google.asked == []
     # Every request has to go through that check, so nothing may run one by itself.
     source = "".join(path.read_text() for path in APP.rglob("*.py"))
-    assert source.count("request.execute()") == 1 and source.count(".execute(num_retries") == 0 and source.count("permissions().create(") == 1
+    assert source.count("request.execute()") == 1 and source.count(".execute(num_retries") == 0 and source.count("permissions().create(") == 2
 
 
 def test_the_contents_of_a_folder_are_read_page_by_page():

@@ -277,8 +277,8 @@ def _gives(conn: sqlite3.Connection, folder_id: str | None) -> dict[str, dict[st
     return given
 
 
-def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
-    """Work out who loses, gains and keeps access to each thing, and what has to be true of the new folder when it runs."""
+def access(conn: sqlite3.Connection, moves: Iterable[Move], keep: dict[str, str] | None = None) -> None:
+    """`keep` says who gets access back after the move, and up to what. Work out who loses, gains and keeps access to each thing, and what has to be true of the new folder when it runs."""
     stuck, me = held.places(conn), own.load(conn)
     cache: dict[str | None, dict[str, dict[str, Any]]] = {}
     lists: list[list[dict[str, Any]]] = []
@@ -292,12 +292,19 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
             continue
         given = cache.setdefault(move.to, _gives(conn, move.to))
         file_id = move.row["id"]
-        loses, keeps, on = [], [], set()
+        loses, keeps, losing, on = [], [], [], set()
         for row in conn.execute("SELECT * FROM permissions WHERE file_id = ? AND deleted = 0 AND role != 'owner'", (file_id,)):
             entry, key = dict(row), row["permission_id"]
             on.add(key)
             above = bool(row["inherited"]) or move.old is not None and (row["source_file_id"] not in (None, file_id) or (file_id, key) in stuck)
             new = given.get(key)
+            less = above and (new is None or own.RANK.get(new["role"], 0) < own.RANK.get(row["role"], 0))
+            if less and row["type"] in ("user", "group") and row["email_address"]:
+                losing.append({**person(entry, row["role"]), "to": new["role"] if new else None})
+                role = _up_to(keep[key], row["role"]) if keep and key in keep else None
+                if role and (new is None or own.RANK[role] > own.RANK.get(new["role"], 0)):
+                    keeps.append({**person(entry, role), "kept": True, **({"was": row["role"]} if role != row["role"] else {})})
+                    continue
             if above and new is None:
                 loses.append(person(entry, row["role"]))
             else:
@@ -305,9 +312,9 @@ def access(conn: sqlite3.Connection, moves: Iterable[Move]) -> None:
                 role = max((one for one in (stays, new["role"] if new else None) if one), key=lambda one: own.RANK.get(one, 0))
                 keeps.append({**person(entry, role), **({"was": row["role"]} if role != row["role"] else {})})
         gains = [person(entry, entry["role"]) for key, entry in given.items() if key not in on]
-        gains, keeps, loses = ([one for one in people if not one["me"]] for people in (gains, keeps, loses))
-        lists += [gains, keeps, loses]
-        move.about |= {"gains": gains, "keeps": keeps, "loses": loses, "known": bool(move.row["permissions_known"]), "allowed": {key: entry["role"] for key, entry in given.items()}}
+        gains, keeps, loses, losing = ([one for one in people if not one["me"]] for people in (gains, keeps, loses, losing))
+        lists += [gains, keeps, loses, losing]
+        move.about |= {"losing": losing, "gains": gains, "keeps": keeps, "loses": loses, "known": bool(move.row["permissions_known"]), "allowed": {key: entry["role"] for key, entry in given.items()}}
     emails = {one["email"] for people in lists for one in people if one["email"]}
     called = names.best(conn, {email: [email] for email in emails})
     for people in lists:
@@ -320,6 +327,11 @@ def _called(people: list[dict[str, Any]]) -> str:
     names = [one["email"] or one["domain"] or "anyone with the link" for one in people]
     text = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     return text[0].upper() + text[1:] if text.startswith("anyone") else text
+
+
+def _up_to(role: str, had: str) -> str:
+    """What the owner chose, but never more than they had."""
+    return min(role, "writer" if own.RANK.get(had, 0) > own.RANK["writer"] else had, key=lambda one: own.RANK[one])
 
 
 def _less(keeps: list[dict[str, Any]], now: dict[str, str], before: dict[str, str]) -> list[dict[str, Any]]:
@@ -351,6 +363,19 @@ class Mover:
         still, gone = [one for one in loses if one["id"] in now], [one for one in keeps if one["id"] not in now]
         less = _less(keeps, now, before)
         said = []
+        added = about.get("add") or []
+        for one in added:
+            if one.get("problem"):
+                said.append(f"{one['emailAddress']} couldn't be added back. {one['problem']}")
+        stopped = [{"email": one["emailAddress"]} for one in added if not one.get("done")]
+        if stopped:
+            said.append(f"{_called(stopped)} can't open this unless the new folder lets them in, because this was stopped before they were added back.")
+        explained = {one["id"] for one in added if one.get("problem") or not one.get("done")}
+        gone, less = ([one for one in people if one["id"] not in explained] for people in (gone, less))
+        late = [one for one in gone if one.get("kept")]
+        gone = [one for one in gone if not one.get("kept")]
+        if late:
+            said.append(f"{_called(late)} can't open this yet, although Drive accepted adding them back. Google may need a moment, so refresh it to check.")
         if gone:
             said.append(f"{_called(gone)} can't open this any more, because that came from the folder it was in. Share it with them again in Drive if they should.")
         if less:
@@ -512,6 +537,7 @@ class Mover:
             raise
         parents = found.get("parents") or []
         if item["status"] == "started" and planned["new_parent"] and planned["new_parent"] in parents:
+            self._keep(item, planned["id"], about)
             return self._moved(file_id, about, "Confirmed after an interruption. ")
         if not found.get("ownedByMe") or found.get("driveId"):
             return "skipped", "You don't own this any more, so it was left where it is.", {}
@@ -542,13 +568,40 @@ class Mover:
         else:
             about["modified"] = found.get("modifiedTime")
         self._conn.execute("UPDATE job_moves SET new_parent = ?, about = ? WHERE id = ?", (place, json.dumps(about), planned["id"]))
-        about["check"] = bool(about.get("ending") or about.get("direct"))
+        kept = {one["id"]: one["role"] for one in about["keeps"] if one.get("kept")}
+        if kept:
+            live = {entry["id"]: entry for entry in self._client.current_access(file_id)[2] if not entry.get("deleted")}
+            about["before"] = {key: entry["role"] for key, entry in live.items() if entry["role"] != "owner"}
+            # Someone taken off since the preview stays off.
+            about["add"] = [{**{name: live[key][name] for name in ("id", "type", "role", "emailAddress")}, "give": _up_to(role, live[key]["role"])}
+                            for key, role in kept.items() if key in live and live[key]["type"] in ("user", "group") and live[key].get("emailAddress")]
+        about["check"] = bool(about.get("ending") or about.get("direct") or kept)
         self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
         before_change()
         about["window"] = self._client.move_item(file_id, place, planned["old_parent"])
-        about["look"] = found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER
+        about["look"] = bool(kept) or found["mimeType"].startswith("application/vnd.google-apps.") and found["mimeType"] != FOLDER
         self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned["id"]))
+        self._keep(item, planned["id"], about)
         return self._moved(file_id, about)
+
+    def _keep(self, item: sqlite3.Row, planned_id: int, about: dict[str, Any]) -> None:
+        """Give people back the access that the owner chose to keep. Each answer is saved at once, so a run that stops here goes on with the next person."""
+        for one in about.get("add") or []:
+            if one.get("done"):
+                continue
+            problem = None
+            try:
+                about.setdefault("spans", []).append(self._client.add_back(item["file_id"], {key: one[key] for key in ("id", "type", "role", "emailAddress")}, one["give"])[1])
+            except DriveError as exc:
+                if exc.status is None or exc.status == 429 or exc.status >= 500 or exc.reasons & STOPS:
+                    raise  # The run pauses, and tries this person again when it goes on.
+                problem = ("Google won't add this address without sending an email, perhaps because it has no Google account." if "invalidSharingRequest" in exc.reasons else str(exc))
+            one |= {"done": True, "problem": problem}
+            self._conn.execute("UPDATE job_moves SET about = ? WHERE id = ?", (json.dumps(about), planned_id))
+            self._conn.execute("INSERT INTO audit_log (job_id, timestamp, action, file_id, file_name, file_path, permission_id, target_type, target_email, old_role, new_role, status, error_message)"
+                               " VALUES (?, ?, 'keep_access', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               (item["job_id"], sync._now(), item["file_id"], item["file_name"], item["file_path"], one["id"], one["type"], one["emailAddress"], one["role"], one["give"],
+                                "failed" if problem else "succeeded", problem))
 
     def settle(self, item: sqlite3.Row) -> tuple[str, str | None, dict[str, Any]] | None:
         """How a move that was interrupted and then stopped really ended. Only reads. Nothing while Drive can't say."""
@@ -588,7 +641,7 @@ class Mover:
         old = about.get("modified")
         if about.get("unsure"):
             return dates.unsure(old, about["unsure"])
-        return dates.put_back(self._client, file_id, old, [about.get("window")], reading)[1] if old else ""
+        return dates.put_back(self._client, file_id, old, [about.get("window"), *about.get("spans", [])], reading)[1] if old else ""
 
     def _moved(self, file_id: str, about: dict[str, Any], note: str = "", reading: bool = False) -> tuple[str, str | None, dict[str, Any]]:
         """Read it again, so the lists show where it is and who can open it now. With `reading`, nothing in Drive is changed."""
@@ -597,7 +650,7 @@ class Mover:
         row = self._conn.execute("SELECT is_folder FROM files WHERE id = ?", (file_id,)).fetchone()
         if row is None or row[0]:  # Not listed here means it couldn't be read just now, so the next sync has to.
             self._conn.execute("UPDATE sync_state SET needs_full_sync = 1")  # Everything inside has new sharing too.
-        if about.get("ending") or about.get("direct"):
+        if about.get("ending") or about.get("direct") or about.get("add") is not None:
             return "succeeded", (note + (self._ended(file_id, about) if reading else LATER)).strip() or None, {}
         on = {row[0] for row in self._conn.execute("SELECT permission_id FROM permissions WHERE file_id = ? AND deleted = 0", (file_id,))}
         still = [one["email"] or one["domain"] or "anyone with the link" for one in about["loses"] if one["id"] in on]

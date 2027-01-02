@@ -23,7 +23,7 @@ backup before each change is read back every time.
 
 **Used for real once or twice:** making your own copy of a file.
 
-**Tested only with made-up data so far:** the Dropbox check, starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, moving files, requests between two accounts, adding your own account by name, and
+**Tested only with made-up data so far:** the Dropbox check, starting at login, leaving other people's files, **Copy, then remove myself**, **Remove myself**, keeping people on a file when it moves, requests between two accounts, adding your own account by name, and
 rebuilding a working setup from a backup. Lowering someone to viewing, and the guided plans from start to end, haven't been confirmed on a real Drive either.
 
 Try any of these on one small, unimportant item first.
@@ -188,6 +188,9 @@ item that doesn't matter. Every change also removes the oldest backups, so copy 
 
 A file takes on the sharing of the folder it's in, so the preview lists who loses, gains and keeps access to each file before anything moves. People who were added to the
 file itself keep it. Google doesn't always show which of the two it is, so someone may keep access the preview says they lose. The result tells you when that happens.
+
+**Keep someone who would lose access.** The preview asks whether anyone should stay. Choose **Keep as viewer** or **Keep as editor** for each person, or for everyone at once, then **Update the preview**.
+They are added back by name right after the move, without an email, and never with more than they have now. It works for folders too. Links and whole domains can't be kept this way. If Google refuses to add someone, the result says who.
 
 Drive Auditor records where each file was. To put a move back, open it in **History** and choose **Move back…**. That needs the old folder to
 be there and open to you still, and the file takes on that folder's sharing again.

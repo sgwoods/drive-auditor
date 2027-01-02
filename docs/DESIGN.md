@@ -233,6 +233,10 @@ CREATE INDEX idx_job_items_job_status ON job_items(job_id, status, depth);
 someone, changing what they can do, or moving, renaming and copying files. `check_quiet` in `drive_client.py` looks at every request and refuses one that could send an email. If a later feature can't be made quiet, its preview must say so before the owner confirms. Messages
 the owner writes and sends, such as asking someone for a fix, aren't covered.
 
+**Keeping people in a move.** A move can end access that came from the old folder. The owner can choose, per person or for everyone, to keep them as a viewer or an editor (`keep` on `move` and `file_group`). Nobody is kept by default.
+Right after the move, `add_back` adds them by name with the lower of that choice and the access Drive showed just before the move, so nobody gains anything and someone removed since the preview stays off. Links and domains can't be kept this way.
+Each answer is saved before the next, the modified date is put back, and the result names anyone Google refused.
+
 ## 7. FastAPI Endpoint Contract (`/api/...`)
 All profile-scoped endpoints accept `?profile=<slug>` (or header `X-Profile-Slug`).
 - **Profiles & Sync:**

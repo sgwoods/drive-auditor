@@ -473,6 +473,107 @@ def test_a_ticked_folder_keeps_its_tick_while_something_in_it_is_left(conn, driv
     assert remediation.describe(conn, remediation.get_job(conn, again))["done_with"] == ["one", "two"]
 
 
+# Keeping people whose access a move ends
+
+def leaving(conn, drive, keep, *ids, to="album"):  # noqa: F811
+    job = remediation.plan(conn, Request("move", file_ids=list(ids), to_folder=to, keep=keep))
+    return job, remediation.describe(conn, remediation.get_job(conn, job))
+
+
+@pytest.fixture
+def shared(drive, conn):  # noqa: F811
+    """A folder of mine that lets Sam edit and Kim view, with a file and a folder in it."""
+    drive.add("club", SAM, KIM, folder=True, name="Club")
+    drive.add("sheet", parent="club", name="Sheet")
+    drive.add("trip", parent="club", folder=True, name="Trip")
+    drive.add("plan", parent="trip", name="Plan")
+    full(conn, client=drive)
+    return conn
+
+
+def given(drive, file_id):
+    return {entry["emailAddress"]: entry["role"] for entry in drive.access(file_id) if entry["role"] != "owner"}
+
+
+def test_nobody_is_kept_unless_chosen(shared, drive):
+    job, shown = leaving(shared, drive, None, "sheet")
+    assert {one["email"]: (one["role"], one["to"], one["items"]) for one in shown["losing"]} == {SAM["emailAddress"]: ("writer", None, 1), KIM["emailAddress"]: ("reader", None, 1)}
+    run(shared, drive, job)
+    assert given(drive, "sheet") == {} and not any(change[0] == "add_back" for change in drive.changed)
+
+
+@pytest.mark.parametrize("file_id", ["sheet", "trip"])
+def test_chosen_people_get_their_access_back_with_the_date_kept(shared, drive, file_id):
+    drive.redated.add(file_id)
+    before = drive.move_details(file_id)["modifiedTime"]
+    job, shown = leaving(shared, drive, {SAM["id"]: "reader", KIM["id"]: "writer"}, file_id)
+    move = shown["places"][0]["move"]
+    assert move["loses"] == [] and roles(shown["places"][0]) == {SAM["emailAddress"]: ("writer", "reader"), KIM["emailAddress"]: (None, "reader")}  # Never more than they had.
+    run(shared, drive, job)
+    assert given(drive, file_id) == {SAM["emailAddress"]: "reader", KIM["emailAddress"]: "reader"}
+    assert drive.move_details(file_id)["modifiedTime"] == before
+    assert items(shared, job)[file_id]["error_message"] == "Checked in Drive: everyone you meant to keep can still open it."
+    assert [tuple(row) for row in shared.execute("SELECT target_email, old_role, new_role, status FROM audit_log WHERE action = 'keep_access' ORDER BY target_email")] == [
+        (KIM["emailAddress"], "reader", "reader", "succeeded"), (SAM["emailAddress"], "writer", "reader", "succeeded")]
+
+
+def test_someone_the_new_folder_lets_in_with_less_can_stay_an_editor(shared, drive):
+    drive.direct["album"][SAM["id"]] = {**SAM, "role": "reader"}
+    full(shared, client=drive)
+    job, shown = leaving(shared, drive, {SAM["id"]: "writer"}, "sheet")
+    assert [one["to"] for one in shown["losing"] if one["email"] == SAM["emailAddress"]] == ["reader"] and roles(shown["places"][0]) == {SAM["emailAddress"]: (None, "writer")}
+    run(shared, drive, job)
+    assert given(drive, "sheet") == {SAM["emailAddress"]: "writer"}
+
+
+def test_someone_who_lost_access_since_the_preview_does_not_get_it_back(shared, drive):
+    job, _ = leaving(shared, drive, {SAM["id"]: "writer", KIM["id"]: "reader"}, "sheet")
+    del drive.direct["club"][KIM["id"]]
+    drive.direct["club"][SAM["id"]] = {**SAM, "role": "reader"}
+    run(shared, drive, job)
+    assert given(drive, "sheet") == {SAM["emailAddress"]: "reader"} and KIM["emailAddress"] not in (items(shared, job)["sheet"]["error_message"] or "")
+
+
+def test_someone_who_cannot_be_added_back_quietly_is_named(shared, drive):
+    job, _ = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    drive.errors["add_back", "sheet"] = DriveError("refused", 400, {"invalidSharingRequest"})
+    run(shared, drive, job)
+    found = remediation.describe(shared, remediation.get_job(shared, job))
+    assert "kim@friend.example couldn't be added back. Google won't add this address without sending an email" in found["problems"][0]["message"]
+    assert drive.items["sheet"]["parent"] == "album"
+
+
+def test_a_run_cut_off_between_moving_and_adding_back_goes_on(shared, drive):
+    job, _ = leaving(shared, drive, {SAM["id"]: "writer", KIM["id"]: "reader"}, "sheet")
+    drive.errors["add_back", "sheet"] = DriveError("Drive could not be reached.")
+    assert run(shared, drive, job) == "paused" and given(drive, "sheet") == {}
+    drive.errors.clear()
+    assert run(shared, drive, job) == "completed"
+    assert given(drive, "sheet") == {SAM["emailAddress"]: "writer", KIM["emailAddress"]: "reader"}
+
+
+def test_stopping_before_people_are_added_back_says_so(shared, drive):
+    job, _ = leaving(shared, drive, {KIM["id"]: "reader"}, "sheet")
+    drive.errors["add_back", "sheet"] = DriveError("Drive could not be reached.")
+    run(shared, drive, job)
+    drive.errors.clear()
+    remediation.execute(shared, drive, job, Settings(), lambda: "cancelled", sleep=lambda seconds: None)
+    assert given(drive, "sheet") == {} and "stopped before they were added back" in items(shared, job)["sheet"]["error_message"]
+
+
+def test_people_from_an_unseen_folder_can_be_kept(hidden, drive):
+    looked = remediation.look_at_people(hidden, drive, ["report"])
+    job = remediation.plan(hidden, Request("move", file_ids=["report"], to_new="Mine", end_hidden=True, keep={SAM["id"]: "reader"}), looked)
+    run(hidden, drive, job)
+    assert given(drive, "report") == {SAM["emailAddress"]: "reader"} and "is gone" in items(hidden, job)["report"]["error_message"]
+
+
+def test_keeping_is_only_for_moves_and_only_up_to_editing(shared):
+    for request in (Request("remove", emails=["kim@friend.example"], keep={"p": "reader"}), Request("move", file_ids=["sheet"], to_new="X", keep={"p": "owner"})):
+        with pytest.raises(JobError):
+            remediation.plan(shared, request)
+
+
 # The changed date
 
 @pytest.mark.parametrize("refused", [False, True])

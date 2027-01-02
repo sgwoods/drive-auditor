@@ -1,6 +1,6 @@
 """Thin wrapper over the Drive v3 API. Tests replace these classes.
 
-DriveClient only reads. DriveChanger adds the calls that lower access, that add the signed-in account itself, and that ask Google to make a copy, and only
+DriveClient only reads. DriveChanger adds the calls that lower access, that add the signed-in account itself, that give back access a move ends, and that ask Google to make a copy, and only
 remediation.py may use it. Neither can download file contents.
 """
 
@@ -186,6 +186,9 @@ class DriveClient:
                 return changes, page["newStartPageToken"]
 
 
+LEVELS = ("reader", "commenter", "writer")
+
+
 def check_quiet(method: str, uri: str) -> None:
     """Stop a request that would have Google email somebody about a sharing change. The owner wants every change to be quiet.
 
@@ -239,11 +242,20 @@ class DriveChanger(DriveClient):
             fileId=file_id, permissionId=permission_id, supportsAllDrives=True, body={"role": role}, fields="id,role"))[1]
 
     def add_me(self, file_id: str) -> tuple[dict[str, Any], tuple[str, str] | None]:
-        """Add the signed-in account by name, so it no longer depends on a link. There is no way to add anyone else."""
+        """Add the signed-in account by name, so it no longer depends on a link."""
         # Asking twice is harmless: Google keeps one entry for each account.
         return self._timed(self._service.permissions().create(
             fileId=file_id, supportsAllDrives=True, sendNotificationEmail=False, fields=PERMISSION_FIELDS,
             body={"type": "user", "role": "writer", "emailAddress": self.account_email()}))
+
+    def add_back(self, file_id: str, entry: dict[str, Any], role: str) -> tuple[dict[str, Any], tuple[str, str] | None]:
+        """Give someone access by name that they had just before a move, or less. Takes what Drive said about them then, never a typed address."""
+        if entry["type"] not in ("user", "group") or LEVELS.index(role) > LEVELS.index(entry["role"]):
+            raise ValueError("Only people who had this access can get it back.")
+        # Asking twice is harmless, like in add_me.
+        return self._timed(self._service.permissions().create(
+            fileId=file_id, supportsAllDrives=True, sendNotificationEmail=False, fields=PERMISSION_FIELDS,
+            body={"type": entry["type"], "role": role, "emailAddress": entry["emailAddress"]}))
 
     def move_item(self, file_id: str, to: str, old: str | None) -> tuple[str, str] | None:
         """Put an item in another folder. Asking twice is harmless. Returns between which times it happened, by Google's clock, if that is clear."""

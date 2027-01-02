@@ -66,6 +66,7 @@ class Request:
     to_folder: str | None = None  # Only for moves: a folder of this account's own.
     to_new: str | None = None  # Only for moves and file_group: the name of a new private folder.
     end_hidden: bool = False  # Only for move and file_group: also files that may be in a folder this account can't see, to end the access it gives.
+    keep: dict[str, str] | None = None  # Only for move and file_group: who gets back the access that the move ends, by permission id, and up to what.
     any_date: bool = False  # Only for sharing changes: go on where the modified date can't be read first, so it may be lost.
     guesses: bool = False  # Only for restore_dates: only dates the owner has to judge: the day an item was created, or the one before an interrupted change.
     undo_job: str | None = None  # Only for move_back and rename_back: the run to put back.
@@ -90,19 +91,21 @@ def _check(request: Request) -> None:
             raise JobError("Choose which folders to rename, and a name for each.")
         return
     if request.action in MOVING:
-        wanted = {"move": Request("move", file_ids=request.file_ids, to_folder=request.to_folder, to_new=request.to_new, end_hidden=request.end_hidden), "gather": Request("gather"),
-                  "file_group": Request("file_group", file_ids=request.file_ids, to_new=request.to_new, end_hidden=request.end_hidden),
+        wanted = {"move": Request("move", file_ids=request.file_ids, to_folder=request.to_folder, to_new=request.to_new, end_hidden=request.end_hidden, keep=request.keep), "gather": Request("gather"),
+                  "file_group": Request("file_group", file_ids=request.file_ids, to_new=request.to_new, end_hidden=request.end_hidden, keep=request.keep),
                   "move_back": Request("move_back", undo_job=request.undo_job)}[request.action]
         if request != wanted or request.action == "move" and (not request.file_ids or bool(request.to_folder) == bool((request.to_new or "").strip())) \
                 or request.action == "file_group" and not (request.file_ids and (request.to_new or "").strip()) \
                 or request.action == "move_back" and not request.undo_job:
             raise JobError("Choose what to move, and where to.")
+        if set((request.keep or {}).values()) - {"reader", "writer"}:
+            raise JobError("Choose whether each person stays as a viewer or an editor.")
         return
     if request.action == "restore_dates":
         if not request.file_ids or request != Request("restore_dates", file_ids=request.file_ids, guesses=request.guesses):
             raise JobError("Choose which dates to put back.")
         return
-    if request.to_folder or request.to_new or request.undo_job or request.names or request.end_hidden or request.guesses:
+    if request.to_folder or request.to_new or request.undo_job or request.names or request.end_hidden or request.guesses or request.keep:
         raise JobError("Choose what to change.")
     if request.action == "copy":
         chosen = (request.emails, request.domain) if request.reach else (request.emails, request.group, request.file_ids)
@@ -519,7 +522,7 @@ def _plan_moving(conn: sqlite3.Connection, request: Request, looked: moves.Looke
         else:
             name = (request.to_new or "").strip()
             target = {"new": name, "tag": job_id}  # Its own folder each time, so it never lands in one that has been shared since.
-    moves.access(conn, chosen)
+    moves.access(conn, chosen, request.keep)
     items = [(job_id, move.row["id"], move.row["name"], move.row["full_path"], move.row["depth"], None, None, None, None, None,
               "skip" if move.reason else "move_file", move.reason, "skipped" if move.reason else "pending", move.row["id"]) for move in chosen]
     planned = [(job_id, move.row["id"], move.old, move.to, json.dumps(move.trail), json.dumps(move.about)) for move in chosen if not move.reason]
@@ -975,6 +978,18 @@ def done_with(conn: sqlite3.Connection, job: sqlite3.Row, chosen: list[str]) -> 
     return [item for item in chosen if done(item)]
 
 
+def _losing(planned: Iterable[sqlite3.Row]) -> list[dict[str, Any]]:
+    """Everyone by name whose access a move would end or lower, over all its files, before anybody is kept."""
+    found: dict[str, dict[str, Any]] = {}
+    for row in planned:
+        for one in json.loads(row["about"]).get("losing", []):
+            entry = found.setdefault(one["id"], {**one, "items": 0})
+            entry["items"] += 1
+            entry["role"] = max(entry["role"], one["role"], key=lambda role: RANK.get(role, 0))
+            entry["to"] = entry["to"] and one["to"]  # None if anything would be out of reach.
+    return sorted(found.values(), key=lambda one: (-one["items"], (one["name"] or one["email"]).lower()))
+
+
 def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
     """A job as one row for each place it changes, with a count of everything below that follows."""
     job_id = job["id"]
@@ -1005,7 +1020,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         move = planned[place["file_id"]]
         back = conn.execute("SELECT full_path FROM files WHERE id = ?", (move["to_id"],)).fetchone() if "back" in extra["target"] else None
         place["move"] = {"to": back[0] if back else "/" if "back" in extra["target"] else None, "inside": "/".join(name for _, name in json.loads(move["trail"])),
-                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before")}}
+                         "folder": move["new_parent"], **{key: value for key, value in json.loads(move["about"]).items() if key not in ("allowed", "kept", "modified", "window", "look", "unsure", "check", "before", "losing", "add", "spans")}}
     renamed = {row["file_id"]: row for row in conn.execute("SELECT * FROM job_renames WHERE job_id = ?", (job_id,))}
     for place in places if renamed else ():
         place["rename"] = {"old": renamed[place["file_id"]]["old_name"], "new": renamed[place["file_id"]]["new_name"]}
@@ -1038,6 +1053,7 @@ def describe(conn: sqlite3.Connection, job: sqlite3.Row) -> dict[str, Any]:
         "place_count": conn.execute(f"SELECT COUNT(*) FROM job_items WHERE job_id = ? AND {PLACES}", (job_id,)).fetchone()[0],
         "size": conn.execute("SELECT COALESCE(SUM(f.size_bytes), 0) FROM job_items i JOIN files f ON f.id = i.file_id"
                              " WHERE i.job_id = ? AND i.action = 'copy_file'", (job_id,)).fetchone()[0],
+        "losing": _losing(planned.values()) if job["status"] == "dry_run" and job["job_type"] in ("move", "file_group") else [],
         "done_with": done_with(conn, job, extra["file_ids"] or list(extra.get("names") or {})),
         "already": extra.get("already", 0), "inside": extra.get("inside", 0),
         "undated": {**{key: value for key, value in extra.items() if key in Request.__dataclass_fields__ and value not in (None, [], False)}, "file_ids": undated, "any_date": True} if undated else None,

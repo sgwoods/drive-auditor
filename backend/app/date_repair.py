@@ -24,7 +24,7 @@ NEAR = timedelta(seconds=15)  # The history has this Mac's clock, in whole secon
 SAVED = "old-dates.json"  # In the account's own folder: {file id: {"modified": date, "source": where it was found}}
 GOOGLE = "application/vnd.google-apps."
 # Changes to the item itself, a failed repair, and changes to the folder that gave the access.
-CHANGES = """SELECT file_id, timestamp FROM audit_log WHERE status = 'succeeded' AND action IN ('delete_permission', 'update_permission', 'check', 'add_me', 'move_file', 'rename_folder')
+CHANGES = """SELECT file_id, timestamp FROM audit_log WHERE status = 'succeeded' AND action IN ('delete_permission', 'update_permission', 'check', 'add_me', 'keep_access', 'move_file', 'rename_folder')
  OR status = 'failed' AND action = 'restore_date'
  UNION ALL SELECT i.file_id, o.executed_at FROM job_items i JOIN job_items o ON o.job_id = i.job_id AND o.file_id = i.origin_id AND o.permission_id = i.permission_id
  WHERE i.action = 'check' AND i.status IN ('removed_via_parent', 'changed_via_parent') AND o.status = 'succeeded' AND o.action != 'check' AND o.executed_at IS NOT NULL"""

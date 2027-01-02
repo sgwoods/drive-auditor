@@ -19,7 +19,7 @@ Drive Auditor is a beta, from version 0.9.001. The owner agreed on 30 December 2
 - [ ] Someone else has set it up using only the [guide](GETTING-STARTED.md).
 - [ ] A security review has left no serious problem open.
 
-Starting at login is built and waiting for its first real login. So is moving your own files out of someone else's folder, which waits for its first real move. The [README](../README.md#how-proven-it-is) says
+Starting at login is built and waiting for its first real login. So is moving your own files out of someone else's folder. The [README](../README.md#how-proven-it-is) says
 which actions have been used for real. The holding folder and email can wait until after 1.0.
 
 ## Phase 3
@@ -34,7 +34,7 @@ removed. Refresh one file after changing it in Drive, and check addresses one le
 name to a file you can already edit. Work through a Priority To Do list that each sync adds to, with a recommended fix for each group.
 Say who is untrusted, and see what they can still open. See who keeps access before any change. Choose the words that count as private.
 See a warning flag with its reasons on rows in most lists, and mark folders you are probably finished with, to see what of yours is inside. Follow one risk score as you work through the list. Start by itself when you log in. Move your own files
-to another folder of yours, with a preview of who gains, keeps and loses access and a way back, gather files that are in no folder, and file the ones that belong together in dated folders. Give folders with general names better ones. Ask
+to another folder of yours, with a preview of who gains, keeps and loses access, a choice of who stays and a way back, gather files that are in no folder, and file the ones that belong together in dated folders. Give folders with general names better ones. Ask
 another Drive Auditor user to fix something they own, with a locked file they accept or decline item by item. Check what a Dropbox account shares, without changing it.
 
 **Planned:**
@@ -50,7 +50,8 @@ another Drive Auditor user to fix something they own, with a locked file they ac
 
 - Fix Dropbox sharing from here, and find which Dropbox files are already in Drive. Both would need the owner's agreement and, for fixing, a wider Dropbox permission.
 - Turn the [good patterns](GOOD-PATTERNS.md) into checks the tool can run. Several now feed the Priority To Do list, and four common situations are guided plans.
+- One lasting catalogue of files from every place they are kept: Drive, Dropbox, disks and photo libraries. Each file would keep its details once, with a list of where its copies are, so things are easier to find, name and de-duplicate.
 - Use collections to label and tidy email as well.
 - One Workspace Auditor that covers Drive and Gmail.
 
-None of these is started. The last two would need new permission from Google, and the owner would be asked first.
+None of these is started. The last two, and photo libraries, would need new permission, and the owner would be asked first.
