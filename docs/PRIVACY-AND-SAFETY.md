@@ -2,7 +2,8 @@
 
 ## What the tool can see
 
-- **By default,** file details and sharing: names, folders, owners, sizes, dates, who has access, and when and with which camera a photo was taken. It never asks where. It asks Google for
+- **By default,** file details and sharing: names, folders, owners, sizes, dates, who has access, when, where and with which camera a photo was taken, and Google's fingerprint of each file's contents, which shows whether two files are the same. Places stay in the database on this Mac and its encrypted backup.
+  Their names come from a list stored with the tool, so no coordinates are sent anywhere. A place can be part of a folder name you confirm, and anyone who can open that folder sees it. It asks Google for
   `drive.metadata.readonly`, which can't open files or change anything.
 - **If you allow changes,** Google's only suitable permission is `drive`, which covers seeing, editing, creating and deleting all
   your Drive files. Drive Auditor uses it only to remove or lower access, make copies in your archive
@@ -44,7 +45,7 @@ link, which works once. Requests from other websites are refused.
 - Only things you own are ever moved, never a folder that holds someone else's files. Where each one was is recorded, so you can move it back. Nothing goes
   into a folder that's in the trash, or that gives anyone more access than the preview showed.
 - A folder is only renamed if you own it and its name in Drive is still the one you saw. The old name is recorded, so you can change it back.
-- A description in Drive is only added where there is none. It holds the file's name, dates, camera and folder. A file or folder name with an address, or the full name of someone in your Drive, is left out, and so is anything about where a photo was taken. A name it doesn't know can't be recognised. Your previous date for the file is sent with it, and if Drive
+- A description in Drive is only added where there is none. It holds the file's name, dates, camera and folder. A file or folder name with an address, or the full name of someone in your Drive, is left out, and so are coordinates and any folder name that holds the town. A name it doesn't know can't be recognised. Your previous date for the file is sent with it, and if Drive
   still changes the date, no more descriptions are added.
 - A file in no folder may really be in someone else's folder that you can't see. So just before such a file moves, and before it gets a description, Drive is asked who can open it. If anyone else can, or Google won't say, it stays where it is, unless you chose to move it to end their access, or Drive says they were all added to the file itself. Then it moves only if Drive shows nobody your preview left out.
 - A preview only reads. When the last sync can't tell where some access starts, it asks Drive who can open those items.

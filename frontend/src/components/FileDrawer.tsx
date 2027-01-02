@@ -11,6 +11,7 @@ import { ActionButton, Planned } from "./Actions";
 import { Reasons } from "./Flag";
 import { OriginalFile } from "./OriginalFile";
 import { SavedCopy } from "./SavedCopy";
+import { PhotoFacts } from "./PhotoFacts";
 import { Preview } from "./Preview";
 import { Sharing } from "./Sharing";
 import { Button, Loaded, RiskBadge } from "./ui";
@@ -119,6 +120,7 @@ export function FileDrawer({ id, onClose }: { id: string; onClose: () => void })
           <dt className="text-soft">Sharing</dt><dd>{file.can_share ? "You can change it" : "You can't change it"}</dd>
           <dt className="text-soft">Changed</dt><dd>{date(file.modified)}</dd>
         </dl>
+        <PhotoFacts file={file} />
         {file.filed && <><h3 className="mb-2 mt-6 font-semibold">Before it was filed</h3>
           <dl className="grid grid-cols-[7rem_1fr] gap-y-1 [overflow-wrap:anywhere]">
             <dt className="text-soft">Name</dt><dd>{file.filed.name}</dd>

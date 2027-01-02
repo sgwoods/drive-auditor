@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import copies, filing, lookup, names, own, search
+from . import copies, filing, lookup, names, own, photo_details, search
 
 ROLE_RANK = ("CASE p.role WHEN 'owner' THEN 6 WHEN 'organizer' THEN 5 WHEN 'fileOrganizer' THEN 4"
              " WHEN 'writer' THEN 3 WHEN 'commenter' THEN 2 ELSE 1 END")
@@ -280,7 +280,7 @@ def file_detail(conn: sqlite3.Connection, file_id: str) -> dict[str, Any] | None
     synced = conn.execute("SELECT MAX(COALESCE(last_full_sync_at, ''), COALESCE(last_incremental_sync_at, '')) FROM sync_state").fetchone()[0]
     return {**found, "checked_at": max(row["synced_at"], synced), "my_access": _my_access(conn, {file_id})[file_id], "breadcrumbs": breadcrumbs(conn, file_id), "copy_path": None, "copy_folder_id": None, **saved.get(found["copy_id"], {}),
             "original": _original(conn, file_id) if found["copy_of"] is not None else None,
-            "filed": filing.filed(conn, file_id)}
+            "filed": filing.filed(conn, file_id), "photo": photo_details.shown(conn, file_id)}
 
 
 def _original(conn: sqlite3.Connection, copy_id: str) -> dict[str, Any] | None:

@@ -1,15 +1,15 @@
 import { useState } from "react";
 import type { FolderName, FolderNames as Found } from "../api/client";
 import { useChange, useData, useShared, useUntick } from "../lib/data";
-import { folderOf, matches, pathTitle, plural } from "../lib/format";
+import { count, folderOf, matches, pathTitle, plural } from "../lib/format";
 import { href } from "../lib/route";
 import { Button, Card, Heading, Loaded, Message, PAGE_SIZE, Pager, SearchBox } from "./ui";
 
 /** Where a suggested name comes from, so it can be judged before it's used. */
-function why({ span, dated_by, strays, collection, shared_words }: FolderName): string {
+function why({ span, dated_by, strays, collection, shared_words, place, placed }: FolderName): string {
   const most = strays ? "nearly all " : "";
   return [span && (dated_by === "taken" ? `${most}photos taken ${span}` : `${most}files added to Drive ${span}, which may not be when they were made`),
-    collection && `most files are in your collection "${collection}"`, shared_words && `most file names have "${shared_words}"`].filter(Boolean).join("; ").replace(/^./, (letter) => letter.toUpperCase()) + ".";
+    collection && `most files are in your collection "${collection}"`, shared_words && `most file names have "${shared_words}"`, place && `${plural(placed, "photo")} taken near ${place}`].filter(Boolean).join("; ").replace(/^./, (letter) => letter.toUpperCase()) + ".";
 }
 
 /** One line on the Folders page, only when there is something to suggest. */
@@ -37,7 +37,7 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
   const away = chosen.filter((item) => !items.includes(item)).length;
   const start = (from: FolderName[]) => propose({ action: "rename", names: Object.fromEntries(from.map((item) => [item.id, nameOf(item)])) });
   return <>
-    <Heading title="Better folder names">Folders of yours with a general name, and a better one worked out from the dates and names of the files inside. Change any suggestion, or skip it. Nothing is renamed until you confirm a preview.</Heading>
+    <Heading title="Better folder names">Folders of yours with a general name, and a better one worked out from the dates, places and names of the files inside. Change any suggestion, or skip it. Nothing is renamed until you confirm a preview.</Heading>
     <div className="mb-3 flex flex-wrap items-center gap-2"><Button onClick={onClose}>Back to folders</Button>
       {(skipped || Boolean(state.data?.skipped)) && <Button kind="quiet" onClick={() => { setSkipped(!skipped); setOffset(0); }}>{skipped ? "Back to suggestions" : `Show skipped (${state.data!.skipped})`}</Button>}
       {!skipped && (items.length > 0 || chosen.length > 0) && <span className="ml-auto flex flex-wrap gap-2">
@@ -54,7 +54,7 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <p><a className="font-medium hover:underline" href={href("folders", { folder: item.id })}>{item.name}</a> <span className="text-soft" title={pathTitle(item.path)}>in {folderOf(item.path)}, {plural(item.files, "file")}</span></p>
             <p className="text-xs text-soft">{why(item)} For example: {item.samples.join(", ")}</p>
-            {item.shared_with > 0 && <p className="text-xs text-mid">Shared, so others will see the new name.</p>}
+            {item.shared_with > 0 && <p className="text-xs text-mid">Shared, so others will see the new name{item.place && ", and a place if it has one"}.</p>}
             <div className="mt-2 flex flex-wrap gap-2">{skipped ? <Button onClick={() => change("/folder-names/skip", "POST", { ids: [item.id], skipped: false }, "Back with the suggestions.")}>Suggest again</Button>
               : <><input aria-label={`New name for ${item.name}`} value={typed[item.id] ?? item.suggestion} maxLength={200} onChange={(event) => setTyped({ ...typed, [item.id]: event.target.value })}
                 className="min-w-0 flex-1 basis-56 rounded-md border border-line bg-card px-2.5 py-1.5" />
@@ -62,6 +62,8 @@ export function FolderNames({ onClose }: { onClose: () => void }) {
                 <Button kind="quiet" onClick={() => change("/folder-names/skip", "POST", { ids: [item.id], skipped: true }, "Skipped. Nothing changed in Drive.")}>Skip</Button></>}</div></div></li>)}</ul>}
       <Pager total={items.length} offset={offset} onChange={setOffset} /></Loaded></Card>
     {!skipped && Boolean(state.data?.unclear) && <p className="mt-3 max-w-prose text-soft">{plural(state.data!.unclear, "more folder")} {state.data!.unclear === 1 ? "has" : "have"} a general name, but there isn't enough inside to suggest a better one. Adding a collection that covers those files can help.</p>}
+    {state.data && state.data.places.photos > 0 && <p className="mt-3 max-w-prose text-soft">{state.data.places.unread > 0 ? `Google hasn't been asked yet where ${plural(state.data.places.unread, "photo")} of yours ${state.data.places.unread === 1 ? "was" : "were"} taken. Press Full sync once.`
+      : `${count(state.data.places.placed)} of your ${plural(state.data.places.photos, "photo")} ${state.data.places.placed === 1 ? "says" : "say"} where ${state.data.places.placed === 1 ? "it was" : "they were"} taken.`} Place names come from a GeoNames list stored on this Mac.</p>}
     <p className="mt-2 max-w-prose text-soft">If an app saves files into one of these folders, such as a phone's photo backup, skip it or check the app after renaming.</p>
   </>;
 }

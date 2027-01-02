@@ -54,6 +54,19 @@ def test_names_come_from_what_is_inside(synced):
     assert found["unclear"] == 2  # One spread over years, and one that only holds folders.
 
 
+def test_the_place_most_photos_were_taken_is_used(synced, drive):
+    def at(*points):
+        for number, point in enumerate(points):
+            drive.items[f"phone-{number}"]["extra"]["imageMediaMetadata"]["location"] = point and {"latitude": point[0], "longitude": point[1]}
+        full(synced, client=drive)
+        return next(item for item in folder_names.suggest(synced)["items"] if item["id"] == "phone")
+    found = at((48.8584, 2.2945), (48.86, 2.35), (48.85, 2.34))
+    assert (found["suggestion"], found["place"], found["placed"]) == ("2018-06-02 Paris iPhone Photos", "Paris, Ile-de-France, France", 3)
+    assert folder_names.suggest(synced)["places"] == {"photos": 10, "placed": 3, "unread": 0}
+    assert at((48.8584, 2.2945), (48.86, 2.35), None)["suggestion"] == "2018-06-02 iPhone Photos"  # Too few say so.
+    assert at((48.8584, 2.2945), (45.76, 4.84), (43.3, 5.37))["place"] == ""
+
+
 def test_a_collection_gives_the_words(synced):
     synced.execute("INSERT INTO collections (id, name, terms, people, created_at) VALUES (1, 'Regatta', '[\"race\"]', '[]', 'now')")
     assert folder_names.suggest(synced)["items"][1]["suggestion"] == "2019-03-09 Regatta videos"

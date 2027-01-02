@@ -435,7 +435,31 @@ CREATE TABLE old_dates (
     PRIMARY KEY (file_id, source)
 );
 """
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24]
+# What a source says about a photo or video, as it gave it, apart from where the file lives. A place name is worked out when it's shown.
+# There is no row until the source has been asked, and place_read is 0 for rows from before places were asked for.
+SCHEMA_V25 = """
+CREATE TABLE photo_details (
+    file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    taken TEXT,
+    camera_make TEXT,
+    camera_model TEXT,
+    latitude REAL,
+    longitude REAL,
+    altitude REAL,
+    width INTEGER,
+    height INTEGER,
+    duration_ms INTEGER,
+    place_read INTEGER NOT NULL DEFAULT 1
+);
+INSERT INTO photo_details (file_id, source, taken, camera_model, place_read)
+    SELECT id, 'drive', NULLIF(taken_time, ''), NULLIF(camera, ''), 0 FROM files
+    WHERE taken_time IS NOT NULL AND (mime_type LIKE 'image/%' OR mime_type LIKE 'video/%');
+ALTER TABLE files DROP COLUMN taken_time;
+ALTER TABLE files DROP COLUMN camera;
+ALTER TABLE files ADD COLUMN sha256 TEXT;
+"""
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18, SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25]
 
 
 class DatabaseError(Exception):

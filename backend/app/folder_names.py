@@ -1,6 +1,6 @@
 """Better names for folders with general ones, such as "Video", and renaming them.
 
-A suggestion comes from the files in the folder: their dates, a word most of their names share, or a collection that holds most of them.
+A suggestion comes from the files in the folder: their dates, a word most of their names share, where most of the photos were taken, or a collection that holds most of them.
 Without any of those there is no suggestion. Suggesting reads only the local database. Only remediation.py runs the renaming.
 """
 
@@ -13,9 +13,9 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from . import collections, copies, moves, search
+from . import collections, copies, moves, photo_details, search
 from .drive_client import DriveError
-from .filing import moment, taken_day
+from .photos import Photo, main_place, moment
 
 KINDS = {"photo": "photos", "picture": "photos", "pic": "photos", "image": "photos", "video": "videos", "movie": "videos", "clip": "videos", "scan": "scans",
          "screenshot": "screenshots", "document": "documents", "doc": "documents", "recording": "recordings"}
@@ -42,11 +42,11 @@ def is_general(name: str) -> bool:
     return not YEAR.search(name) and any(word in GENERAL for word in words) and all(word in GENERAL or word in FILLER for word in words)
 
 
-def _span(files: list[sqlite3.Row]) -> tuple[str, str, bool]:
+def _span(files: list[Photo]) -> tuple[str, str, bool]:
     """The dates in short, how they were found, and whether a few files fall outside. Nothing when they spread over years."""
-    taken = [day for row in files if (day := taken_day(row["taken_time"], row["created_time"]))]
+    taken = [photo.day for photo in files if photo.day]
     by_photo = len(taken) >= max(FEWEST, len(files) * MOST)
-    days = sorted(taken if by_photo else [f"{moment(row['created_time']):%Y-%m-%d}" for row in files if row["created_time"]])
+    days = sorted(taken if by_photo else [f"{moment(photo.created):%Y-%m-%d}" for photo in files if photo.created])
     if len(days) < FEWEST:
         return "", "", False
     edge = len(days) // 20  # One stray file shouldn't decide.
@@ -106,23 +106,25 @@ def suggest(conn: sqlite3.Connection, skipped: bool = False) -> dict[str, Any]:
         if loose < FEWEST:  # Empty, or only there to hold other folders.
             unclear += bool(inside)
             continue
-        span, dated_by, strays = _span(files)
+        known = list(photo_details.photos(conn, [row["id"] for row in files]).values())
+        span, dated_by, strays = _span(known)
         ids = {row["id"] for row in files}
         share, collection = max(((len(ids & members), name) for name, members in sets), default=(0, ""), key=lambda one: one[0])
         collection = collection if share * 2 > len(ids) else ""
         shared = "" if collection else _shared_words(files)
-        words = collection or shared
+        where = main_place(known)
+        words = collection or shared or (where[0].name if where else "")
         if not span and not words:
             unclear += 1
             continue
         kind = _kind(folder["name"], files)
         # "iPhone Photos" still says something, so it stays when there is nothing better.
-        rest = kind if words or not any(_plain(word) in KINDS for word in WORDS.findall(search.fold(folder["name"]))) else folder["name"]
+        rest = kind if collection or shared or not any(_plain(word) in KINDS for word in WORDS.findall(search.fold(folder["name"]))) else folder["name"]
         people = conn.execute("SELECT COUNT(*) FROM permissions WHERE file_id = ? AND role != 'owner' AND deleted = 0", (folder["id"],)).fetchone()[0]
         items.append({"id": folder["id"], "name": folder["name"], "path": folder["full_path"], "suggestion": " ".join(part for part in (span, words, rest) if part)[:100],
-                      "span": span, "dated_by": dated_by, "strays": strays, "collection": collection, "shared_words": shared, "files": len(files), "shared_with": people,
+                      "span": span, "dated_by": dated_by, "strays": strays, "collection": collection, "shared_words": shared, "place": where[0].full if where else "", "placed": where[1] if where else 0, "files": len(files), "shared_with": people,
                       "samples": [row["name"] for row in files[:3]]})
-    return {"items": items, "unclear": unclear, "skipped": sum(folder["id"] in passed for folder in general)}
+    return {"items": items, "unclear": unclear, "skipped": sum(folder["id"] in passed for folder in general), "places": photo_details.coverage(conn)}
 
 
 def skip(conn: sqlite3.Connection, folder_ids: list[str], skipped: bool, now: str) -> None:

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import own, private_words
+from . import own, photo_details, private_words
 from .config import Settings
 from .drive_client import DriveError
 
@@ -244,15 +244,14 @@ def _store(conn: sqlite3.Connection, client: Any, item: dict[str, Any], account:
     permissions, known = _read_permissions(client, item)
     owner = (item.get("owners") or [{}])[0]
     shared = bool(item.get("shared"))
-    photo = item.get("imageMediaMetadata") or {}
     if item.get("driveId"):
         shared = any((p.get("emailAddress") or "").lower() != account for p in permissions)
     conn.execute("DELETE FROM files WHERE id = ?", (item["id"],))
     conn.execute(
         "INSERT INTO files (id, name, mime_type, is_folder, drive_id, owned_by_me, owner_email,"
         " owner_display_name, shared, trashed, can_share, copy_requires_writer_permission, size_bytes,"
-        " created_time, modified_time, web_view_link, synced_at, permissions_known, taken_time, camera)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " created_time, modified_time, web_view_link, synced_at, permissions_known, sha256)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (item["id"], item["name"], item["mimeType"], int(item["mimeType"] == FOLDER), item.get("driveId"),
          int(bool(item.get("ownedByMe"))), _lower(owner.get("emailAddress")), owner.get("displayName"),
          int(shared), int(bool(item.get("trashed"))),
@@ -260,7 +259,8 @@ def _store(conn: sqlite3.Connection, client: Any, item: dict[str, Any], account:
          int(bool(item.get("copyRequiresWriterPermission"))),
          int(item["size"]) if item.get("size") is not None else None,
          item.get("createdTime"), item.get("modifiedTime"), item.get("webViewLink"), now, int(known),
-         photo.get("time") or "", " ".join(filter(None, (photo.get("cameraMake"), photo.get("cameraModel"))))))
+         item.get("sha256Checksum")))
+    photo_details.keep(conn, item)
     conn.executemany("INSERT OR IGNORE INTO file_parents (file_id, parent_id) VALUES (?, ?)",
                      [(item["id"], parent) for parent in item.get("parents") or []])
     conn.executemany(

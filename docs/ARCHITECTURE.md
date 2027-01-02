@@ -22,6 +22,8 @@ a database on the Mac. Everything on the page comes from that database, except p
 | `config.py` | Paths, file permissions and settings in `~/.drive-auditor/` |
 | `secret_store.py` | The Keychain. There is no file fallback |
 | `auth.py` | Accounts and Google sign-in, read-only or with changes allowed |
+| `photo_details.py` | Keeps and reads what Google says about photos and videos |
+| `photos.py`, `places.py` | What photos have in common, from plain details only, and the nearest town from a stored list. Neither knows about Drive or the database |
 | `drive_client.py` | The only code that calls Drive. `DriveClient` reads. `DriveChanger` can also remove or lower access, add the signed-in account itself, give back access that a move ends, ask Google to copy a file, and move the account's own files |
 | `sync.py` | Full and incremental sync, folder paths, where a share starts, and risk scores |
 | `db.py` | Tables, migrations and read-only connections |

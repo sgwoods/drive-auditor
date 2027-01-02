@@ -27,7 +27,8 @@ PERMISSION_FIELDS = (
 FILE_FIELDS = (
     "id,name,mimeType,driveId,parents,ownedByMe,owners(emailAddress,displayName),shared,trashed,"
     "capabilities(canShare),copyRequiresWriterPermission,size,createdTime,modifiedTime,webViewLink,"
-    "imageMediaMetadata(time,cameraMake,cameraModel),"  # Where a photo was taken is never asked for.
+    "imageMediaMetadata(time,cameraMake,cameraModel,location,width,height),videoMediaMetadata(width,height,durationMillis),"
+    "sha256Checksum,"  # Google's fingerprint of the contents, which shows whether two files are the same without opening them.
     f"permissions({PERMISSION_FIELDS})"
 )
 FOLDER = "application/vnd.google-apps.folder"

@@ -5,13 +5,16 @@ import json
 import pytest
 from googleapiclient.discovery import build
 
-from app import batches, filing, queries, remediation
+from app import batches, filing, photos, queries, remediation
 from app.drive_client import FILE_FIELDS, DriveChanger, DriveError
 from app.remediation import JobError, Request
 from fake_drive import SharingDrive
 from test_drive_contract import Google
 from test_remediation import SAM, items, run, statuses
 from test_sync import conn, full, home  # noqa: F401
+
+
+PARIS, VERSAILLES, LYON = ({"latitude": one, "longitude": other} for one, other in ((48.8584, 2.2945), (48.8049, 2.1204), (45.7597, 4.8422)))
 
 
 def photo(drive, number, minute="00", second=0, day="2018:06:02", grants=(), **extra):
@@ -64,7 +67,7 @@ def test_files_that_arrived_together_are_split_by_the_day_they_were_taken(synced
 @pytest.mark.parametrize(("taken", "day"), [("2018:06:02 10:00:00", "2018-06-02"), ("2018-06-02T10:00:00Z", "2018-06-02"), ("", None), (None, None),
                                             ("0000:00:00 00:00:00", None), ("1980:01:01 00:00:00", None), ("2030:01:01 00:00:00", None), ("2018:13:40 1", None)])
 def test_a_date_that_cant_be_true_is_ignored(taken, day):
-    assert filing.taken_day(taken, "2018-06-09T12:00:00.000Z") == day
+    assert photos.taken_day(taken, "2018-06-09T12:00:00.000Z") == day
 
 
 def test_a_card_shows_twins_and_who_else_can_open_a_file(synced):
@@ -177,9 +180,10 @@ def test_unclear_groups_are_refused(synced, request_):
         remediation.plan(synced, request_)
 
 
-def test_photo_dates_are_asked_for_but_never_the_place(synced):
-    assert "imageMediaMetadata(time,cameraMake,cameraModel)" in FILE_FIELDS and "location" not in FILE_FIELDS
-    synced.execute("UPDATE files SET taken_time = NULL")  # As after an upgrade, before the next full sync.
+def test_dates_and_places_are_asked_for_and_a_gap_is_told(synced):
+    assert "imageMediaMetadata(time,cameraMake,cameraModel,location," in FILE_FIELDS
+    assert not batches.suggest(synced)["dates_missing"]
+    synced.execute("UPDATE photo_details SET place_read = 0")  # As after an upgrade, before the next full sync.
     assert batches.suggest(synced)["dates_missing"]
 
 
@@ -242,6 +246,28 @@ def test_a_lost_answer_still_compares_the_date(synced, drive, reads):
 def test_people_and_addresses_stay_out_of_descriptions():
     kept = {"name": "For kim@friend.example, June.jpg", "created": None, "taken": "2018-06-02", "camera": None, "group": "2018-06-02 Kim Example party"}
     assert filing.description(kept, {"kim example"}) == "Photo taken: 2018-06-02"
+
+
+def test_a_description_leaves_out_the_place(synced, drive):
+    for number in (9, 10, 11):
+        drive.items[f"p{number}"]["extra"]["imageMediaMetadata"]["location"] = PARIS
+    full(synced, client=drive)
+    group = batches.suggest(synced)["groups"][0]
+    assert group["place"] == {"name": "Paris", "full": "Paris, Ile-de-France, France"} and group["placed"] == 3
+    job = remediation.plan(synced, Request("file_group", file_ids=["p9", "p10", "p11"], to_new="2018-06-02 Paris"))
+    run(synced, drive, job)
+    assert drive.items["p9"]["description"] == "Original name: IMG_9.jpg\nAdded to Drive: 2018-06-09\nPhoto taken: 2018-06-02\nCamera: Acme One"
+
+
+def test_one_day_in_two_towns_far_apart_is_two_groups(conn, drive):  # noqa: F811
+    for number in range(40, 48):
+        photo(drive, number, minute="30", second=number)
+        drive.items[f"p{number}"]["extra"]["imageMediaMetadata"]["location"] = None if number == 47 else PARIS if number < 44 else VERSAILLES if number == 44 else LYON
+    photo(drive, 48, minute="30", second=48)
+    drive.items["p48"]["extra"]["imageMediaMetadata"]["location"] = LYON
+    full(conn, client=drive)
+    found = [(group["place"] and group["place"]["name"], [file["id"] for file in group["files"]]) for group in batches.suggest(conn)["groups"] if group["files"][0]["id"] != "p9"]
+    assert found == [("Paris", ["p40", "p41", "p42", "p43", "p44", "p47"]), ("Lyon", ["p45", "p46", "p48"])]
 
 
 def test_a_very_large_group_is_offered_in_parts(synced, monkeypatch):

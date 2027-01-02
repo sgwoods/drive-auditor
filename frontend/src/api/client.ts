@@ -62,9 +62,11 @@ export interface FolderName {
   id: string; name: string; path: string; suggestion: string;
   /** The dates in the suggestion, whether they say when photos were taken or when files were added, and whether a few files fall outside. */
   span: string; dated_by: "taken" | "added" | ""; strays: boolean;
-  collection: string; shared_words: string; files: number; shared_with: number; samples: string[];
+  collection: string; shared_words: string;
+  /** Where most of its photos that say so were taken, and how many. */
+  place: string; placed: number; files: number; shared_with: number; samples: string[];
 }
-export interface FolderNames { items: FolderName[]; unclear: number; skipped: number }
+export interface FolderNames { items: FolderName[]; unclear: number; skipped: number; places: { photos: number; placed: number; unread: number } }
 export interface LooseFile {
   id: string; name: string; mime_type: string; size: number | null; owned_by_me: boolean; owner_email: string | null; created: string | null; taken: string | null;
   /** Where a file with the same name and size is. */
@@ -74,7 +76,9 @@ export interface LooseFile {
   people: { type: AccessType; role: Role; email: string | null; domain: string | null; name: string | null }[];
 }
 /** Files in no folder that seem to belong together. */
-export interface LooseGroup { id: string; day: string; dated_by: "taken" | "arrived"; why: "together" | "day"; words: string; size: number; pictures: number; files: LooseFile[] }
+export interface LooseGroup { id: string; day: string; dated_by: "taken" | "arrived"; why: "together" | "day"; words: string; size: number; pictures: number; files: LooseFile[];
+  /** Where most of its photos that say so were taken, and how many. */
+  place: { name: string; full: string } | null; placed: number }
 export interface LooseGroups { groups: LooseGroup[]; alone: number; skipped: number; dates_missing: boolean }
 export type Wish = "close" | "view" | "remove";
 export type AskState = "open" | "done" | "declined" | "missing" | "not_yours" | "hidden";
@@ -382,10 +386,21 @@ export interface DriveFile {
   differs?: Difference | null;
 }
 export interface Difference { extra: Permission[]; missing: Permission[] }
+export interface PhotoDetails {
+  /** As the camera wrote it, such as 2018:06:02 10:00:00, without a time zone. */
+  taken: string | null; camera: string | null;
+  /** The nearest town, worked out on this Mac. */
+  place: string | null;
+  latitude: number | null; longitude: number | null; width: number | null; height: number | null; seconds: number | null;
+  /** Whether Google has been asked where it was taken. */
+  place_read: boolean;
+}
 export interface FileDetail extends DriveFile {
   original: Original | null;
   /** What was kept about it when it was filed with a suggested group. */
   filed: Filed | null;
+  /** What Google says about a photo or video. Nothing for other files, or before it was asked. */
+  photo: PhotoDetails | null;
   copy_path: string | null;
   copy_folder_id: string | null;
   my_access: MyAccess;

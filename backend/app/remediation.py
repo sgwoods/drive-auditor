@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from . import copies, date_repair, dates, filing, folder_names, held, moves, names, own, score, search, sync
+from . import copies, date_repair, dates, filing, folder_names, held, moves, names, own, photo_details, score, search, sync
 from .config import Settings
 from .drive_client import DriveError
 
@@ -497,11 +497,13 @@ def _plan_moving(conn: sqlite3.Connection, request: Request, looked: moves.Looke
         if not chosen:
             raise JobError("These files are in a folder now, so there's nothing to move.")
         target = {"new": moves.LOOSE, "tag": "loose", "group": group}
+        known = photo_details.photos(conn, [move.row["id"] for move in chosen])
+        towns = sorted({place.name for photo in known.values() if (place := photo.place)})
         for move in chosen:
             if request.end_hidden:
                 moves.leave_hidden(conn, move, looked)
             move.trail = [(job_id, group)]  # Its own folder each time, so two groups with one name stay apart.
-            move.about["kept"] = filing.details(move.row, group)
+            move.about["kept"] = filing.details(known[move.row["id"]], group, towns)
     elif request.action == "move_back":
         if get_job(conn, request.undo_job or "")["status"] not in ("completed", "cancelled", "paused"):
             raise JobError("Only a finished move can be put back.")

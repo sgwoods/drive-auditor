@@ -40,7 +40,7 @@ function Shared({ files, onFile }: { files: LooseFile[]; /** Nothing while the g
 
 /** The name and the unticked files of a group. Kept above the cards, so a search that hides one doesn't forget them. */
 interface Choice { name: string; left: Set<string> }
-const firstChoice = (group: LooseGroup): Choice => ({ name: `${group.day} ${group.words}`.trim(), left: new Set(group.files.filter((file) => file.stays).map((file) => file.id)) });
+const firstChoice = (group: LooseGroup): Choice => ({ name: `${group.day} ${group.words || group.place?.name || ""}`.trim(), left: new Set(group.files.filter((file) => file.stays).map((file) => file.id)) });
 
 function GroupCard({ group, skipped, choice: { name, left }, onChoose }: { group: LooseGroup; skipped: boolean; choice: Choice; onChoose: (next: Choice) => void }) {
   const { propose, openFile, account } = useShared();
@@ -60,7 +60,7 @@ function GroupCard({ group, skipped, choice: { name, left }, onChoose }: { group
   const label = `folder-${group.id}`;
   return <li><Card className="p-4">
     <p className="font-medium [overflow-wrap:anywhere]">{plural(group.files.length, "file")}: {first} to {last}{group.size > 0 && <span className="font-normal text-soft"> ({size(group.size)})</span>}</p>
-    <p className="text-soft">{why(group)}</p>
+    <p className="text-soft">{why(group)}{group.place && ` ${group.placed === group.files.length ? "All" : count(group.placed)} of them were taken near ${group.place.full}.`}</p>
     {twins > 0 && <p className="text-mid">{twins === group.files.length ? "All of these have" : twins === 1 ? "1 of these has" : `${count(twins)} of these have`} a likely twin, with the same name and size, in a folder already. Open the list to see where.</p>}
     <div className="mt-2 flex flex-wrap gap-2">
       <Button kind="quiet" aria-expanded={listed} onClick={() => setListed(!listed)}>{listed ? "Hide files" : "Choose files"}</Button>
@@ -94,12 +94,12 @@ export function LooseGroups() {
   const keyOf = (group: LooseGroup) => `${group.id} ${group.day}`;
   const { data, error } = useData<Found>("/loose", { skipped });
   if (error) return <p role="alert" className="rounded-md bg-mid-bg p-3 text-mid">{error}</p>;
-  const groups = (data?.groups ?? []).filter((group) => !search.trim() || matches(search, group.day, group.words) || group.files.some((file) => matches(search, file.name)));
+  const groups = (data?.groups ?? []).filter((group) => !search.trim() || matches(search, group.day, group.words, group.place?.full) || group.files.some((file) => matches(search, file.name)));
   if (!data || (!data.groups.length && !data.skipped && !data.alone)) return null;
   return <section className="py-2"><h2 className="text-base font-semibold">{skipped ? "Skipped groups" : "Suggested groups"}</h2>
     <p className="max-w-prose text-soft">{skipped ? "You skipped these. They stay where they are." : "Files that seem to belong together, because of when they were added or taken. Each group goes into its own private folder inside Orphaned. File names don't change."}</p>
-    {data.dates_missing && <p className="mt-2 rounded-md bg-mid-bg p-3 text-mid">Photo dates haven't been read for all of these yet. Press Full sync in the left menu once, so groups can use the day photos were taken.</p>}
-    {data.groups.length > AT_ONCE && <div className="mt-3 flex"><SearchBox value={search} placeholder="Search these groups by file name or date" onSearch={(text) => { setSearch(text); setMany(AT_ONCE); }} /></div>}
+    {data.dates_missing && <p className="mt-2 rounded-md bg-mid-bg p-3 text-mid">When and where photos were taken hasn't been read for all of these yet. Press Full sync in the left menu once, so groups can use it.</p>}
+    {data.groups.length > AT_ONCE && <div className="mt-3 flex"><SearchBox value={search} placeholder="Search these groups by file name, date or place" onSearch={(text) => { setSearch(text); setMany(AT_ONCE); }} /></div>}
     {groups.length > 0 ? <div className="mt-3"><ul className="space-y-4">{groups.slice(0, many).map((group) => <GroupCard key={keyOf(group)} group={group} skipped={skipped} choice={choices[keyOf(group)] ?? firstChoice(group)}
       onChoose={(next) => setChoices((now) => ({ ...now, [keyOf(group)]: next }))} />)}</ul>
       {groups.length > many && <div className="pt-3"><Button onClick={() => setMany(many + AT_ONCE)}>Show more ({count(groups.length - many)} left)</Button></div>}</div>

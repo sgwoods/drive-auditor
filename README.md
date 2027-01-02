@@ -203,7 +203,8 @@ photos were taken. Each card says why, and offers a name that starts with the da
 The files go into a new folder inside your private **Orphaned** folder. Their names don't change. A file that other people can open stays out unless you choose **File these anyway…** on the card, or tick it. The preview then asks Drive about up to 200 of them, which can take a minute, and names who would lose access.
 That works when the access comes from a folder you can't see. If someone was added to the file itself, the preview says so, and you can remove them from the same card.
 
-The day a photo was taken comes from Google, and needs one **Full sync** after updating from a version before 0.9.009. Without it, the day it was added is used, and the card says so. Drive Auditor never looks at the picture itself or asks where it was taken.
+When and where a photo was taken comes from Google, and needs one **Full sync** after updating from a version before 0.9.027. Without it, the day it was added is used, and the card says so. If most photos in a group say they were taken near one town, its name is offered
+after the date. Photos from one day taken far apart become separate groups. Google gives no date or place for videos. Drive Auditor never opens the picture, and finds the town's name in a list on this Mac. Rest the mouse on a photo, or open it, to see when, where and with which camera it was taken.
 Each file's name, dates, camera and folder are kept on your Mac, shown under **Before it was filed** in its details, and added to its description in Drive if that's empty. If Drive changes a file's date because of that, Drive Auditor stops adding descriptions.
 
 **Computers and other folders outside My Drive.** Google Drive for desktop keeps what it backs up from your computers and USB drives in folders that aren't in My Drive. Google has no documented way to tell them from other folders like that,
@@ -216,7 +217,7 @@ preview points out a file that has the same name and size as one already in a fo
 ## Better folder names
 
 When some of your folders have general names, such as "Video" or "iPhone Photos", the top of **Folders** says so. **See suggested names** lists them, each with a better name and the reason for it:
-the dates of what's inside, a word most of the file names share, or a collection that holds most of the files. Folders without enough to go on are only counted.
+the dates of what's inside, a word most of the file names share, a collection that holds most of the files, or the town most of the photos were taken near. Folders without enough to go on are only counted.
 
 Change any name, tick the ones you want and choose **Rename…** for a preview, or **Skip** one to stop seeing it. Only folders you own are renamed. Sharing and links stay the same, and **Change names back…** in
 **History** restores the old names. If an app saves files into a folder, skip it or check the app afterwards. Dates marked as "added to Drive" may not be when something was made, because Google has no date for most videos.
@@ -476,4 +477,4 @@ Linking the standard does not mean every requirement is met.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). Place names come from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened to what the tool needs

@@ -4,6 +4,7 @@ import type { FileDetail } from "../api/client";
 import { useData, useShared } from "../lib/data";
 import { date, folderOf, reasonText, roleText, who } from "../lib/format";
 import { opensQuietly, previewUrl, typeAndSize } from "../lib/preview";
+import { PhotoFacts } from "./PhotoFacts";
 import { Preview } from "./Preview";
 import { RiskBadge } from "./ui";
 
@@ -22,6 +23,7 @@ function Contents({ id }: { id: string }) {
     {hoverPreview && opensQuietly(file) && previewUrl(file, account) && <div className="mt-2"><Preview file={file} className="h-56" /></div>}
     <p className="mt-2 text-xs text-soft [overflow-wrap:anywhere]">{typeAndSize(file)}. Changed {date(file.modified)}. Owned by{" "}
       {file.owned_by_me ? "you" : file.owner_email ?? "a shared drive"}.</p>
+    <PhotoFacts file={file} />
     {file.reasons.length > 0 && <ul className="mt-2 list-disc pl-4 text-xs">{file.reasons.map((reason) =>
       <li key={reason}>{reasonText[reason] ?? reason}</li>)}</ul>}
     {people.length > 0 && <ul className="mt-2 border-t border-line pt-2 text-xs">{people.slice(0, 6).map((p) =>
@@ -54,7 +56,7 @@ export function HoverCard({ id, className = "", children }: { id: string; classN
       // Beside the name, so the names above and below stay reachable.
       left: Math.max(8, Math.min(box.right + 8, window.innerWidth - WIDTH - 24)),
       // Leaves room for the tallest card, so the end is never cut off.
-      top: Math.max(8, Math.min(box.top - 8, window.innerHeight - (hoverPreview ? 610 : 380))),
+      top: Math.max(8, Math.min(box.top - 8, window.innerHeight - (hoverPreview ? 690 : 460))),
     }), 400);
   }
   const leave = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setAt(undefined), 200); };
